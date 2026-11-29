@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Button, makeStyles, Text, tokens } from "@fluentui/react-components";
-import { hintBox, placeWindow, VISIBLE_PART, type Monitor } from "../lib/monitors";
+import { hintBox, placeWindow, toLogical, visibleFraction, VISIBLE_PART, type Monitor } from "../lib/monitors";
 
 /**
  * «Окно и экраны» (шаг 228 / шаг 66).
@@ -87,6 +87,45 @@ export function MonitorCard() {
           ? placed.why
           : "окно там, где его оставили: оно видно, и двигать его незачем"}
       </Text>
+
+      {/*
+        Правило «четверть» было словами в шапке и нигде не проверялось. Пока
+        окно не двигают, доля видно и меряется — и число называется. Иначе
+        «окно на месте» и «окно проверяли» выглядят одинаково.
+      */}
+      {(() => {
+        const seen = visibleFraction(saved, monitors);
+        const enough = seen >= VISIBLE_PART;
+        return (
+          <Text className={styles.muted} block>
+            {`сохранённое место видно на ${Math.round(seen * 100)}%${enough ? " — это больше четверти, правило «на месте» выполнено" : ` — меньше четверти (${Math.round(VISIBLE_PART * 100)}%), такое окно не найти`}`}
+          </Text>
+        );
+      })()}
+
+      {/*
+        Физическая точка от Windows → логическая для нужного монитора. Это и
+        есть поломка «поменял масштаб и окно уехало»: Windows отдаёт
+        физические пиксели, приложение живёт в логических. Показываем на
+        замере, который видно: без пересчёта точка 3000 осталась бы 3000, а на
+        мониторе с масштабом 150% это уже другое место.
+      */}
+      {(() => {
+        const physical = { x: 3000, y: 400 };
+        // Берём монитор, где масштаб не 100%: на 100% пересчёт ничего не
+        // меняет, и показывать его — значит показывать пустое место.
+        const target = monitors.find((monitor) => monitor.scale !== 1) ?? monitors[0];
+        if (target === undefined) {
+          return null;
+        }
+        const logical = toLogical(physical, target);
+        const same = logical.x === physical.x && logical.y === physical.y;
+        return (
+          <Text className={styles.mono}>
+            {`точка от Windows ${physical.x}, ${physical.y} → ${logical.x}, ${logical.y} на мониторе с масштабом ${Math.round(target.scale * 100)}%${same ? " (масштаб 100% — пересчитывать нечего)" : ""}`}
+          </Text>
+        );
+      })()}
       <Text className={styles.mono}>
         {`окно: ${placed.box.x}, ${placed.box.y} · ${placed.box.width}×${placed.box.height}`}
       </Text>
