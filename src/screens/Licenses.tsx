@@ -14,6 +14,7 @@ import {
 } from "../lib/licenses";
 import { due, nextReview, overdueDays, plan as reviewPlan } from "../lib/quarterly";
 import { audit as auditBorrowed, table as borrowedTable } from "../lib/borrowed";
+import { LINES as BORROWED_LINES, audit as borrowedLicenseAudit, ifTakeCode, type License as BorrowedLicense } from "../lib/borrowedLicense";
 
 /**
  * Экран «Лицензии» (шаг 217).
@@ -65,6 +66,14 @@ const useStyles = makeStyles({
  * **когда смотрели**, — это человек, а не сборочный скрипт.
  */
 export const REVIEWED_KEY = "zshelper.licenses.reviewed";
+
+/**
+ * Шаг 129: лицензии, о которых стоит подумать **до** того, как код взят.
+ *
+ * Не список пакетов, а три примера того, как решается вопрос: свободная,
+ * копилефт и неизвестная. Человек видит цену решения, а не запрет.
+ */
+const LICENSE_SAMPLE: readonly BorrowedLicense[] = ["mit", "gpl", "unknown"];
 
 export interface LicensesProps {
   /** Данные приходят явно: экран не читает файлы, чтобы его можно было проверить. */
@@ -219,6 +228,40 @@ export function Licenses({
           <summary>таблица заимствований: боль, чего не взяли, шаг плана</summary>
           <pre className={styles.note}>{borrowedTable()}</pre>
         </details>
+      </div>
+
+      {/*
+        Шаг 129: `borrowed` говорит, что взято **приёмом**, и не отвечает на
+        следующий вопрос — «а если понадобится взять код». Ответ решается не
+        вкусом, а лицензией, и решается **молча**, если не назвать его заранее.
+        Цена решения важнее запрета: «станет gpl» человек поймёт, «нельзя» —
+        обойдёт.
+      */}
+      <div className={styles.note}>
+        <Text weight="semibold" block>
+          Приём лицензии не имеет — код имеет
+        </Text>
+        <Text block>
+          {`проверка таблицы: ${borrowedLicenseAudit().said}`}
+        </Text>
+        <ul>
+          {BORROWED_LINES.map((line) => (
+            <li key={`${line.from}-${line.what}`}>
+              {line.what} — {line.from} —{" "}
+              {line.basis.kind === "idea"
+                ? "взято как идея, кода не брали"
+                : `взят код: ${line.basis.license}`}
+            </li>
+          ))}
+        </ul>
+        <Text block>Если однажды понадобится взять код:</Text>
+        <ul>
+          {LICENSE_SAMPLE.map((license) => (
+            <li key={license}>
+              {license}: {ifTakeCode(license)}
+            </li>
+          ))}
+        </ul>
       </div>
 
       {/*
