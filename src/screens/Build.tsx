@@ -2,6 +2,8 @@ import { makeStyles, Text, tokens } from "@fluentui/react-components";
 import { budget as handBudget, ifTooBig, steps as handSteps, BUDGET as HAND_BUDGET } from "../lib/handIn30";
 import { ifSlow, parts, summary, TOTAL } from "../lib/fiveMinutes";
 import { borderLine, type Verdict } from "../lib/proof";
+import { checks as traceChecks, line as traceLine, notCopied, orphans, type Entry as Trace } from "../lib/commandTrace";
+import { remind, review, type Entry as Tried } from "../lib/triedLog";
 import { kinds as promiseKinds, notDo as promiseNotDo, report as promiseReport, type Promise_ as Claim } from "../lib/guidePromises";
 import { checks as addChecks, mayAdd, provenMeans, type Book } from "../lib/noNewPromises";
 
@@ -50,6 +52,26 @@ const BOOK: Book = {
     { text: "помощь приходит одним письмом", proven: false },
   ],
 };
+
+/**
+ * Строки журнала (шаг 118). Первая — связанная с делом, вторая — сирота:
+ * результат есть, а дела нет. Такая строка не найдётся по делу и не удалится
+ * вместе с ним — то есть останется после человека, который её вызвал.
+ */
+const TRACE: readonly Trace[] = [
+  { command: "files|убрать|загрузки", deed: "уборка", said: "убери загрузки", result: "done", proof: "файлов 12, все в корзину" },
+  { command: "cleanup|очистить|кэш", deed: null, said: "", result: "done" },
+];
+
+/** Что пробовали и бросили (шаг 118): причина не «не зашло», а факт. */
+const TRIED: readonly Tried[] = [
+  {
+    what: "подсказки поверх рабочего стола",
+    days: 12,
+    why: "люди закрывают их не читая: окно поверх работы раздражает сильнее, чем помогает",
+    instead: "подсказка в окне приложения, где она не мешает",
+  },
+];
 
 const useStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", gap: "16px" },
@@ -246,6 +268,61 @@ export function Build() {
             ))}
           </ul>
         </details>
+      </div>
+
+      {/*
+        Шаг 118: у строки журнала должны быть дело, фраза и результат.
+        Сирота — строка с результатом, но без дела: её не найти по делу и не
+        удалить вместе с ним. Проверка идёт по настоящим строкам, а не по
+        обещанию «мы всё связываем».
+      */}
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Журнал: у каждой строки есть дело
+        </Text>
+        <Text className={styles.muted} block>
+          {`сирот ${orphans(TRACE).length}: ${orphans(TRACE).join(", ") || "нет"}`}
+        </Text>
+        <ul className={styles.list}>
+          {TRACE.map((entry) => (
+            <li key={entry.command}>
+              <Text className={styles.mono}>{traceLine(entry)}</Text>
+            </li>
+          ))}
+        </ul>
+        <Text className={styles.muted} block>
+          {notCopied()}
+        </Text>
+        <details>
+          <summary className={styles.muted}>что требует проверка строки</summary>
+          <ul className={styles.list}>
+            {traceChecks().map((line) => (
+              <li key={line}>
+                <Text className={styles.muted}>{line}</Text>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+
+      {/*
+        Что уже пробовали и бросили. Напоминание, а не запрет: может, причина
+        с тех пор исчезла — но сказать это надо явно, а не забыть вместе с
+        прошлой попыткой.
+      */}
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Что уже пробовали и бросили
+        </Text>
+        <Text className={styles.muted} block>
+          {`итог: ${review(TRIED).said}`}
+        </Text>
+        <Text className={styles.muted} block>
+          {`на «подсказки поверх рабочего стола»: ${remind(TRIED, "подсказки") ?? "не пробовали"}`}
+        </Text>
+        <Text className={styles.muted} block>
+          {`на «тёмный режим по расписанию»: ${remind(TRIED, "тёмный режим") ?? "не пробовали — это новое, а не повтор"}`}
+        </Text>
       </div>
     </div>
   );
