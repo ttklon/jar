@@ -10,6 +10,7 @@ import { both as recipeSets, check as checkRecipes, NEEDED as RECIPES_NEEDED } f
 import { all as faqAll, awkward as faqAwkward, check as checkFaq, checks as faqChecks, NEEDED as FAQ_NEEDED } from "../lib/faqTen";
 import { check as checkLatency, own, report as latencyReport, type Scenario } from "../lib/latencyProof";
 import { checks as guideChecks, firstMust, fits as guideFits, format as guideFormat, LIMITS as GUIDE_LIMITS, minutes as guideMinutes, type Section } from "../lib/guideTenMinutes";
+import { anchor as anchorOf, build as buildOneDoc, check as checkOneDoc, checks as oneDocChecks, notDo as oneDocNotDo, type Source } from "../lib/oneDoc";
 import { kinds as promiseKinds, notDo as promiseNotDo, report as promiseReport, type Promise_ as Claim } from "../lib/guidePromises";
 import { checks as addChecks, mayAdd, provenMeans, type Book } from "../lib/noNewPromises";
 
@@ -128,6 +129,17 @@ const GUIDE_SECTIONS: readonly Section[] = Array.from({ length: 24 }, (_, index)
 
 /** И слова — те же, что в файле: 3229, а не «примерно две тысячи». */
 const GUIDE_WORDS = 3229;
+
+/**
+ * Один документ вместо двадцати (шаг 127). Настоящая сборка: три источника с
+ * порядком чтения, оглавление, якоря. Порядок — часть документа, поэтому
+ * алфавит здесь был бы ошибкой: «как поставить» читают раньше «как устроено».
+ */
+const DOC_SOURCES: readonly Source[] = [
+  { path: "docs/INSTALL.md", title: "Как поставить", order: 1, body: "скачайте установщик и запустите" },
+  { path: "docs/FIRST.md", title: "Первое дело", order: 2, body: "скажите «почисти загрузки»" },
+  { path: "docs/DEV.md", title: "Как устроено", order: 3, body: "ядро и интерфейс" },
+];
 
 const useStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", gap: "16px" },
@@ -535,6 +547,45 @@ export function Build() {
           </ul>
         </details>
       </div>
+
+      {/*
+        Шаг 127: один файл вместо двадцати страниц. Проверяется не «собралось»,
+        а то, из-за чего такой файл перестаёт работать: нет оглавления, и в
+        длинном тексте ничего не найти; якорь ведёт в никуда, и ссылка внутри
+        файла — битая. Оба нарушения называются, а не откладываются.
+      */}
+      {(() => {
+        const built = buildOneDoc(DOC_SOURCES);
+        const problems = checkOneDoc(built, [anchorOf("Как поставить"), anchorOf("Как устроено"), anchorOf("Такого нет")]);
+        return (
+          <div className={styles.card}>
+            <Text weight="semibold" block>
+              Один документ вместо двадцати
+            </Text>
+            <Text className={styles.muted} block>
+              {`собрано из ${DOC_SOURCES.length} источников: ${built.headings.join(" → ")} — порядок чтения, а не алфавит`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`оглавление: ${built.text.includes("## Оглавление") ? "есть" : "нет"}; проверка ссылок: ${problems.join("; ")}`}
+            </Text>
+            <details>
+              <summary className={styles.muted}>что проверяется и чего такой файл не делает</summary>
+              <ul className={styles.list}>
+                {oneDocChecks().map((line) => (
+                  <li key={line}>
+                    <Text className={styles.muted}>{line}</Text>
+                  </li>
+                ))}
+                {oneDocNotDo().map((line) => (
+                  <li key={line}>
+                    <Text className={styles.muted}>{`не делает: ${line}`}</Text>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </div>
+        );
+      })()}
     </div>
   );
 }
