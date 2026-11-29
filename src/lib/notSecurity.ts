@@ -169,6 +169,22 @@ export function mayStore(kind: string): { ok: boolean; said: string } {
  * всё же содержит согласия (старая версия, ручная правка), они не применяются —
  * и это называется, а не молчит.
  */
+/**
+ * Слово «запись» в нужном падеже.
+ *
+ * Дефект, найденный подключением: «в файле было 2 записей» — форма, которой не
+ * бывает. Числа печатаются рядом со словом, и правило падежа — часть строки, а
+ * не украшение.
+ */
+function recordWord(count: number): string {
+  const tail = count % 100;
+  if (tail >= 11 && tail <= 14) return "записей";
+  const last = tail % 10;
+  if (last === 1) return "запись";
+  if (last >= 2 && last <= 4) return "записи";
+  return "записей";
+}
+
 export function afterImport(
   book: Book,
   file: { preferences?: readonly { kind: string }[]; commands?: readonly unknown[] },
@@ -186,7 +202,7 @@ export function afterImport(
   }
   return {
     book,
-    said: `в файле было ${suspicious.length} записей о доступе — они не применены: согласия даются только здесь`,
+    said: `в файле было ${suspicious.length} ${recordWord(suspicious.length)} о доступе — они не применены: согласия даются только здесь`,
   };
 }
 

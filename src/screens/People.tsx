@@ -6,6 +6,22 @@ import { ask as askWho, need as needWho, after as afterWho } from "../lib/whoNow
 import { absent as localAbsent, contents as localContents, worksOffline } from "../lib/localProfile";
 import { entry as journalEntry } from "../lib/whoAsked";
 import { may as personMay } from "../lib/personRights";
+import {
+  EMPTY as EMPTY_BOOK,
+  CHANNELS,
+  allows as channelAllows,
+  type Book as GrantBook,
+} from "../lib/grants";
+import {
+  ENOUGH,
+  afterImport,
+  decides as memoryDecides,
+  mayOffer,
+  mayStore,
+  refuse,
+  hint as memoryHint,
+  type Refusal,
+} from "../lib/notSecurity";
 import { confirm as forgetConfirm, stays as forgetStays, willGo } from "../lib/forgetProfile";
 import { guard, sweep } from "../lib/memoryGuard";
 import { confirm as deleteConfirm, neverTouches, options as deleteOptions, ready as deleteReady, type Tied } from "../lib/deleteKeepsShared";
@@ -862,6 +878,72 @@ export function People() {
           </details>
         </>
       )}
+
+      {/* Шаг 132: память не влияет на безопасность. Механизм памяти учится на
+          повторениях, и рядом с безопасностью это опасно: «часто даёт доступ» —
+          наблюдение, «согласен на доступ» — решение, и из наблюдения оно не
+          выводится. Здесь видно все четыре способа, которыми память ломает
+          безопасность, и что вместо них. */}
+      {(() => {
+        const empty: GrantBook = EMPTY_BOOK;
+        const opened: GrantBook = {
+          mic: { channel: "mic", at: Date.UTC(2026, 10, 1), revokedAt: null },
+          net: { channel: "net", at: Date.UTC(2026, 10, 1), revokedAt: null },
+          files: { channel: "files", at: Date.UTC(2026, 10, 1), revokedAt: null },
+        };
+        const fact = { kind: "folder", value: "D:\\Отчёты", times: 5 };
+        const hintOpened = memoryHint(fact, opened);
+        const hintClosed = memoryHint(fact, empty);
+        let refusals: Refusal[] = [];
+        refusals = refuse(refusals, "files", "D:\\Личное", 1);
+        refusals = refuse(refusals, "files", "D:\\Личное", 2);
+        const second = mayOffer(refusals, "files", "D:\\Личное");
+        refusals = refuse(refusals, "files", "D:\\Личное", 3);
+        const third = mayOffer(refusals, "files", "D:\\Личное");
+        const imported = afterImport(empty, {
+          preferences: [{ kind: "grant" }, { kind: "доступ" }, { kind: "тема" }],
+        });
+        return (
+          <div className={styles.card}>
+            <Text weight="semibold" block>
+              Память не выдаёт разрешений
+            </Text>
+            <Text className={styles.muted} block>
+              {memoryDecides({ kind: "folder", value: "D:\\Отчёты" }).why}
+            </Text>
+            <Text className={styles.muted} block>
+              {`пять раз открывали папку, каналы открыты: ${
+                hintOpened.kind === "ask" ? hintOpened.because : hintOpened.kind === "silent" ? hintOpened.because : "молчит"
+              }`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`то же, но каналы закрыты: ${
+                hintClosed.kind === "silent" ? hintClosed.because : hintClosed.kind === "ask" ? hintClosed.because : "молчит"
+              }`}
+            </Text>
+            <ul className={styles.list}>
+              <li>
+                <Text className={styles.muted}>{`отказ второй раз: ${second.said}`}</Text>
+              </li>
+              <li>
+                <Text className={styles.muted}>{`отказ ${ENOUGH}-й раз: ${third.said}`}</Text>
+              </li>
+              <li>
+                <Text className={styles.muted}>{`записать «${"доступ"}» в память: ${mayStore("доступ").said}`}</Text>
+              </li>
+              <li>
+                <Text className={styles.muted}>{`записать «${"тема"}» в память: ${mayStore("тема").ok ? "можно — это предпочтение, а не согласие" : mayStore("тема").said}`}</Text>
+              </li>
+              <li>
+                <Text className={styles.muted}>{`после переноса файла: ${imported.said}`}</Text>
+              </li>
+            </ul>
+            <Text className={styles.muted} block>
+              {`каналы с согласием сейчас: ${CHANNELS.filter((channel) => channelAllows(opened, channel)).join(", ")}`}
+            </Text>
+          </div>
+        );
+      })()}
 
       {said !== null ? (
         <Text className={styles.muted} role={bad ? "alert" : "status"} aria-live="polite">

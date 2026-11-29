@@ -138,7 +138,7 @@ describe("перенос памяти не переносит согласия",
   it("записи о доступе в файле называются, а не применяются", () => {
     const got = afterImport(open, { preferences: [{ kind: "grant" }, { kind: "доступ" }] });
     expect(got.book).toBe(open);
-    expect(got.said).toContain("2 записей о доступе");
+    expect(got.said).toContain("2 записи о доступе");
     expect(got.said).toContain("не применены");
   });
 });
