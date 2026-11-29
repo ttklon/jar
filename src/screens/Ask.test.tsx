@@ -76,3 +76,30 @@ describe("удалённый путь назван прямо (шаг 216)", () 
     ).toBeTruthy();
   });
 });
+
+describe("шаг 110: память не подменяет свежую фразу", () => {
+  it("после первой просьбы память видна как подсказка, а не как сказанное", async () => {
+    render(<Ask />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "создай папку" } });
+    fireEvent.click(screen.getByRole("button", { name: /найти/i }));
+
+    // Пока в поле то же слово, подстановки нет: подсказка не спорит со сказанным.
+    expect(screen.queryByText(/в памяти:/)).toBeNull();
+    // Стоит человеку очистить поле — память заполняет пустое и называет себя.
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "" } });
+    expect(await screen.findByText(/в памяти: «создай папку» — это подсказка, а не ваши слова/)).toBeTruthy();
+  });
+
+  it("своё слово сильнее памяти — поле его не заменяет", async () => {
+    render(<Ask />);
+    const box = screen.getByRole("textbox");
+    fireEvent.change(box, { target: { value: "создай папку" } });
+    fireEvent.click(screen.getByRole("button", { name: /найти/i }));
+
+    fireEvent.change(box, { target: { value: "создай файл" } });
+    // Сказанное сейчас осталось в поле: память не подставила поверх.
+    expect((box as HTMLInputElement).value).toBe("создай файл");
+    // И расхождение названо словами, а не разрешено молча.
+    expect(await screen.findByText(/вы сказали «создай файл», в памяти «создай папку» — беру сказанное/)).toBeTruthy();
+  });
+});

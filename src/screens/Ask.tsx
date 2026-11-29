@@ -1,5 +1,6 @@
 import { screen as emptyScreen, usable as emptyUsable, again as emptyAgain } from "../lib/emptyWay";
 import { warning as routeWarning } from "../lib/remoteRoute";
+import { fill } from "../lib/freshWins";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
@@ -105,6 +106,14 @@ export function Ask() {
   const [systemSpeechConsent, setSystemSpeechConsent] = useState(false);
   const [spokenNote, setSpokenNote] = useState<string | null>(null);
   const [voiceSeconds, setVoiceSeconds] = useState(0);
+  // Шаг 110: память и свежая фраза. Память здесь — последняя просьба, которую
+  // человек уже говорил: своё же слово, а не догадка модели. Поле **не
+  // заполняется** ею: заполненное поле неотличимо от сказанного, и подсказка
+  // побеждает по умолчанию. Правило применяется на настоящих значениях: что
+  // сказано сейчас и что помнится — `fill` решает, что взять, и что сказать.
+  const [memory, setMemory] = useState("");
+  const hint = fill({ said: query, remembered: memory });
+
   const searchRequest = useRef(0);
   const planRequest = useRef(0);
   /** Номер запуска плана: «стоп» и поздний успех не должны спорить, кто прав. */
@@ -447,7 +456,10 @@ export function Ask() {
         className={styles.bar}
         onSubmit={(event) => {
           event.preventDefault();
+          // Сказанное запоминается **после** поиска, и только как подсказка на
+          // следующий раз: сказанному сейчас память не мешает (шаг 110).
           search(query);
+          if (query.trim() !== "") setMemory(query.trim());
         }}
       >
         <Input
@@ -485,6 +497,22 @@ export function Ask() {
           {busy ? ask.searching : ask.find}
         </Button>
       </form>
+
+      {/*
+        Подсказка отличима от сказанного словами, а не цветом: `fill` помечает
+        подстановку и называет противоречие. Пока человек что-то набрал, в
+        поле его слово — поэтому подсказка показывается отдельной строкой и
+        поле не трогает. Разошлось с памятью — это сказано, а не исправлено
+        молча.
+      */}
+      {hint.hint !== "" ? (
+        <Text className={styles.note}>{`в памяти: «${memory}» — это подсказка, а не ваши слова`}</Text>
+      ) : null}
+      {hint.note !== "" ? (
+        <Text className={styles.note} role="status" aria-live="polite">
+          {hint.note}
+        </Text>
+      ) : null}
 
       <Text className={styles.note}>{ask.voiceHold}</Text>
       <Text className={styles.note}>{ask.voiceNote}</Text>
