@@ -196,3 +196,40 @@ describe("шаг 114: микрофон говорит, что слышит", () 
     expect(screen.getByText(/если индикатор наверху подходит к 0\.98: это перегрузка — отодвиньтесь/)).toBeTruthy();
   });
 });
+
+describe("шаг 116: что команда, что шум, а что просьба", () => {
+  beforeEach(() => {
+    localStorage.setItem("zshelper.mic.explained", "1");
+  });
+
+  it("«кхм» — не просьба: сказано коротко, а не ушло в поиск", async () => {
+    render(<Voice />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "кхм" } });
+    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+
+    expect(await screen.findByText(/это не похоже на просьбу — повторите словами/)).toBeTruthy();
+  });
+
+  it("«стоп, где мой файл» — просьба, и её не съедают как команду", async () => {
+    render(<Voice />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "стоп, где мой файл" } });
+    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+
+    // Фраза пошла обычным путём: экран не ответил «прекращаю».
+    await waitFor(() => expect(screen.queryByText("«стоп» — прекращает всё и ничего не спрашивает")).toBeNull());
+  });
+
+  it("чистое «стоп» прекращает сразу — и это названо по-разному, смотря что шло", async () => {
+    render(<Voice />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "стоп" } });
+    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+
+    // Ответ отмены называет, что именно прекратили: «не начиналось» и
+    // «было в работе и остановлено» — разные факты, и оба не «ок».
+    expect(
+      await screen.findByText(/«стоп» не начиналось — отмены не потребовалось|«стоп» было в работе и остановлено/),
+    ).toBeTruthy();
+    // И «стоп» не ушёл в поиск как задача.
+    expect(screen.queryByText(/уже умею/i)).toBeNull();
+  });
+});

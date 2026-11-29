@@ -87,6 +87,8 @@ import { createAudioMachine } from "../lib/audio";
 import { createWriter, load as loadQueue } from "../lib/queueStore";
 import { speak, stopSpeaking } from "../lib/voice";
 import { advice as micAdvice, CLIP_AT, GOOD_BELOW, LEVEL_WORD, level as micLevel } from "../lib/micLevel";
+import { behaviourFor, sayFor, command as stopCommand } from "../lib/stopWords";
+import { dispose, NOISE_REPLY } from "../lib/nonsense";
 import { db as gateDb, gate, noiseFloor } from "../lib/noiseGate";
 import {
   canTurnOn,
@@ -2055,6 +2057,33 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     thoughtRequestRef.current += 1;
     promptRequestRef.current += 1;
     const query = phrase.trim();
+    /**
+     * Шаг 116: что считать командой и что — не фразой. Раньше это решалось
+     * здесь своим списком: «стоп» сравнивался по точному совпадению, а «кхм»
+     * уходил в поиск как задача. Теперь правила общие, и у каждого виден
+     * результат: команда — только когда кроме неё не сказано ничего («стоп,
+     * где мой файл» — просьба, и её нельзя съесть); шум — когда **каждое**
+     * слово из списка звуков («мм, а тема где» — вопрос).
+     */
+    const noise = dispose(query);
+    if (noise === "noise") {
+      setSpoken(NOISE_REPLY);
+      return;
+    }
+    const intent = stopCommand(query);
+    if (intent !== null) {
+      const behaviour = behaviourFor(query);
+      // Поведение — часть правила: у «стоп» — прекратить всё и не спрашивать,
+      // у «подожди» — замолчать и слушать дальше. Слова разные, и последствия
+      // разные. `halt` сам ставит ответ отмены, поэтому здесь не перебиваем его
+      // своим текстом: два разных «что произошло» на одном экране — это дефект.
+      if (behaviour?.halt === true) {
+        halt(query);
+      } else {
+        setSpoken(sayFor(intent));
+      }
+      return;
+    }
     if (isSpokenStop(query)) {
       halt(query);
       return;
