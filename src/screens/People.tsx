@@ -19,6 +19,8 @@ import { cost as switchCost } from "../lib/switchNoRestart";
 import { keptAndLost, snap, summaryOf, type Snapshot } from "../lib/switchCheck";
 import { shownCount } from "../lib/onePersonDefault";
 import { leaks, proves, run as apartScenario, rewritten, step as deedStep, switchTo as deedSwitch, type Deed } from "../lib/twoProfilesApart";
+import { guestMode, grant as guestGrant, rows as rightsRows, rules as rightsRules } from "../lib/profileRightsGuest";
+import { afterSwitch as rightsAfterSwitch, enter as rightsEnter, kept as rightsKept, notDo as rightsNotDo } from "../lib/midDeedRights";
 
 /**
  * «Люди» — кто за этим компьютером и кто действует сейчас (шаги 401–406).
@@ -409,6 +411,104 @@ export function People() {
                       <summary className={styles.muted}>что именно проверено</summary>
                       <ul className={styles.list}>
                         {proves().map((line) => (
+                          <li key={line}>
+                            <Text className={styles.muted}>{line}</Text>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  </>
+                );
+              })()}
+            </div>
+          ) : null}
+
+          {/*
+            Шаг 103: права — на экране и по человеку.
+            Правила `profileRightsGuest` и `midDeedRights` были написаны и не
+            подключены. Первое отвечает «кто что может», второе — на самый
+            неочевидный вопрос: что будет с правами, если человек переключится
+            **посреди дела**. Соблазн понятный — «теперь права нового» — и это
+            настоящая ошибка безопасности: дело продолжится под согласием
+            человека, который его не давал.
+          */}
+          {book.people.length > 0 ? (
+            <div className={styles.card}>
+              <Text weight="semibold" block>
+                Кто что может
+              </Text>
+              {(() => {
+                const profiles = book.people.map((person) => ({
+                  person: { id: person.id, name: person.name },
+                  facts: [] as string[],
+                  allowed: [] as never[],
+                  guest: person.guest,
+                }));
+                return (
+                  <>
+                    <ul className={styles.list}>
+                      {rightsRows(profiles, []).map((row) => (
+                        <li key={`${row.whom}-${row.risk}`}>
+                          <Text className={styles.muted}>{row.line}</Text>
+                        </li>
+                      ))}
+                    </ul>
+                    <Text className={styles.muted} block>
+                      {guestGrant(
+                        { person: { id: "g", name: "гость" }, facts: [], allowed: [], guest: true },
+                        "delete",
+                        "Загрузки",
+                      ).said}
+                    </Text>
+                    <Text className={styles.muted} block>
+                      {guestMode({ person: { id: "g", name: "гость" }, facts: [], allowed: ["delete"], guest: true }, false).said}
+                    </Text>
+                    <details>
+                      <summary className={styles.muted}>что из этого следует</summary>
+                      <ul className={styles.list}>
+                        {rightsRules().map((line) => (
+                          <li key={line}>
+                            <Text className={styles.muted}>{line}</Text>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  </>
+                );
+              })()}
+            </div>
+          ) : null}
+
+          {/*
+            Права посреди дела. Показано на сценарии, который был бы ошибкой:
+            Анна начала удаление, за клавиатурой стал Сын, у которого удаления
+            нет. Правило обязано сказать «дальше нельзя», а не «продолжаем».
+          */}
+          {book.people.length > 1 ? (
+            <div className={styles.card}>
+              <Text weight="semibold" block>
+                Если человек сменится посреди дела
+              </Text>
+              {(() => {
+                const started = rightsEnter({ name: "Анна", allowed: ["delete"] }, "delete");
+                const after = rightsAfterSwitch(started.running, { name: "Сын", allowed: [] }, "delete");
+                return (
+                  <>
+                    <Text className={styles.muted} block>
+                      {after.said}
+                    </Text>
+                    <Text className={styles.muted} block>
+                      {rightsKept(started.running.done)}
+                    </Text>
+                    {!after.ok ? (
+                      <Text className={styles.muted} block role="alert">
+                        остановка названа честно: это не сбой, а защита — чужое согласие не считается вашим
+                      </Text>
+                    ) : null}
+                    <details>
+                      <summary className={styles.muted}>чего смена человека не делает</summary>
+                      <ul className={styles.list}>
+                        {rightsNotDo().map((line) => (
                           <li key={line}>
                             <Text className={styles.muted}>{line}</Text>
                           </li>
