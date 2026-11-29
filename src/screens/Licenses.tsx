@@ -12,7 +12,8 @@ import {
   unknownNote,
   type LicenseData,
 } from "../lib/licenses";
-import { due, nextReview, overdueDays, plan } from "../lib/quarterly";
+import { due, nextReview, overdueDays, plan as reviewPlan } from "../lib/quarterly";
+import { audit as auditBorrowed, table as borrowedTable } from "../lib/borrowed";
 
 /**
  * Экран «Лицензии» (шаг 217).
@@ -197,6 +198,30 @@ export function Licenses({
       <Text className={styles.note}>{source(data)}</Text>
 
       {/*
+        Шаг 112: лицензии говорят, откуда **пакеты**, и молчат о том, что
+        взято приёмом у других продуктов. Это разные вещи: пакет с лицензией
+        можно использовать целиком, а приём — только если названа боль, которую
+        он закрывает, и то, чего мы из него **не** взяли. Иначе «взяли идею» и
+        «скопировали продукт» выглядят одинаково, и разница только в честности
+        записи.
+      */}
+      <div className={styles.note}>
+        <Text weight="semibold" block>
+          Что взято приёмом, а не кодом
+        </Text>
+        <Text block>{`проверка: ${auditBorrowed().said}`}</Text>
+        {auditBorrowed().problems.map((problem) => (
+          <Text key={problem} block role="alert">
+            {problem}
+          </Text>
+        ))}
+        <details>
+          <summary>таблица заимствований: боль, чего не взяли, шаг плана</summary>
+          <pre className={styles.note}>{borrowedTable()}</pre>
+        </details>
+      </div>
+
+      {/*
         Шаг 95: таблица верна на день, когда её посчитали, — и об этом надо
         сказать, иначе «не объявлено, копилефта нет» читается как вечное
         обещание. Правило `quarterly` как раз про это: мир меняется, автор может
@@ -215,7 +240,7 @@ export function Licenses({
         </Text>
         <Text block>Что проверяется при пересмотре:</Text>
         <ul>
-          {plan(today).items.map((item) => (
+          {reviewPlan(today).items.map((item) => (
             <li key={item}>{item}</li>
           ))}
         </ul>
