@@ -35,8 +35,8 @@
 * `src/screens/DataPlaces.tsx:66` — useEffect(() => {
 * `src/screens/Flows.tsx:27` — useEffect(() => {
 * `src/screens/Hands.tsx:56` — useEffect(() => {
-* `src/screens/Journal.tsx:197` — useEffect(() => {
-* `src/screens/Journal.tsx:388` — useEffect(load, [load]);
+* `src/screens/Journal.tsx:198` — useEffect(() => {
+* `src/screens/Journal.tsx:397` — useEffect(load, [load]);
 * `src/screens/Models.tsx:221` — useEffect(load, [load]);
 * `src/screens/People.tsx:81` — useEffect(load, [load]);
 * `src/screens/People.tsx:89` — useEffect(() => {

@@ -58,7 +58,9 @@ describe("«Что болит» в истории", () => {
 
     await screen.findByText("Что болит");
     // Три строки журнала — одна причина и число: «2 раза», а не две строки.
-    expect(screen.getByText("нет сети")).toBeTruthy();
+    // Шаг 89: причина названа вместе с адресатом — «нет сети (сбой модели)»,
+    // иначе «7 отказов» не говорит, идти ли в поддержку.
+    expect(screen.getByText("нет сети (сбой модели)")).toBeTruthy();
     expect(screen.getByText(/2 раза/)).toBeTruthy();
     expect(screen.getByText(/последний в/)).toBeTruthy();
     // Успех — не боль: в блоке его нет. В таблице журнала он остаётся, и это
@@ -93,5 +95,23 @@ describe("«Что болит» в истории", () => {
     // Первым — то, что было дважды.
     expect(items[0]!.textContent).toContain("нет сети");
     expect(items[0]!.textContent).toContain("2 раза");
+  });
+});
+
+/**
+ * Шаг 89: в блоке «Что болит» видно, каких отказов сколько и что с ними делать.
+ */
+describe("«Что болит» называет группу и адресата", () => {
+  it("отказы защиты не выдаются за сбои", async () => {
+    vi.mocked(auditTail).mockResolvedValue([
+      event("denied: доступ запрещён", 1_700_000_000_000),
+      event("error: permission denied", 1_700_000_060_000),
+    ]);
+    render(<Journal />);
+    await screen.findByText("Что болит");
+    expect(screen.getByText(/все — решение защиты, а не сбои/)).toBeTruthy();
+    expect(screen.getByText(/^политика: 2 —/)).toBeTruthy();
+    // Ни одного «сбоя» здесь нет — и строка про модель не должна появляться.
+    expect(screen.queryByText(/^модель: /)).toBeNull();
   });
 });

@@ -7,6 +7,7 @@ import { auditTail, isTauri, memoryRuns, searchEpisodes } from "../ipc";
 import { audit as dangerAudit, dangerous as dangerOnly, line as dangerLine, summary as dangerSummary } from "../lib/dangerAudit";
 import { first as firstDanger, order as dangerOrder, tally as dangerTally } from "../lib/dangerFirst";
 import { groupReasons } from "../lib/journal";
+import { journalSaid, reasonWords } from "../lib/faultKind";
 import { days as groupDays, page, notShown } from "../lib/logReader";
 import { read as readSurviving } from "../lib/logSurvives";
 import { line as replayLine } from "../lib/journalReplay";
@@ -287,6 +288,14 @@ export function Journal({
   // «Что болит» — по причинам, а не по времени: журнал уже есть, но человеку
   // с повторяющейся ошибкой нужно число, а не двадцать одинаковых строк.
   const groups = groupReasons(events ?? []);
+  /**
+   * Шаг 89: «12 отказов» — число без смысла, пока не сказано, каких.
+   *
+   * Семь отказов политикой — не семь ошибок, а нормальная работа защиты. Один
+   * сбой модели и один отказ политикой в сумме дают «2 ошибки», хотя одному
+   * нужен отчёт, а другому — ничего.
+   */
+  const faults = journalSaid(groups);
   const [runs, setRuns] = useState<RunRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -597,10 +606,19 @@ export function Journal({
           <Text className={styles.note} block>
             {journal.painsLead}
           </Text>
+          <Text className={styles.note} block role="status" aria-live="polite">
+            {faults.said}
+          </Text>
+          {faults.lines.map((line) => (
+            <Text key={line} className={styles.note} block>
+              {line}
+            </Text>
+          ))}
           <ul className={styles.painsList}>
             {groups.map((group) => (
               <li key={group.reason} className={styles.painRow}>
-                <Text weight="semibold">{group.reason}</Text>
+                {/* Кому адресовано — рядом с причиной, а не в справке. */}
+                <Text weight="semibold">{reasonWords(group.reason)}</Text>
                 {/* Число раз и время — не украшение: одна и та же ошибка
                     двадцать раз подряд читается как двадцать разных. */}
                 <Text className={styles.note}>

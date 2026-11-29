@@ -122,3 +122,100 @@ function plural(n: number, one: string, few: string, many: string): string {
   if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
   return many;
 }
+
+/**
+ * Вид отказа по причине из журнала — чтобы «12 отказов» стало числом с именем.
+ *
+ * Зачем (шаг 89). Журнал умел складывать ошибки по причинам и показывал «нет
+ * сети — 7 раз, последний в 14:32». Чего он не говорил: **каких** это отказов и
+ * что с ними делать. Семь отказов политикой — это не семь ошибок, а нормальная
+ * работа защиты; человек же читает «7 отказов» как «программа ломается семь
+ * раз». И наоборот: один сбой модели и один отказ политикой в сумме дают
+ * «2 ошибки», хотя одному нужен отчёт, а другому — ничего.
+ *
+ * Поэтому причина журнала переводится в `Fault`, а `Fault` — в группу с
+ * адресатом. Причина, которую узнать нельзя, **не выбрасывается**: она
+ * остаётся человеку как есть и называется «не разобрана» — это третий
+ * адресат, а не сбой.
+ */
+export function byReason(reason: string): Fault {
+  const text = reason.toLowerCase();
+  // Порядок важен: «не хватает прав» у гостя — это решение политики, а не
+  // сбой модели, хотя текст одинаковый. Политика проверяется раньше.
+  if (/прав|доступ|permission/.test(text)) return "guestRights";
+  if (/занят|locked|busy/.test(text)) return "refusedDangerous";
+  if (/лимит|rate/.test(text)) return "rateLimit";
+  if (/секрет|secret|приватн/.test(text)) return "secret";
+  if (/движок|engine|модел|model|gguf/.test(text)) return "engineDown";
+  if (/таймаут|timeout|дождались/.test(text)) return "timeout";
+  if (/сет|network|dns/.test(text)) return "timeout";
+  if (/скач|download|хеш|hash/.test(text)) return "broken";
+  if (/друг|не разобр/.test(text)) return "unclear";
+  return "broken";
+}
+
+/**
+ * Разрез журнала: сколько отказов каждой группы и кому это адресовано.
+ *
+ * Возвращает и общее число «ошибок», из которого нормальные отказы политикой
+ * **вычтены**: сложить их в одну сумму значит испугать человека тем, что
+ * работает как задумано.
+ */
+export function journalSaid(groups: readonly { reason: string; times: number }[]): {
+  model: number;
+  policy: number;
+  wording: number;
+  /** Строки «модель: 3 — поддержке, человеку делать нечего». По одной на группу. */
+  lines: string[];
+  /** Что сказать человеку одной строкой. */
+  said: string;
+} {
+  const counts = { модель: 0, политика: 0, человек: 0 };
+  const per: Record<string, number> = {};
+  for (const group of groups) {
+    const fault = byReason(group.reason);
+    const where = kind(fault);
+    counts[where] += group.times;
+    const label = reasonWords(group.reason);
+    per[label] = (per[label] ?? 0) + group.times;
+  }
+
+  const lines = (Object.keys(counts) as ("модель" | "политика" | "человек")[])
+    .filter((group) => counts[group] > 0)
+    .map((group) => `${group}: ${counts[group]} — ${next(group)}`);
+
+  const named = Object.entries(per)
+    .sort((a, b) => b[1] - a[1])
+    .map(([label, times]) => `${label}: ${times}`)
+    .join("; ");
+
+  const said =
+    groups.length === 0
+      ? "отказов не было"
+      : counts.политика > 0 && counts.модель === 0
+        ? `отказов ${counts.политика}: все — решение защиты, а не сбои. ${named}`
+        : counts.модель > 0
+          ? `сбоев ${counts.модель}, отказов политикой ${counts.политика}: ${named}`
+          : `фраз не разобрано ${counts.человек}: ${named}`;
+
+  return { model: counts.модель, policy: counts.политика, wording: counts.человек, lines, said };
+}
+
+/**
+ * Причина журнала словами про группу — «нет сети — сбой модели».
+ *
+ * Не «нет сети (1)»: рядом с причиной должно стоять, кому это адресовано, иначе
+ * человек всё равно не знает, идти ли ему в поддержку.
+ */
+export function reasonWords(reason: string): string {
+  const fault = byReason(reason);
+  return `${reason} (${faultWords(fault)})`;
+}
+
+/** Вид отказа по-русски: «сбой модели», «отказ защиты», «фраза не разобрана». */
+export function faultWords(fault: Fault): string {
+  const group = kind(fault);
+  if (group === "модель") return "сбой модели";
+  if (group === "политика") return "отказ защиты";
+  return "фраза не разобрана";
+}
