@@ -2,6 +2,8 @@ import { makeStyles, Text, tokens } from "@fluentui/react-components";
 import { budget as handBudget, ifTooBig, steps as handSteps, BUDGET as HAND_BUDGET } from "../lib/handIn30";
 import { ifSlow, parts, summary, TOTAL } from "../lib/fiveMinutes";
 import { borderLine, type Verdict } from "../lib/proof";
+import { kinds as promiseKinds, notDo as promiseNotDo, report as promiseReport, type Promise_ as Claim } from "../lib/guidePromises";
+import { checks as addChecks, mayAdd, provenMeans, type Book } from "../lib/noNewPromises";
 
 /**
  * «Сборка и проверки» (шаги 481, 476).
@@ -17,6 +19,37 @@ import { borderLine, type Verdict } from "../lib/proof";
  * сумму шагов руководства. И честно сказано, **что бюджет — не замер**: замер
  * даёт CI, а экран показывает, во что прогон должен укладываться.
  */
+
+/**
+ * Обещания руководства (шаг 113). Три с настоящей ссылкой, одно без — то
+ * самое, что «устаревает первым»: обещание без проверки. Ссылки указывают на
+ * действия реестра и тесты, которые правда существуют: `known` ниже — их
+ * список, и `report` сверяет по нему, а не по вере в ссылку.
+ */
+const CLAIMS: readonly Claim[] = [
+  { text: "удаление перечисляет, что уйдёт", link: "test:src/components/UninstallCard.test.tsx" },
+  { text: "сон останавливает запись", link: "test:src/components/SleepCard.test.tsx" },
+  { text: "окно не уезжает за экран", link: "test:src/components/MonitorCard.test.tsx" },
+  { text: "помощь приходит одним письмом", link: null },
+];
+
+const KNOWN: readonly string[] = [
+  "test:src/components/UninstallCard.test.tsx",
+  "test:src/components/SleepCard.test.tsx",
+  "test:src/components/MonitorCard.test.tsx",
+];
+
+/**
+ * Книга обещаний (шаг 113). Одно доказано, одно нет — ровно тот случай, из-за
+ * которого правило и нужно: новое обещание можно добавить, только если ничего
+ * недоказанного не осталось, или вместо недоказанного, не увеличивая список.
+ */
+const BOOK: Book = {
+  items: [
+    { text: "удаление перечисляет, что уйдёт", proven: true },
+    { text: "помощь приходит одним письмом", proven: false },
+  ],
+};
 
 const useStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", gap: "16px" },
@@ -150,6 +183,65 @@ export function Build() {
             {ifTooBig().map((line) => (
               <li key={line}>
                 <Text className={styles.muted}>{line}</Text>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+
+      {/*
+        Шаг 113: у обещания должна быть ссылка на проверку, и ссылка должна
+        существовать. «Мы проверили глазами» — не проверка: она не падает,
+        когда всё ломается. Поэтому список обещаний сверяется с настоящими
+        тестами (`report`), а не с тем, что ссылка выглядит правдоподобно.
+      */}
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Обещания и их проверки
+        </Text>
+        {(() => {
+          const check = promiseReport(CLAIMS, KNOWN);
+          return (
+            <Text className={styles.muted} block role={check.ok ? "status" : "alert"}>
+              {check.ok ? `проверка обещаний: ${check.said}` : `обещания без опоры: ${check.said}`}
+            </Text>
+          );
+        })()}
+        <ul className={styles.list}>
+          {CLAIMS.map((claim) => (
+            <li key={claim.text}>
+              <Text className={styles.muted}>{`${claim.text} — ${claim.link ?? "проверки нет"}`}</Text>
+            </li>
+          ))}
+        </ul>
+        <Text className={styles.muted} block>
+          {`что считается проверкой: ${promiseKinds().join("; ")}`}
+        </Text>
+
+        {/* Новое обещание — только вместо старого недоказанного: иначе список
+            растёт быстрее, чем появляются тесты. */}
+        <Text className={styles.muted} block>
+          {`можно ли добавить новое обещание: ${mayAdd(BOOK).said}`}
+        </Text>
+        <Text className={styles.muted} block>
+          {`а если вместо недоказанного: ${mayAdd(BOOK, "помощь приходит одним письмом").said}`}
+        </Text>
+        <details>
+          <summary className={styles.muted}>что значит «доказано» и чего не делаем</summary>
+          <ul className={styles.list}>
+            {provenMeans().map((line) => (
+              <li key={line}>
+                <Text className={styles.muted}>{line}</Text>
+              </li>
+            ))}
+            {addChecks().map((line) => (
+              <li key={line}>
+                <Text className={styles.muted}>{`проверяется: ${line}`}</Text>
+              </li>
+            ))}
+            {promiseNotDo().map((line) => (
+              <li key={line}>
+                <Text className={styles.muted}>{`не делаем: ${line}`}</Text>
               </li>
             ))}
           </ul>
