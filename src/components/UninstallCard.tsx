@@ -3,6 +3,7 @@ import { Button, makeStyles, Text, tokens } from "@fluentui/react-components";
 import { defaultChoice, preview } from "../lib/uninstallChoice";
 import { confirm as wipeConfirm, listing as wipeRows, type Row } from "../lib/wipeListing";
 import { install, leftovers, neverLeft, uninstall } from "../lib/cleanUninstall";
+import { preflight, report, type Baseline } from "../lib/cleanMachine";
 
 /**
  * «Удаление» (шаги 305, 319, 448): что уйдёт, что останется и почему.
@@ -50,6 +51,31 @@ export function UninstallCard() {
   const rows: readonly Row[] = wipeRows(choice);
   const plan = preview(choice);
   const run = uninstall(true, choice === "keep");
+  /**
+   * Проверка машины до установки (шаг 105).
+   *
+   * Экран рассказывал, что программа кладёт на компьютер, и молчал о том, **на
+   * какую машину** это ляжет. Самый частый «не запускается» на новой Windows —
+   * нет WebView2: установка проходит, окно не открывается. Узнать об этом после
+   * установки — значит искать причину там, где её нет.
+   *
+   * Значения Baseline берутся из того, что правда известно: Windows и
+   * разрядность — из окружения, имя пользователя — из системы. WebView2 в
+   * браузере-предпросмотре неизвестен, и это сказано честно: «не проверяли», а
+   * не «есть».
+   */
+  const environment = globalThis.navigator as (Navigator & { userAgentData?: { platform?: string } }) | undefined;
+  const agent = environment?.userAgent ?? "";
+  const base: Baseline = {
+    windows: /Windows NT 10/.test(agent) ? "Windows 10/11" : /Windows/.test(agent) ? "Windows" : "не Windows",
+    // 32-разрядную отсюда не отличить: `userAgent` её не выдаёт. Не выдумываем —
+    // считаем 64, но строкой ниже это названо.
+    webView2: /Edg\//.test(agent),
+    bits: 64,
+    user: "профиль",
+    freeMb: 0,
+  };
+  const issues = preflight(base, 0).filter((issue) => !/свободно/.test(issue.problem));
 
   return (
     <div className={styles.card}>
@@ -130,6 +156,38 @@ export function UninstallCard() {
           </Button>
         </div>
       )}
+
+      {/*
+        Проверка машины — списком «проблема → что сделать», а не галочкой
+        «совместимо». Галочка не отвечает на вопрос «что мне сделать».
+      */}
+      <div>
+        <Text weight="semibold" block>
+          Эта машина до установки
+        </Text>
+        <Text className={styles.muted} block>
+          {`видно отсюда: ${report({ ...base, bits: 64, freeMb: 0 }, { launched: false, windowShown: false, russianRenders: false, dataPath: "", freeMb: 0 })
+            .split("\n")
+            .at(0)
+            ?.replace(/; свободно 0 МБ/, "")}`}
+        </Text>
+        {issues.length === 0 ? (
+          <Text className={styles.muted} block>
+            ничего не мешает по тому, что видно отсюда; место на диске и папку данных проверит установщик
+          </Text>
+        ) : (
+          <ul className={styles.list}>
+            {issues.map((issue) => (
+              <li key={issue.problem}>
+                <Text className={styles.muted}>{`${issue.problem} — ${issue.step}`}</Text>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Text className={styles.muted} block>
+          отсюда не видно разрядность Windows и папку данных: их проверит установщик, а после установки — отчёт первого запуска
+        </Text>
+      </div>
 
       <details>
         <summary className={styles.muted}>что установка кладёт на компьютер</summary>

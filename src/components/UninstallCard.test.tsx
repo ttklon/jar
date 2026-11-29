@@ -65,3 +65,26 @@ describe("карточка «Удаление»", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/%APPDATA%\\ZShelper/);
   });
 });
+
+describe("шаг 105: машина проверяется до установки, а не после", () => {
+  it("экран называет то, что видно отсюда, и говорит, чего отсюда не видно", () => {
+    render(<UninstallCard />);
+    expect(screen.getByText("Эта машина до установки")).toBeTruthy();
+    // «Видно отсюда» — не «совместимо»: галочка не отвечает, что делать.
+    expect(screen.getByText(/^видно отсюда: Windows/)).toBeTruthy();
+    // Разрядность и папку данных браузер не показывает — это названо, а не угадано.
+    expect(screen.getByText(/отсюда не видно разрядность Windows и папку данных/)).toBeTruthy();
+  });
+
+  it("нет WebView2 — сказано до установки и сказано, что с этим делать", () => {
+    // В jsdom WebView2 нет: именно этот случай и частый «не запускается».
+    render(<UninstallCard />);
+    expect(screen.getByText(/нет WebView2 — установить WebView2 с сайта Microsoft/)).toBeTruthy();
+  });
+
+  it("32-разрядной Windows экран не выдумывает: её отсюда не отличить", () => {
+    render(<UninstallCard />);
+    // Если бы считали 32 бита, вылезла бы подсказка про нужную 64-разрядную.
+    expect(screen.queryByText(/нужна 64-разрядная версия/)).toBeNull();
+  });
+});
