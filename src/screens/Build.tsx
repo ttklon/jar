@@ -8,6 +8,7 @@ import { ifManual, notDo as genNotDo, stale, summary as genSummary, type Generat
 import { checks as docChecks, notDo as docNotDo, phantom, summary as docSummary, uncovered, type Doc } from "../lib/docsGenerated";
 import { both as recipeSets, check as checkRecipes, NEEDED as RECIPES_NEEDED } from "../lib/recipes20";
 import { all as faqAll, awkward as faqAwkward, check as checkFaq, checks as faqChecks, NEEDED as FAQ_NEEDED } from "../lib/faqTen";
+import { check as checkLatency, own, report as latencyReport, type Scenario } from "../lib/latencyProof";
 import { kinds as promiseKinds, notDo as promiseNotDo, report as promiseReport, type Promise_ as Claim } from "../lib/guidePromises";
 import { checks as addChecks, mayAdd, provenMeans, type Book } from "../lib/noNewPromises";
 
@@ -102,6 +103,16 @@ const DOCS: readonly Doc[] = [
 
 /** Что реально есть в `tools/`: проверка ловит генератор, которого нет. */
 const KNOWN_TOOLS: readonly string[] = ["tools/dashboard.py", "tools/links.py"];
+
+/**
+ * Бюджеты скорости (шаг 125). «Быстро» — это число и предел, а не
+ * прилагательное: по этим сценариям регрессию видно сравнением, «было 400,
+ * стало 2400», а не мнением «стало медленнее».
+ */
+const SCENARIOS: readonly Scenario[] = [
+  { name: "первый ответ на фразу", budget: 400, ms: 320 },
+  { name: "показ плана из пяти шагов", budget: 200, ms: 240 },
+];
 
 const useStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", gap: "16px" },
@@ -447,6 +458,31 @@ export function Build() {
             ))}
           </ul>
         </details>
+      </div>
+
+      {/*
+        Шаг 125: «быстро» доказывается числом. Два правила здесь важны:
+        бюджет — это **обещание**, и его превышение называется, а не
+        сглаживается; и «быстрое ядро» не оправдывает медленный код —
+        собственные расходы считаются отдельно и именно они регрессируют.
+      */}
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Скорость: бюджеты и свои расходы
+        </Text>
+        <Text className={styles.muted} block>
+          {latencyReport(SCENARIOS)}
+        </Text>
+        <ul className={styles.list}>
+          {SCENARIOS.map((scenario) => (
+            <li key={scenario.name}>
+              <Text className={styles.muted}>{`${checkLatency(scenario).said} — ${checkLatency(scenario).ok ? "в бюджете" : "за бюджетом"}`}</Text>
+            </li>
+          ))}
+          <li>
+            <Text className={styles.muted}>{own(320, 300).said}</Text>
+          </li>
+        </ul>
       </div>
     </div>
   );
