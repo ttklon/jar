@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { abandoned, answer, deadline, insteadOfSpinner, spinning, state } from "./timeouts";
 
@@ -67,5 +68,29 @@ describe("вместо круга — срок и что делается", () =
   it("долгое дело показывает срок, а не бесконечный круг", () => {
     expect(insteadOfSpinner("model")).toContain("модель: 30 с");
     expect(insteadOfSpinner("model")).toContain("спрошу, ждать ли дальше");
+  });
+});
+
+/**
+ * D-019 (шаг 89): тест порога не гоняется с часами.
+ *
+ * Флейк был не в экране, а в тесте: два ожидания «по живым часам» на одном
+ * рендере и одноразовая заглушка `think`, которая доставалась фоновому вызову.
+ * Правило теперь проверяется чтением теста — чтобы «подождать подольше» снова
+ * не стало способом «починить».
+ */
+describe("D-019: проверка порога не зависит от скорости машины", () => {
+  it("одноразовой заглушки в проверках порога больше нет", () => {
+    const source = readFileSync(new URL("../screens/Voice.local.test.tsx", import.meta.url), "utf8");
+    // `mockReturnValueOnce(new Promise(() => {}))` достаётся первому вызову —
+    // а им на загруженной машине оказывается фоновый запрос.
+    expect(source).not.toContain("mockReturnValueOnce(new Promise(() => {}))");
+    expect(source).toContain("const slowOnPhoto");
+  });
+
+  it("«применить порог» и «порог действует» — два разных теста", () => {
+    const source = readFileSync(new URL("../screens/Voice.local.test.tsx", import.meta.url), "utf8");
+    expect(source).toContain("порог «слишком долго» задаёт человек, и границы названы");
+    expect(source).toContain("порог действует: при 1 с вопрос «ждать?» приходит");
   });
 });

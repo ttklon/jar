@@ -172,7 +172,12 @@ afterEach(() => {
   vi.mocked(smokeCheck).mockReset();
   vi.mocked(cancelTool).mockReset().mockResolvedValue(undefined);
   vi.mocked(readinessStatus).mockReset().mockRejectedValue(new Error("статус недоступен в этом тесте"));
-});
+})
+/** D-019: медленной должна быть проверяемая фраза, а не «первый вызов». */
+const slowOnPhoto = () =>
+  vi.mocked(think).mockImplementation(((query: string) =>
+    String(query).includes("фото") ? new Promise(() => {}) : Promise.resolve(null)) as never);
+;
 
 const FOUND = {
   found: true,
@@ -1862,8 +1867,12 @@ describe("локальное распознавание на экране", () =
     expect(runPlan).not.toHaveBeenCalled();
   });
 
-  it("порог «слишком долго» задаёт человек, и он действует (шаг 139)", async () => {
-    // На слабой машине 4 с — норма, а не зависание; порог должен быть настраиваемым.
+  it("порог «слишком долго» задаёт человек, и границы названы (шаг 139)", async () => {
+    // D-019: здесь проверяется только «человек задаёт число, и границы названы».
+    // Раньше в этом же тесте проверялось ещё и «порог действует» — на одном
+    // рендере и общем бюджете 15 с. В полном прогоне файла (105 тестов) два
+    // ожидания по живым часам не укладывались, и тест краснел на исправном
+    // экране. Два разных обещания — два теста.
     render(<Voice onOpen={() => {}} />);
     await waitFor(() => expect(screen.getByText(/реестр прочитан: 835 действий/)).toBeTruthy());
 
@@ -1875,20 +1884,23 @@ describe("локальное распознавание на экране", () =
     // Меньше минуты нельзя — вопросы на ровном месте, и сказано почему.
     await waitFor(() => expect(screen.getByText(/меньше 1 с нельзя — ставлю 1 с/)).toBeTruthy());
     expect(localStorage.getItem("jar.longMs")).toBe("1");
+  });
 
-    // И порог действительно действует: при 1 с вопрос приходит быстрее, чем при 4 с.
-    vi.mocked(think).mockReturnValueOnce(new Promise(() => {}));
+  it("порог действует: при 1 с вопрос «ждать?» приходит (шаг 139)", async () => {
+    // Порог ставится **до** отрисовки: экран читает его при создании, и так
+    // проверяется ровно одно — что вопрос приходит по таймеру.
+    localStorage.setItem("jar.longMs", "1");
+    slowOnPhoto();
+    render(<Voice onOpen={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/реестр прочитан: 835 действий/)).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "переименуй фото" } });
     fireEvent.click(screen.getByText("Спросить модель"));
-    // Порог 1 с, но под полным прогоном (455 файлов) таймеры срабатывают позже:
-    // 4 с ожидания давали плавающий красный. Ждём до 9 с при бюджете теста 15 с —
-    // запас не прячет дефект, а перестаёт ловить загрузку машины.
+
     await waitFor(
       () => expect(screen.getByText(/«поиск ответа» — это долго \(\d+ с\)\. Ждать\?/)).toBeTruthy(),
       { timeout: 9000 },
     );
-    localStorage.removeItem("jar.longMs");
-  }, 15_000);
+  }, 12_000);
 
   it("отмена возвращает управление сразу, даже если ядро ещё считает (шаг 138)", async () => {
     // «Стоп» не должен ждать ответа ядра: именно тогда он и нужен.
@@ -2556,7 +2568,7 @@ describe("локальное распознавание на экране", () =
 
   it("у ожидания назван срок и оно не спиннер без конца (шаг 134)", async () => {
     // Спиннер без срока не отличает «ещё работает» от «умерло».
-    vi.mocked(think).mockReturnValueOnce(new Promise(() => {}));
+    slowOnPhoto();
     render(<Voice onOpen={() => {}} />);
     await waitFor(() => expect(screen.getByText(/реестр прочитан: 835 действий/)).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "переименуй фото" } });
@@ -2642,7 +2654,7 @@ describe("локальное распознавание на экране", () =
     // 1 с — тот же порог, что в шаге 139, и он не прячет дефект: вопрос всё
     // равно приходит по таймеру, а не по остаточному глазомеру.
     localStorage.setItem("jar.longMs", "1");
-    vi.mocked(think).mockReturnValueOnce(new Promise(() => {}));
+    slowOnPhoto();
     render(<Voice onOpen={() => {}} />);
     await waitFor(() => expect(screen.getByText(/реестр прочитан: 835 действий/)).toBeTruthy());
 
