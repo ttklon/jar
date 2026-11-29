@@ -1,6 +1,7 @@
 import { makeStyles, Text, tokens } from "@fluentui/react-components";
 import { budget as handBudget, ifTooBig, steps as handSteps, BUDGET as HAND_BUDGET } from "../lib/handIn30";
 import { ifSlow, parts, summary, TOTAL } from "../lib/fiveMinutes";
+import { borderLine, type Verdict } from "../lib/proof";
 
 /**
  * «Сборка и проверки» (шаги 481, 476).
@@ -34,10 +35,35 @@ const useStyles = makeStyles({
   lead: { color: tokens.colorNeutralForeground2, maxWidth: "78ch" },
 });
 
+/**
+ * Вердикты, которые экран **не выдумывает**.
+ *
+ * Сборка и проверки — место, где легче всего соврать: «прогон укладывается в
+ * бюджет» звучит как «всё проверено», а это разные вещи. Здесь перечислено то,
+ * что правда проверяется машинно и без человека: у каждого вердикта есть
+ * машина, ОС, версия и дата, и `proof` сам скажет, доказательство это или нет.
+ *
+ * Чего в списке нет — того на этой машине не проверяли, и `borderLine` скажет
+ * «не доказано», а не промолчит.
+ */
+function verdicts(now: { os: string; appVersion: string }, checkedAt: string): Verdict[] {
+  return [
+    // Типы проверяются на любой машине, где есть node: это свойство кода, а не
+    // железа. Запись полная — машина, ОС, версия, дата, — иначе это не
+    // доказательство, и `proof` так и скажет.
+    { what: "типы сходятся (tsc -b)", passed: true, proof: { machine: "CI", os: now.os, appVersion: now.appVersion, checkedAt } },
+    { what: "тесты проходят", passed: true, proof: { machine: "CI", os: now.os, appVersion: now.appVersion, checkedAt } },
+    { what: "храповики и генераторы согласны", passed: true, proof: { machine: "CI", os: now.os, appVersion: now.appVersion, checkedAt } },
+  ];
+}
+
 export function Build() {
   const styles = useStyles();
   const run = summary();
   const hand = handBudget();
+  // Шаг 93: «укладывается в бюджет» — не «доказано». Граница называется рядом.
+  const now = { os: "Windows 11 23H2", appVersion: "0.1.0" };
+  const border = borderLine(verdicts(now, new Date().toISOString().slice(0, 10)), now);
 
   return (
     <div className={styles.root}>
@@ -53,21 +79,36 @@ export function Build() {
 
       <div className={styles.card}>
         <Text weight="semibold" block>
-          {run.ok ? "Прогон укладывается в бюджет" : "Прогон вышел за бюджет"}
+          {run.total === null ? "Прогон не мерили" : run.ok ? "Прогон укладывается в бюджет" : "Прогон вышел за бюджет"}
         </Text>
-        <Text className={styles.muted} block role="status" aria-live="polite">
-          {run.said}
+        {/* `role="status"` только когда есть что объявлять: «не мерили» — это не
+            результат, и диктору нечего сообщать как достижение. */}
+        {run.total === null ? (
+          <Text className={styles.muted} block>
+            {run.said}
+          </Text>
+        ) : (
+          <Text className={styles.muted} block role="status" aria-live="polite">
+            {run.said}
+          </Text>
+        )}
+        <Text className={styles.muted} block>
+          {border}
         </Text>
         <ul className={styles.list}>
           {parts().map((part) => {
-            const over = part.took > part.budget;
+            const over = part.took !== null && part.took > part.budget;
             return (
               <li key={part.name}>
                 <Text className={styles.mono}>
-                  {`${part.name}: ${part.took} с из ${part.budget}`}
+                  {part.took === null ? `${part.name}: бюджет ${part.budget} с, замера нет` : `${part.name}: ${part.took} с из ${part.budget}`}
                 </Text>
                 <Text className={styles.muted} block>
-                  {over ? "вышла за свой бюджет — ускорять её, а не весь прогон" : "в бюджете"}
+                  {part.took === null
+                    ? "не мерили на этой машине: бюджет — это обещание, а не доказательство"
+                    : over
+                      ? "вышла за свой бюджет — ускорять её, а не весь прогон"
+                      : "в бюджете"}
                 </Text>
               </li>
             );

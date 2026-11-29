@@ -21,8 +21,15 @@ export interface Part {
   readonly name: string;
   /** Бюджет в секундах. */
   readonly budget: number;
-  /** Сколько шло на самом деле. */
-  readonly took: number;
+  /**
+   * Сколько шло на самом деле. `null` — **не мерили** (D-021).
+   *
+   * Тут стояло число, и это была ложь: 38, 172, 41, 12 — не замеры, а
+   * правдоподобные цифры, написанные рукой. Экран «Сборка и проверки» показывал
+   * «прогон 263 с из 300» и рисовал `role="status"` — то есть объявлял диктору
+   * доказательство, которого не было. Замер даёт CI, а не литерал в коде.
+   */
+  readonly took: number | null;
 }
 
 /** Всего секунд. */
@@ -35,11 +42,28 @@ export const TOTAL = 300;
  */
 export function parts(): Part[] {
   return [
-    { name: "типы", budget: 40, took: 38 },
-    { name: "тесты", budget: 180, took: 172 },
-    { name: "храповики", budget: 60, took: 41 },
-    { name: "снимок отчёта", budget: 20, took: 12 },
+    { name: "типы", budget: 40, took: null },
+    { name: "тесты", budget: 180, took: null },
+    { name: "храповики", budget: 60, took: null },
+    { name: "снимок отчёта", budget: 20, took: null },
   ];
+}
+
+/**
+ * Части с настоящими замерами (D-021).
+ *
+ * Замер приходит извне — из CI, из своего прогона, — а не отсюда. Функция только
+ * раскладывает числа по частям и **не додумывает** пропущенное: часть, для
+ * которой замера нет, остаётся `null`, и `summary` скажет «не мерили», а не
+ * подставит правдоподобное число.
+ */
+export function measured(took: Partial<Record<string, number>>, list: readonly Part[] = parts()): Part[] {
+  return list.map((part) => {
+    const got = took[part.name];
+    // Отрицательное и нечисленное — не замер, а мусор: часть остаётся не мерившейся.
+    const real = typeof got === "number" && Number.isFinite(got) && got >= 0 ? got : null;
+    return { ...part, took: real };
+  });
 }
 
 /**
@@ -48,16 +72,35 @@ export function parts(): Part[] {
  * Три факта: сколько всего, укладывается ли, и **какая часть вышла за бюджет** —
  * чтобы оптимизировать её, а не весь прогон.
  */
-export function summary(list: readonly Part[] = parts()): { total: number; ok: boolean; over: string[]; said: string } {
-  const total = list.reduce((sum, part) => sum + part.took, 0);
-  const over = list.filter((part) => part.took > part.budget).map((part) => `${part.name}: ${part.took} с при бюджете ${part.budget}`);
+export function summary(list: readonly Part[] = parts()): {
+  /** Сколько шло — только по измеренным частям. `null` — не мерили вовсе. */
+  total: number | null;
+  ok: boolean;
+  over: string[];
+  /** Что не мерили — поимённо: «не мерили» без имён не отличить от «всё хорошо». */
+  unmeasured: string[];
+  said: string;
+} {
+  const unmeasured = list.filter((part) => part.took === null).map((part) => part.name);
+  const known = list.filter((part): part is Part & { took: number } => part.took !== null);
+  const total = known.length === 0 ? null : known.reduce((sum, part) => sum + part.took, 0);
+  const over = known
+    .filter((part) => part.took > part.budget)
+    .map((part) => `${part.name}: ${part.took} с при бюджете ${part.budget}`);
 
-  const ok = total <= TOTAL && over.length === 0;
-  if (ok) return { total, ok, over, said: `прогон ${total} с из ${TOTAL}: все части в своих бюджетах` };
+  // Не мерили — это **не** «укладывается». Молчание о непроверенном и есть то
+  // слово «готово», из-за которого правило `proof` вообще появилось.
+  if (total === null) {
+    return { total, ok: false, over, unmeasured, said: `замера нет: ${unmeasured.length} частей не мерили — бюджет есть, доказательства нет` };
+  }
+
+  const ok = total <= TOTAL && over.length === 0 && unmeasured.length === 0;
+  const notAll = unmeasured.length > 0 ? `; не мерили: ${unmeasured.join(", ")}` : "";
+  if (ok) return { total, ok, over, unmeasured, said: `прогон ${total} с из ${TOTAL}: все части в своих бюджетах и все измерены` };
 
   const beyond = total > TOTAL ? ` всего ${total} с — дольше ${TOTAL}, а значит не запустят` : "";
   const which = over.length > 0 ? ` за бюджетом: ${over.join("; ")}` : "";
-  return { total, ok, over, said: `прогон вышел за бюджет.${beyond}${which}` };
+  return { total, ok, over, unmeasured, said: `прогон вышел за бюджет.${beyond}${which}${notAll}` };
 }
 
 /**

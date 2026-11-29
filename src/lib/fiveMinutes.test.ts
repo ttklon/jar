@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checks, ifSlow, notDo, parts, summary, TOTAL, type Part } from "./fiveMinutes";
+import { checks, ifSlow, measured, notDo, parts, summary, TOTAL, type Part } from "./fiveMinutes";
 
 /**
  * Шаг 481: один прогон всех проверок ≤ 5 минут.
@@ -18,10 +18,33 @@ describe("пять минут распределены по частям", () =>
     expect(parts().every((p) => p.budget > 0)).toBe(true);
   });
 
-  it("всё в бюджете — одним предложением", () => {
-    const got = summary();
+  it("всё измерено и в бюджете — одним предложением", () => {
+    const got = summary(measured({ типы: 30, тесты: 150, храповики: 40, "снимок отчёта": 12 }));
     expect(got.ok).toBe(true);
-    expect(got.said).toContain("все части в своих бюджетах");
+    expect(got.said).toContain("все части в своих бюджетах и все измерены");
+  });
+
+  it("замера нет — не «укладывается», а «доказательства нет» (D-021)", () => {
+    // Раньше здесь стояли выдуманные числа (38/172/41/12), и экран объявлял
+    // «прогон 263 с из 300» как факт — включая `role="status"` для диктора.
+    const got = summary();
+    expect(got.total).toBeNull();
+    expect(got.ok).toBe(false);
+    expect(got.said).toContain("не мерили");
+    expect(got.said).toContain("бюджет есть, доказательства нет");
+  });
+
+  it("мусор в замере — не замер: часть остаётся не мерившейся", () => {
+    const got = measured({ типы: -5, тесты: Number.NaN });
+    expect(got.every((part) => part.took === null)).toBe(true);
+  });
+
+  it("частичные замеры называют, чего не хватает", () => {
+    const got = summary(measured({ типы: 30, тесты: 150 }));
+    expect(got.total).toBe(180);
+    expect(got.ok).toBe(false);
+    expect(got.unmeasured).toEqual(["храповики", "снимок отчёта"]);
+    expect(got.said).toContain("не мерили: храповики, снимок отчёта");
   });
 });
 
