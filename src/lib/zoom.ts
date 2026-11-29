@@ -70,7 +70,11 @@ export function fits(item: Visible, viewport: Viewport): boolean {
     item.box.left < viewport.width &&
     item.box.bottom > 0 &&
     item.box.top < viewport.height;
-  return intersects;
+  if (!intersects) return false;
+  // Пересечения мало: элемент шириной 900 при окне 640 пересекается с ним,
+  // но справа от него недоступна целая треть содержимого, и добраться до неё
+  // нельзя ни мышью, ни Tab. Поэтому ширина и высота тоже проверяются (D-028).
+  return item.box.width <= viewport.width && item.box.height <= viewport.height;
 }
 
 /** Что именно не так — чтобы сообщение называло причину, а не «не помещается». */
@@ -80,6 +84,12 @@ export function whyNot(item: Visible, viewport: Viewport): string | null {
   if (item.box.width <= 0 || item.box.height <= 0) return "нулевой площади";
   if (item.box.right <= 0 || item.box.left >= viewport.width) return "уехал по горизонтали";
   if (item.box.bottom <= 0 || item.box.top >= viewport.height) return "уехал по вертикали";
+  if (item.box.width > viewport.width) {
+    return `шире окна на ${Math.round(item.box.width - viewport.width)} px — до правой части не добраться ни мышью, ни Tab`;
+  }
+  if (item.box.height > viewport.height) {
+    return `выше окна на ${Math.round(item.box.height - viewport.height)} px — низ недоступен`;
+  }
   return null;
 }
 

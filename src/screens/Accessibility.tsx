@@ -4,6 +4,7 @@ import { aria, check as alertCheck, queue } from "../lib/alertA11y";
 import { afterFullscreen, decide, notDo as fullNotDo } from "../lib/fullscreenGames";
 import { sameEverywhere } from "../lib/barge";
 import { LIMIT_MS, worst } from "../lib/bargeMeasure";
+import { fits, viewportAt, whyNot, type Visible } from "../lib/zoom";
 
 /**
  * «Доступность» (шаги 193, 198).
@@ -174,6 +175,71 @@ export function Accessibility() {
           </Text>
         ) : null}
       </div>
+
+      {/*
+        Шаг 136: масштаб 200%. При нём на экране 1280 px остаётся 640 — это уже
+        узкий телефон, и боковая лента не помещается рядом с содержимым. Дефект
+        проявляется не как «некрасиво», а как **недоступно**: пункт уехал за
+        край, и до него не добраться ни мышью, ни Tab. Проверяется решение на
+        числах — какие прямоугольники считаются попавшими в окно.
+      */}
+      {(() => {
+        const normal = viewportAt(1, 1280, 800);
+        const doubled = viewportAt(2, 1280, 800);
+        const box = (left: number, top: number, width: number, height: number) => ({
+          left,
+          top,
+          right: left + width,
+          bottom: top + height,
+          width,
+          height,
+        });
+        const item = (left: number, top: number, width: number, height: number, over: Partial<Visible> = {}): Visible => ({
+          box: box(left, top, width, height),
+          hidden: false,
+          clipped: false,
+          ...over,
+        });
+        const cases: readonly { what: string; got: Visible }[] = [
+          { what: "пункт меню 200×32 в левом верхнем углу", got: item(0, 0, 200, 32) },
+          { what: "содержимое 900 px шириной на экране 1280", got: item(300, 40, 900, 600) },
+          // Настоящее переполнение при 200%: лента 240 + содержимое 900 при
+          // масштабе 2 занимают 1140 «физических» точек — правый край уезжает.
+          { what: "лента 240 + содержимое 900 при 200%", got: item(240, 40, 900, 600) },
+          { what: "пункт, спрятанный display: none", got: item(0, 0, 200, 32, { hidden: true }) },
+          { what: "подпись, обрезанная по высоте", got: item(0, 0, 200, 32, { clipped: true }) },
+          { what: "кнопка за правым краем", got: item(1400, 0, 200, 32) },
+        ];
+        return (
+          <div className={styles.card}>
+            <Text weight="semibold" block>
+              Масштаб 200%: ничего не уезжает и не прячется
+            </Text>
+            <Text className={styles.muted} block>
+              {`окно 1280×800: при обычном масштабе ${normal.width}×${normal.height}, при 200% — ${doubled.width}×${doubled.height} точек вёрстки`}
+            </Text>
+            <ul className={styles.list}>
+              {cases.map((one, index) => {
+                // Третья строка — та же ширина, но при 200%: именно её и проверяет шаг.
+                const viewport = index === 2 ? doubled : normal;
+                const ok = fits(one.got, viewport);
+                return (
+                  <li key={`${one.what}`}>
+                    <Text className={styles.muted}>
+                      {ok
+                        ? `помещается: ${one.what}`
+                        : `не помещается: ${one.what} — ${whyNot(one.got, viewport) ?? "без причины"}`}
+                    </Text>
+                  </li>
+                );
+              })}
+            </ul>
+            <Text className={styles.muted} block>
+              проверка по пересечению, а не по «целиком внутри»: пункт, уехавший за край, формально в DOM есть, и тест «элемент существует» его пропустит
+            </Text>
+          </div>
+        );
+      })()}
     </div>
   );
 }
