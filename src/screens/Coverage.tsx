@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Button, makeStyles, Text, tokens } from "@fluentui/react-components";
 import { ScreenSnapshots } from "./ScreenSnapshots";
+import { checks as messageChecks, notDo as messageNotDo, failure, readHint } from "../lib/errorHelps";
 import {
   check,
   checks,
@@ -140,6 +141,29 @@ export function Coverage() {
           ))}
         </ul>
       </div>
+      {/* Сообщение об ошибке (шаг 88): три части, и подробность последняя.
+          Правило видно человеку на своем примере, а не только в тесте. */}
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Когда что-то не прочиталось
+        </Text>
+        <Text className={styles.muted} block>
+          {failure({ what: "Не удалось прочитать реестр действий", hint: readHint(), raw: "EACCES: permission denied, open 'profiles.json'" })}
+        </Text>
+        <ul className={styles.list}>
+          {messageChecks().map((line) => (
+            <li key={line}>
+              <Text className={styles.muted}>{`в сообщении: ${line}`}</Text>
+            </li>
+          ))}
+          {messageNotDo().map((line) => (
+            <li key={line}>
+              <Text className={styles.muted}>{`не делаем: ${line}`}</Text>
+            </li>
+          ))}
+        </ul>
+      </div>
+
       {/* Снимок интерфейса как данные (шаг 85): правило видно человеку, а не
           только в тесте. */}
       <ScreenSnapshots />

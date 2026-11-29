@@ -59,3 +59,20 @@ describe("экран «Покрытие»", () => {
     expect(said).toMatch(/худший: src\/lib\/planCheck\.ts \(90%\)/);
   });
 });
+
+/**
+ * Шаг 88: правило сообщения об ошибке видно человеку, а не только в тесте.
+ */
+describe("сообщение об ошибке на экране «Покрытие»", () => {
+  it("есть карточка с готовым сообщением: что случилось и что сделать", async () => {
+    render(<Coverage />);
+    expect(await screen.findByText("Когда что-то не прочиталось")).toBeTruthy();
+    const lead = screen.getByText(/Не удалось прочитать реестр действий\. Что сделать:/);
+    expect(lead.textContent).toContain("подробность: EACCES");
+  });
+
+  it("рядом сказано, чего сообщение не делает", () => {
+    render(<Coverage />);
+    expect(screen.getByText(/не пишет «см\. лог»/)).toBeTruthy();
+  });
+});

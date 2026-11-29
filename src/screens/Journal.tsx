@@ -18,6 +18,7 @@ import { DeedCard } from "../components/DeedCard";
 import type { AuditEvent, Episode, RunRecord } from "../ipc";
 import type { Deed } from "../lib/deed";
 import { journal } from "../i18n/ru";
+import { failure, readHint } from "../lib/errorHelps";
 
 const LIMIT = 100;
 
@@ -429,7 +430,7 @@ export function Journal({
         </Text>
       ) : null}
 
-      {error ? <Text className={styles.error} role="alert" aria-live="polite">{`${journal.loadError}: ${error}`}</Text> : null}
+      {error ? <Text className={styles.error} role="alert" aria-live="polite">{failure({ what: journal.loadError, hint: readHint(), raw: error })}</Text> : null}
 
       <section className={styles.runs}>
         <Text as="h3" size={500} weight="semibold">

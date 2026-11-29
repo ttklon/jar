@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { check, checks, notDo, samples, text, type Message } from "./errorHelps";
+import { check, checks, failure, notDo, readHint, samples, text, type Message } from "./errorHelps";
 
 /**
  * Шаг 484: понятное сообщение об ошибке с «что сделать».
@@ -56,5 +56,44 @@ describe("чего сообщение не делает", () => {
     expect(got).toContain("см. лог");
     expect(got).toContain("не обвиняет человека");
     expect(checks()).toHaveLength(3);
+  });
+});
+
+/**
+ * Шаг 88: неудачное чтение говорит, что сделать, а подробность — в конце.
+ *
+ * Как было. Экраны показывали «Не удалось прочитать реестр действий:
+ * EACCES: permission denied» и на этом заканчивались. Человек читал ошибку ровно
+ * затем, чтобы понять, чинить самому или звать кого-то, — и не получал ответа.
+ * А сырой ответ ядра стоял вторым, сразу после понятного начала, и выглядел как
+ * продолжение мысли.
+ */
+describe("неудачное чтение: что случилось · что сделать · где подробность", () => {
+  it("в строке есть действие, а подробность стоит последней", () => {
+    const line = failure({ what: "Не удалось прочитать реестр действий", hint: readHint(), raw: "EACCES: permission denied" });
+    expect(line).toContain("Не удалось прочитать реестр действий");
+    expect(line).toContain("Что сделать:");
+    // Порядок важен: сначала человеку, потом поддержке.
+    expect(line.indexOf("Что сделать:")).toBeLessThan(line.indexOf("EACCES"));
+  });
+
+  it("пустая подробность не оставляет висящего «· подробность:»", () => {
+    const line = failure({ what: "Не удалось получить сценарии", hint: readHint() });
+    expect(line).not.toContain("подробность");
+    expect(line.endsWith(readHint())).toBe(true);
+  });
+
+  it("длинный ответ ядра обрезается: стена на экране — не подробность", () => {
+    const line = failure({ what: "Не удалось прочитать журнал", hint: readHint(), raw: "x".repeat(2000) });
+    expect(line.length).toBeLessThan(400);
+    expect(line).toContain("…");
+  });
+
+  it("подсказка не обещает «само пройдёт» и не винит человека", () => {
+    const hint = readHint();
+    expect(hint).toContain("Обновить");
+    expect(hint).not.toMatch(/что-то пошло не так|см\. лог|вы сделали/i);
+    // И она проходит собственное правило сообщения.
+    expect(check({ code: "read-failed", what: "Не удалось прочитать реестр действий", todo: hint, where: "экран «Приложения»" })).toEqual([]);
   });
 });
