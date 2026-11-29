@@ -59,6 +59,8 @@ import type {
 import { MicrophoneCheck } from "../components/MicrophoneCheck";
 import { ReadinessCard } from "../components/ReadinessCard";
 import { RightNowCard } from "../components/RightNowCard";
+import { WhatNowCard } from "../components/WhatNowCard";
+import type { Screen as WhatNowScreen } from "../lib/whatNowLive";
 import { WeekStatsCard } from "../components/WeekStatsCard";
 import { TrustCard } from "../components/TrustCard";
 import { firstOpenQuestion, phraseIsAnswer, questionField } from "../lib/answer";
@@ -2794,6 +2796,24 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   // Начало работы — отметка времени; конец — снятие. Это то, без чего «зависло» не
   // отличить от «ещё думает».
   const jobBusy = reactiveBusy(job);
+  /**
+   * Шаг 427: «покажи, что ты сейчас делаешь» — из настоящего.
+   *
+   * Всё, что здесь есть, экран правда знает: идёт ли дело (`running`), цель и
+   * число шагов из плана, момент старта (`jobSince`). Отчёта о шагах **нет** —
+   * `run_plan` возвращает его целиком, когда дело кончилось, а событий «шаг
+   * выполнен» ядро не шлёт. Поэтому `done` здесь не появится, и правило скажет
+   * «какой идёт — приложение не сообщает», а не придумает «шаг 1».
+   *
+   * `doing` — имя руки текущего шага, но только когда шаг известен из плана
+   * **и** дело уже идёт: до запуска это предложение, а не действие.
+   */
+  const whatNowScreen: WhatNowScreen = {
+    running,
+    goal: draft?.plan?.goal,
+    total: draft?.plan?.steps.length,
+    since: running ? jobSince : undefined,
+  };
   useEffect(() => {
     if (jobBusy) setJobSince((current) => (current === 0 ? Date.now() : current));
     else setJobSince(Date.now());
@@ -3605,6 +3625,10 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           `rightNow` показывает и не управляет: «остановить всё» рядом с идущим
           делом — худшая кнопка из возможных. */}
       <RightNowCard />
+      {/* «Покажи, что ты сейчас делаешь» — рядом с «что сейчас»: один вопрос,
+          два способа его задать. Сводка отвечает всегда, кнопка — про идущее
+          дело и по просьбе. */}
+      <WhatNowCard screen={whatNowScreen} />
       {/* «Как у меня дела» — сразу после «что сейчас»: два ответа на один вопрос
           «что вообще происходит», и оба нужны при первом запуске. */}
       <WeekStatsCard />
