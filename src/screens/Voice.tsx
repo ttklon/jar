@@ -289,7 +289,7 @@ import {
   waited as firstWordWaited,
   type First as FirstWord,
 } from "../lib/firstWord";
-import { ask as longAsk, answered as longAnswered, inTime as longInTime } from "../lib/longAsk";
+import { ask as longAsk, askDelay, answered as longAnswered, inTime as longInTime } from "../lib/longAsk";
 import {
   cheapened as preloadCheapened,
   fallback as preloadFallback,
@@ -1052,10 +1052,20 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   useEffect(() => {
     if (longWait === null || !thinking || longWait.askedAt !== null || longWait.reply !== null) return;
     // Порог — тот, что выбрал человек (139), а не зашитая константа.
-    const left = Math.max(0, longMs(longSetting.setting) + 1 - (Date.now() - longWait.startedAt));
-    const timer = setTimeout(() => {
+    // Срок и перевзвод — по правилу (D-023): звонок таймера раньше срока не
+    // должен ни задать вопрос раньше времени, ни съесть его насовсем.
+    const started = longWait.startedAt;
+    const threshold = longMs(longSetting.setting);
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      const left = askDelay(started, Date.now(), threshold);
+      if (left > 0) {
+        timer = setTimeout(check, left);
+        return;
+      }
       setLongWait((was) => (was === null || was.askedAt !== null ? was : { ...was, askedAt: Date.now() }));
-    }, left);
+    };
+    timer = setTimeout(check, askDelay(started, Date.now(), threshold));
     return () => clearTimeout(timer);
   }, [longWait, thinking, longSetting]);
   const [thinkError, setThinkError] = useState<string | null>(null);

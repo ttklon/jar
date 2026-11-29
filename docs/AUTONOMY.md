@@ -47,32 +47,32 @@
 * `src/screens/Undo.tsx:68` — useEffect(load, [load]);
 * `src/screens/Voice.tsx:693` — useEffect(() => {
 * `src/screens/Voice.tsx:1052` — useEffect(() => {
-* `src/screens/Voice.tsx:1117` — useEffect(() => {
-* `src/screens/Voice.tsx:1121` — useEffect(
-* `src/screens/Voice.tsx:1185` — useEffect(() => {
-* `src/screens/Voice.tsx:1246` — useEffect(() => {
-* `src/screens/Voice.tsx:1914` — useEffect(() => {
-* `src/screens/Voice.tsx:1930` — useEffect(() => {
-* `src/screens/Voice.tsx:2508` — useEffect(() => {
-* `src/screens/Voice.tsx:2563` — useEffect(() => {
+* `src/screens/Voice.tsx:1127` — useEffect(() => {
+* `src/screens/Voice.tsx:1131` — useEffect(
+* `src/screens/Voice.tsx:1195` — useEffect(() => {
+* `src/screens/Voice.tsx:1256` — useEffect(() => {
+* `src/screens/Voice.tsx:1924` — useEffect(() => {
+* `src/screens/Voice.tsx:1940` — useEffect(() => {
+* `src/screens/Voice.tsx:2518` — useEffect(() => {
 * `src/screens/Voice.tsx:2573` — useEffect(() => {
-* `src/screens/Voice.tsx:2595` — useEffect(() => {
-* `src/screens/Voice.tsx:2766` — useEffect(() => {
-* `src/screens/Voice.tsx:2817` — useEffect(() => {
-* `src/screens/Voice.tsx:2842` — useEffect(() => {
-* `src/screens/Voice.tsx:2853` — useEffect(() => {
-* `src/screens/Voice.tsx:2911` — useEffect(() => {
-* `src/screens/Voice.tsx:2917` — useEffect(() => {
-* `src/screens/Voice.tsx:2924` — useEffect(() => {
-* `src/screens/Voice.tsx:2949` — useEffect(() => {
-* `src/screens/Voice.tsx:2964` — useEffect(() => {
-* `src/screens/Voice.tsx:2990` — useEffect(() => {
-* `src/screens/Voice.tsx:3038` — useEffect(() => {
-* `src/screens/Voice.tsx:3044` — useEffect(() => {
-* `src/screens/Voice.tsx:3060` — useEffect(() => {
-* `src/screens/Voice.tsx:3299` — useEffect(() => {
-* `src/screens/Voice.tsx:3334` — useEffect(
-* `src/screens/Voice.tsx:3436` — useEffect(() => {
+* `src/screens/Voice.tsx:2583` — useEffect(() => {
+* `src/screens/Voice.tsx:2605` — useEffect(() => {
+* `src/screens/Voice.tsx:2776` — useEffect(() => {
+* `src/screens/Voice.tsx:2827` — useEffect(() => {
+* `src/screens/Voice.tsx:2852` — useEffect(() => {
+* `src/screens/Voice.tsx:2863` — useEffect(() => {
+* `src/screens/Voice.tsx:2921` — useEffect(() => {
+* `src/screens/Voice.tsx:2927` — useEffect(() => {
+* `src/screens/Voice.tsx:2934` — useEffect(() => {
+* `src/screens/Voice.tsx:2959` — useEffect(() => {
+* `src/screens/Voice.tsx:2974` — useEffect(() => {
+* `src/screens/Voice.tsx:3000` — useEffect(() => {
+* `src/screens/Voice.tsx:3048` — useEffect(() => {
+* `src/screens/Voice.tsx:3054` — useEffect(() => {
+* `src/screens/Voice.tsx:3070` — useEffect(() => {
+* `src/screens/Voice.tsx:3309` — useEffect(() => {
+* `src/screens/Voice.tsx:3344` — useEffect(
+* `src/screens/Voice.tsx:3446` — useEffect(() => {
 * `src/components/DownloadBar.tsx:73` — useEffect(() => {
 * `src/components/DownloadBar.tsx:80` — useEffect(() => {
 * `src/components/EveryDayCard.tsx:56` — useEffect(() => {
@@ -98,7 +98,7 @@
 * `src/components/SleepCard.tsx:44` — useEffect(() => {
 * `src/components/StartupCard.tsx:35` — useEffect(() => {
 * `src/components/TrustCard.tsx:72` — useEffect(() => {
-* `src/components/UpdateCard.tsx:71` — useEffect(() => {
+* `src/components/UpdateCard.tsx:72` — useEffect(() => {
 * `src/components/WeekStatsCard.tsx:57` — useEffect(() => {
 * `src/lib/useVoice.ts:672` — useEffect(() => {
 * `src/lib/useVoice.ts:709` — useEffect(

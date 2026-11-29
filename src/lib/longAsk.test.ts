@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answered, ask, inTime, LONG_MS, threshold, type Wait } from "./longAsk";
+import { answered, ask, askDelay, inTime, LONG_MS, threshold, type Wait } from "./longAsk";
 
 /**
  * Шаг 129: порог, после которого говорится «это долго, ждать?».
@@ -78,5 +78,38 @@ describe("вопрос вовремя, а не после", () => {
 
   it("вопроса не было — человек ждал молча", () => {
     expect(inTime(null, 9000, 0).said).toContain("ждал молча");
+  });
+});
+
+/**
+ * D-023 (шаг 139): срок вопроса считается от засечки, а не от звонка таймера.
+ *
+ * `setTimeout` — «не раньше чем»: в V8 звонок приходит и на миллисекунду раньше.
+ * Раньше экран на таком звонке ставил `askedAt`, а `ask()` отвечал «ещё не долго» —
+ * и вопроса не было никогда.
+ */
+describe("срок вопроса не гоняется с часами (D-023)", () => {
+  it("звонок раньше срока не задаёт вопрос и не съедает его", () => {
+    const started = 1000;
+    const threshold = 1000;
+    expect(askDelay(started, started + threshold - 1, threshold)).toBeGreaterThan(0);
+    expect(askDelay(started, started + threshold - 1, threshold)).toBeLessThanOrEqual(3);
+    // Срок наступил — спрашиваем, а не ждём ещё.
+    expect(askDelay(started, started + threshold, threshold)).toBe(0);
+    expect(askDelay(started, started + 10 * threshold, threshold)).toBe(0);
+  });
+
+  it("второй звонок уже не раньше срока: вопроса дважды не будет", () => {
+    const started = 5;
+    const threshold = 200;
+    const early = started + threshold - 1;
+    const again = early + askDelay(started, early, threshold);
+    expect(again).toBeGreaterThanOrEqual(started + threshold);
+  });
+
+  it("чужие часы не растягивают минуту", () => {
+    const started = 10_000;
+    const threshold = 1000;
+    expect(askDelay(started, started - 60_000, threshold)).toBeLessThanOrEqual(threshold + 2);
   });
 });

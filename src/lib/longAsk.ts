@@ -124,6 +124,27 @@ export function threshold(kind: "think" | "read" | "write" | "network"): { ms: n
  * Если вопрос задан **после** того, как дело кончилось, — это не вопрос, а отчёт:
  * его надо называть как опоздание, а не как заботу.
  */
+/**
+ * Сколько ждать до вопроса о пороге (D-023).
+ *
+ * Дефект того же рода, что D-020, и нашёлся он тем же способом — полным прогоном.
+ * Экран взводил `setTimeout` ровно на «порог + 1 мс» и не пере-проверял часы:
+ * звонок приходил на миллисекунду раньше, `ask()` видел `ms <= threshold`, честно
+ * отвечал «ещё не долго» — пустой строкой, — но экран **уже** ставил `askedAt`, и
+ * второго вопроса не было. Человек ждал молча: ровно то, что шаг 139 запрещает.
+ *
+ * Здесь срок считается от засечки, с запасом в миллисекунду: звонок раньше срока
+ * не задаёт вопрос и не «съедает» его. `0` — спрашивать уже пора.
+ */
+export function askDelay(startedAt: number, now: number, thresholdMs: number): number {
+  const elapsed = now > startedAt ? now - startedAt : 0;
+  const left = thresholdMs - elapsed;
+  if (left <= 0) return 0;
+  // Запас(+1) — чтобы звонок раньше срока не повторился; ограда — чтобы чужие
+  // часы не растянули секунду в минуту.
+  return Math.min(left + 2, thresholdMs + 2);
+}
+
 export function inTime(askedAt: number | null, finishedAt: number | null, startedAt: number): { ok: boolean; said: string } {
   if (askedAt === null) return { ok: false, said: "вопрос не задан — человек ждал молча" };
   if (finishedAt !== null && askedAt >= finishedAt) {

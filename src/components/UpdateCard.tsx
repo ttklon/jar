@@ -12,6 +12,7 @@ import { rollbackFile } from "../ipc";
 import type { RollbackFile } from "../ipc";
 import { dataCopy, labelProblems, offer, where as rollbackWhere } from "../lib/rollbackButton";
 import { drill, when as drillWhen } from "../lib/updateDrill";
+import { ChannelPicker } from "./ChannelPicker";
 
 /**
  * «Обновление» — карточка в настройках (шаги 99–100).
@@ -241,6 +242,11 @@ export function UpdateCard() {
           </li>
         </ul>
       </details>
+
+      {/* Шаг 100: канал — не только слова. Карточка рассказывала про
+          переключение и не давала переключиться: слова без кнопки — обещание.
+          Предупреждение показывается **до**, и без него beta не включается. */}
+      <ChannelPicker current={APP_VERSION} />
 
       <details>
         <summary className={styles.muted}>какие каналы и что они обещают</summary>
