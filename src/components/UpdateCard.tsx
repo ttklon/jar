@@ -3,6 +3,7 @@ import { makeStyles, Text, tokens } from "@fluentui/react-components";
 import { tell, verify, whyBefore } from "../lib/updateVerify";
 import { checks as artifactChecks, notDo as artifactNotDo, publish as artifactPublish, verify as artifactVerify } from "../lib/signedArtifacts";
 import { offer as manifestOffer } from "../lib/updateManifest";
+import { antivirusSays, expired, noSignature, verify as packageVerdict } from "../lib/signedPackage";
 import { decide as quietDecide, setting as quietSetting } from "../lib/quietUpdate";
 import { afterTask, mayStart } from "../lib/notMidTask";
 import { afterInstall, orderCheck, promise as updatePromise } from "../lib/updateOver";
@@ -187,6 +188,56 @@ export function UpdateCard() {
           </li>
           <li>
             <Text className={styles.muted}>{drillWhen()}</Text>
+          </li>
+        </ul>
+      </details>
+
+      {/*
+        Шаг 99: подпись своей сборки — не «мы же свои». Правило `signedPackage`
+        отвечает на три вопроса, которых на экране не было: что значит «подписи
+        нет» (не «вирус», но и не «всё хорошо»), что значит просроченный
+        сертификат (подпись, поставленная до истечения, действительна), и что
+        делать, если антивирус ругается (не отключать его).
+      */}
+      <details>
+        <summary className={styles.muted}>подпись установщика: что проверяется и что делать</summary>
+        <ul className={styles.list}>
+          {/* Вердикты правила показаны на тех случаях, ради которых оно написано. */}
+          <li>
+            <Text className={styles.muted}>
+              {packageVerdict(
+                { name: "zshelper-setup.exe", bytes: 6_154_734 },
+                { expectedBytes: 6_154_734, hash: "a", actualHash: "a", signed: true, publisher: "ZShelper", us: "ZShelper", valid: true },
+              ).said}
+            </Text>
+          </li>
+          <li>
+            <Text className={styles.muted}>
+              {packageVerdict(
+                { name: "zshelper-setup.exe", bytes: 6_154_734 },
+                { expectedBytes: 6_154_734, hash: "a", actualHash: "a", signed: false, us: "ZShelper", valid: false },
+              ).said}
+            </Text>
+          </li>
+          <li>
+            <Text className={styles.muted}>
+              {packageVerdict(
+                { name: "zshelper-setup.exe", bytes: 6_154_734 },
+                { expectedBytes: 6_154_734, hash: "a", actualHash: "b", signed: true, publisher: "ZShelper", us: "ZShelper", valid: true },
+              ).said}
+            </Text>
+          </li>
+          <li>
+            <Text className={styles.muted}>{noSignature("zshelper-setup.exe")}</Text>
+          </li>
+          <li>
+            <Text className={styles.muted}>{expired(false).said}</Text>
+          </li>
+          <li>
+            <Text className={styles.muted}>{expired(true).said}</Text>
+          </li>
+          <li>
+            <Text className={styles.muted}>{antivirusSays()}</Text>
           </li>
         </ul>
       </details>

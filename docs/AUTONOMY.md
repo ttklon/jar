@@ -98,7 +98,7 @@
 * `src/components/SleepCard.tsx:44` — useEffect(() => {
 * `src/components/StartupCard.tsx:35` — useEffect(() => {
 * `src/components/TrustCard.tsx:72` — useEffect(() => {
-* `src/components/UpdateCard.tsx:70` — useEffect(() => {
+* `src/components/UpdateCard.tsx:71` — useEffect(() => {
 * `src/components/WeekStatsCard.tsx:57` — useEffect(() => {
 * `src/lib/useVoice.ts:672` — useEffect(() => {
 * `src/lib/useVoice.ts:709` — useEffect(
