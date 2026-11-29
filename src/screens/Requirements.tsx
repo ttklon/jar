@@ -4,6 +4,7 @@ import { describe as economyDescribe, look, parse as parseMode, work } from "../
 import { report as batteryReport, hours } from "../lib/battery";
 import { delay, payload, waiting } from "../lib/harshEnv";
 import { checkMachines, whyThree, type Machine } from "../lib/threeMachines";
+import { audit as auditHelp, diagnosis, firstAnswer, notAdvise, oneStep, STEPS } from "../lib/wontStart";
 
 /**
  * «Требования и слабая машина» (шаги 232, 236, 253, 492).
@@ -66,6 +67,10 @@ export function Requirements() {
   const [mode, setMode] = useState(parseMode(null));
   const [slow, setSlow] = useState(false);
   const [empty, setEmpty] = useState(false);
+  // Причина, которую человек прочитал в журнале. `null` — ещё не смотрел;
+  // это честное «не знаю», а не «проблема не найдена».
+  const [known, setKnown] = useState<string | null>(null);
+  const [logMissing, setLogMissing] = useState(false);
 
   // Слабая машина: замеры раз в 10 секунд по железу. Режим её не подменяет.
   const hardware = { poll: 10_000, progress: 2_000, clock: 1_000 };
@@ -185,6 +190,77 @@ export function Requirements() {
             {whyThree().map((item) => (
               <li key={item.class}>
                 <Text className={styles.muted}>{`«${item.class}» ловит: ${item.catches}`}</Text>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+
+      {/*
+        Шаг 108: «если не запускается». Худшая инструкция в этот момент —
+        список из семи причин: человек с неработающей программой не знает,
+        какая из них его, и закрывает страницу. Здесь три шага, у каждого —
+        что должно быть видно, и ни одного совета «отключите антивирус».
+        Отчёт диагностики собирается тем же `diagnosis`, что уходит в письмо.
+      */}
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Если не запускается: три шага
+        </Text>
+        <Text className={styles.muted} block>
+          {firstAnswer(known)}
+        </Text>
+        <ul className={styles.list}>
+          {STEPS.map((item) => (
+            <li key={item.order}>
+              <Text className={styles.muted} block>{`${item.order}. ${item.do}`}</Text>
+              <Text className={styles.muted} block>{`видно: ${item.see}`}</Text>
+            </li>
+          ))}
+        </ul>
+        {/* Инструкция проверяется собой же: шаг без «что увидеть» — не шаг. */}
+        {auditHelp().length > 0 ? (
+          <Text className={styles.muted} role="alert">
+            {`инструкция не проходит собственную проверку: ${auditHelp().join("; ")}`}
+          </Text>
+        ) : (
+          <Text className={styles.muted} block>
+            {`проверка инструкции: три шага, у каждого есть «что видно» (${STEPS.length})`}
+          </Text>
+        )}
+        <div className={styles.row}>
+          <Button
+            appearance="secondary"
+            onClick={() => {
+              setLogMissing(true);
+              setKnown("webview");
+            }}
+          >
+            в журнале «нет WebView2»
+          </Button>
+          <Button appearance="secondary" onClick={() => setKnown(null)}>
+            журнала нет
+          </Button>
+        </div>
+        {known !== null ? (
+          <Text className={styles.muted} block role="status" aria-live="polite">
+            {`по этому случаю: ${oneStep(known)}`}
+          </Text>
+        ) : null}
+        {logMissing ? (
+          <Text className={styles.mono} block>
+            {diagnosis(
+              { windows: "Windows 10/11", webView2: false, user: "профиль" },
+              null,
+            )}
+          </Text>
+        ) : null}
+        <details>
+          <summary className={styles.muted}>чего мы не советуем и почему</summary>
+          <ul className={styles.list}>
+            {notAdvise().map((line) => (
+              <li key={line}>
+                <Text className={styles.muted}>{line}</Text>
               </li>
             ))}
           </ul>

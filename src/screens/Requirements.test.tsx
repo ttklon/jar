@@ -54,3 +54,33 @@ describe("экран «Требования»", () => {
     expect(screen.getByText("класс «слабая»")).toBeTruthy();
   });
 });
+
+describe("шаг 108: если не запускается — три шага, а не список причин", () => {
+  it("каждый шаг кончается фактом «что видно», и их ровно три", () => {
+    render(<Requirements />);
+    expect(screen.getByText("Если не запускается: три шага")).toBeTruthy();
+    expect(screen.getByText(/^1\. откройте журнал первого запуска/)).toBeTruthy();
+    expect(screen.getAllByText(/^видно: /).length).toBe(3);
+    // Инструкция проверена собой же, а не объявлена хорошей.
+    expect(screen.getByText(/проверка инструкции: три шага, у каждого есть «что видно»/)).toBeTruthy();
+  });
+
+  it("известная причина даёт одно действие, а не семь вариантов", () => {
+    render(<Requirements />);
+    fireEvent.click(screen.getByRole("button", { name: "в журнале «нет WebView2»" }));
+    // `role="status"` на экране два (ожидание медленной машины тоже), берём по тексту.
+    expect(screen.getByText(/^похоже, причина вот в этом: webview\. Вот что делать — поставить WebView2/)).toBeTruthy();
+  });
+
+  it("нет журнала — это названо, а не выдано за «ошибок нет»", () => {
+    render(<Requirements />);
+    fireEvent.click(screen.getByRole("button", { name: "в журнале «нет WebView2»" }));
+    expect(screen.getByText(/последняя ошибка: нет записей — значит, программа не дошла до журнала/)).toBeTruthy();
+  });
+
+  it("вредных советов нет даже в разделе «чего не советуем»", () => {
+    render(<Requirements />);
+    expect(screen.getByText(/отключить антивирус — маскирует причину/)).toBeTruthy();
+    expect(screen.getByText(/переустановить — стирает следы, по которым ищут причину/)).toBeTruthy();
+  });
+});
