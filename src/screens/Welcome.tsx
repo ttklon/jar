@@ -7,6 +7,8 @@ import { decide, readFacts } from "../lib/platform";
 import { checkFirstRun, summarizeFirstRun } from "../lib/firstRunCheck";
 import { groups as starterGroups, phrases as starterPhrases, NEEDED } from "../lib/starterPage";
 import { check as checkExamples, fix as fixExamples, notDo as exampleNotDo, MIN_CONFIDENCE, type Example, type Parse } from "../lib/examplePhrases";
+import { check as checkLimits, limits, notDo as limitsNotDo, visibleAt } from "../lib/whatItDoesnt";
+import { audit as auditNotTaken, reply as notTakenReply, vagueShare, type NotTaken } from "../lib/betterButNo";
 import { planFor } from "../ipc";
 import { StrengthsCard } from "../components/StrengthsCard";
 
@@ -21,6 +23,24 @@ import { StrengthsCard } from "../components/StrengthsCard";
  * показывает состав и политику, но ничего не выполняет, и человек должен узнать это
  * здесь, а не из упавшей кнопки.
  */
+
+/**
+ * «У них лучше» (шаг 123). Каждая строка — конкретная вещь, **для кого** лучше
+ * и что у нас вместо. «Лучше в целом» — не аргумент: такой строкой можно
+ * оправдать что угодно и никогда не пересмотреть.
+ */
+const NOT_TAKEN: readonly NotTaken[] = [
+  {
+    what: "облачная память между устройствами",
+    // `who` — именительный падеж: фраза «у <кто> это лучше» читается только так.
+    who: "те, у кого две машины",
+    betterFor: "тем, кто начинает дело на работе и продолжает дома",
+    instead: "память лежит в папке профиля: переносится копией, без облака",
+    // Цена — числом: «дорого» ничего не говорит (это поймала проверка).
+    cost: "2 устройства синхронизируются вручную: копия папки профиля раз в 2 дня",
+    revisitAt: Date.parse("2027-03-01"),
+  },
+];
 
 const useStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", gap: "20px", maxWidth: "760px" },
@@ -359,6 +379,44 @@ export function Welcome({
       <Text className={styles.note} block>
         {welcome.sourceNote(source)}
       </Text>
+
+      {/*
+        Шаг 123: чего приложение не делает — на первом экране, рядом с
+        примерами фраз. `visibleAt` требует именно этого места: список
+        ограничений, спрятанный в документации, не работает.
+      */}
+      <details className={styles.rules} open>
+        <summary className={styles.wantTitle}>чего я не делаю</summary>
+        <Text className={styles.note}>
+          {`${limits().length} пунктов, и у каждого причина; проверка списка: ${checkLimits(limits()).length === 0 ? "все пункты с причиной, оправданий «в будущих версиях» нет" : checkLimits(limits()).join("; ")}`}
+        </Text>
+        <ul className={styles.note}>
+          {limits().map((limit) => (
+            <li key={limit.what}>
+              {`${limit.what} — ${limit.why}${limit.instead === undefined ? "" : `; вместо: ${limit.instead}`}`}
+            </li>
+          ))}
+        </ul>
+        <Text className={styles.note}>{`где это видно: ${visibleAt().join("; ")}`}</Text>
+        <ul className={styles.note}>
+          {limitsNotDo().map((line) => (
+            <li key={line}>{`не делаем: ${line}`}</li>
+          ))}
+        </ul>
+      </details>
+
+      <div className={styles.rules}>
+        <Text className={styles.wantTitle}>у других лучше — и вот для кого</Text>
+        <Text className={styles.note}>{`проверка строк: ${auditNotTaken(NOT_TAKEN, Date.now()).said}`}</Text>
+        {NOT_TAKEN.map((row) => (
+          <Text key={row.what} className={styles.note}>
+            {notTakenReply(row)}
+          </Text>
+        ))}
+        <Text className={styles.note}>
+          {`строк «лучше для всех»: ${Math.round(vagueShare(NOT_TAKEN) * 100)}% — «для всех» значит «ни для кого конкретно»`}
+        </Text>
+      </div>
     </div>
   );
 }
