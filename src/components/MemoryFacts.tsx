@@ -5,6 +5,7 @@ import { factsFromStored, summary as memorySummary, willDo, type Fact } from "..
 import { accept, fileText } from "../lib/plainMemoryBridge";
 import { search as searchMeaning } from "../lib/meaning";
 import { fromFacts as memoryPage } from "../lib/memoryReport";
+import { SHOWN, search as recallSearch, shortlist } from "../lib/recall";
 import { load as loadGrants } from "../lib/grants";
 
 /**
@@ -290,6 +291,85 @@ export function MemoryFacts() {
           {fileSaid}
         </Text>
       ) : null}
+
+      {/*
+        Шаг 134: поиск словами человека. В памяти лежит `folder:D:\Отчёты`,
+        а человек ищет «отчеты» — без диска, без слэшей и без точного регистра.
+        Наивный поиск подстрокой этого не находит, и человек делает вывод
+        «приложение не помнит», хотя помнит.
+      */}
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Найти в памяти своими словами
+        </Text>
+        {(() => {
+          // Пример памяти — только для этой карточки: живая память в браузере
+          // пуста, и три разных «ничего» на ней неразличимы, а именно разница
+          // между ними и есть предмет шага.
+          const sample: Fact[] = [
+            {
+              id: "folder:D:\\Отчёты",
+              kind: "folder",
+              label: "папка «Отчёты»",
+              why: "открывали пять раз",
+              removable: true,
+              because: "",
+            },
+            {
+              id: "folder:D:\\Фото 2024",
+              kind: "folder",
+              label: "папка «Фото 2024»",
+              why: "открывали дважды",
+              removable: true,
+              because: "",
+            },
+            {
+              id: "method:переименуй фото",
+              kind: "method",
+              label: "переименовать фото",
+              why: "так просили три раза",
+              removable: true,
+              because: "",
+            },
+          ];
+          const found = recallSearch(sample, "папка с отчетами");
+          const short = shortlist(found.hits);
+          const empty = recallSearch([], "отчёты");
+          const blank = recallSearch(sample, "");
+          const miss = recallSearch(sample, "марсианский грунт");
+          return (
+            <>
+              <Text className={styles.muted} block>
+                {`«папка с отчетами» → ${found.said}`}
+              </Text>
+              {short.shown.map((hit) => (
+                <Text key={`hit-${hit.fact.id}`} className={styles.muted} block>
+                  {`найдено: ${hit.fact.label} — ${hit.because}`}
+                </Text>
+              ))}
+              {short.more > 0 ? (
+                <Text className={styles.muted} block>
+                  {short.said}
+                </Text>
+              ) : null}
+              {/* Три разных «ничего»: пустая память, пустой вопрос и не тот
+                  запрос — это три разных факта, и лечить их надо по-разному. */}
+              <Text className={styles.muted} block>
+                {`память пуста: ${empty.said}`}
+              </Text>
+              <Text className={styles.muted} block>
+                {`вопрос пустой: ${blank.said}`}
+              </Text>
+              <Text className={styles.muted} block>
+                {`не то слово: ${miss.said}`}
+              </Text>
+              <Text className={styles.muted} block>
+                {`показываю не больше ${SHOWN}: остальное — «уточните запрос», а не «всё, что нашлось»`}
+              </Text>
+            </>
+          );
+        })()}
+      </div>
     </div>
   );
 }
