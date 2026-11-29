@@ -94,6 +94,19 @@ describe("откат: есть он или нет — по файлу на ди�
     render(<UpdateCard />);
     expect(await screen.findByText(/в папке программы рядом с текущей версией/)).toBeTruthy();
   });
+
+  it("«работает без сети» — проверка по диску, а не обещание (шаг 101)", async () => {
+    // Файла нет — значит и откатываться некуда; сказать «работает без сети» было
+    // бы правдой ни о чём.
+    render(<UpdateCard />);
+    expect(await screen.findByText(/откат без сети не проверить: нет файла/)).toBeTruthy();
+  });
+
+  it("файл на месте — откат без сети подтверждён фактом", async () => {
+    previous = { file: "zshelper-0.0.9.exe", bytes: 6_000_000, looked_in: "C:\\Program Files\\ZShelper" };
+    render(<UpdateCard />);
+    expect(await screen.findByText(/откат без сети: файл прошлой версии лежит рядом, докачивать нечего/)).toBeTruthy();
+  });
 });
 
 /**

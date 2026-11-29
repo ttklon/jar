@@ -10,7 +10,7 @@ import { afterInstall, orderCheck, promise as updatePromise } from "../lib/updat
 import { APP_VERSION } from "../version";
 import { rollbackFile } from "../ipc";
 import type { RollbackFile } from "../ipc";
-import { dataCopy, labelProblems, offer, where as rollbackWhere } from "../lib/rollbackButton";
+import { dataCopy, labelProblems, offer, offline as rollbackOffline, where as rollbackWhere } from "../lib/rollbackButton";
 import { drill, when as drillWhen } from "../lib/updateDrill";
 import { ChannelPicker } from "./ChannelPicker";
 
@@ -284,6 +284,22 @@ export function UpdateCard() {
         </Text>
         <Text className={styles.muted} block>
           {`данные не откатываются молча: перед откатом делается копия ${dataCopy(1)}`}
+        </Text>
+        {/*
+          Шаг 101: «откат работает без сети» — проверка, а не обещание.
+          Единственный честный способ её сделать — спросить диск: все ли файлы
+          прошлой версии на месте. Если хоть один надо докачивать, это не откат
+          без сети, и человек узнает об этом **до**, а не в момент, когда
+          интернета не окажется.
+        */}
+        <Text className={styles.muted} block>
+          {(() => {
+            const found = previous !== null && previous.file !== "";
+            const check = rollbackOffline([{ file: previous?.file || "zshelper-предыдущая.exe", present: found }]);
+            return check.ok
+              ? "откат без сети: файл прошлой версии лежит рядом, докачивать нечего"
+              : `откат без сети не проверить: нет файла ${check.missing.join(", ")} — сеть не понадобится, но и откатываться некуда`;
+          })()}
         </Text>
         {labelProblems(back).length > 0 ? (
           <Text className={styles.muted} block>
