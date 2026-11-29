@@ -5,7 +5,7 @@ import type { CustomHand, ToolView } from "../ipc";
 import { hands, voice } from "../i18n/ru";
 import { ToolCard } from "../components/ToolCard";
 import { allow as folderAllow, say as folderSay, type Limits as FolderLimits } from "../lib/folderLimit";
-import { failure, readHint } from "../lib/errorHelps";
+import { failure, hintFor } from "../lib/errorHelps";
 
 const useStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", gap: "18px" },
@@ -100,7 +100,7 @@ export function Hands() {
         </Text>
       ) : null}
 
-      {error ? <Text className={styles.error} role="alert" aria-live="polite">{failure({ what: hands.loadError, hint: readHint(), raw: error })}</Text> : null}
+      {error ? <Text className={styles.error} role="alert" aria-live="polite">{failure({ what: hands.loadError, hint: hintFor(error), raw: error })}</Text> : null}
 
       {tools === null && !error ? (
         <div className={styles.center} role="status" aria-live="polite">

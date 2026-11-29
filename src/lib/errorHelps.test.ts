@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { check, checks, failure, notDo, readHint, samples, text, type Message } from "./errorHelps";
+import { check, checks, failure, hintFor, notDo, readHint, samples, text, type Message } from "./errorHelps";
 
 /**
  * Шаг 484: понятное сообщение об ошибке с «что сделать».
@@ -95,5 +95,48 @@ describe("неудачное чтение: что случилось · что �
     expect(hint).not.toMatch(/что-то пошло не так|см\. лог|вы сделали/i);
     // И она проходит собственное правило сообщения.
     expect(check({ code: "read-failed", what: "Не удалось прочитать реестр действий", todo: hint, where: "экран «Приложения»" })).toEqual([]);
+  });
+});
+
+/**
+ * Шаг 94: подсказка — по причине, а не одна на всё.
+ *
+ * Дефект. Четыре экрана при любой неудаче советовали «нажмите «Обновить»; если не
+ * помогло — перезапустите». При «EACCES: permission denied» ни то, ни другое не
+ * поможет никогда: человек жмёт кнопку, получает то же самое и делает вывод, что
+ * программа сломана, — а ему нужно выбрать другую папку.
+ */
+describe("подсказка по причине (шаг 94)", () => {
+  it("нет прав — не «обновите», а что правда нужно", () => {
+    const hint = hintFor("EACCES: permission denied, open 'profiles.json'");
+    expect(hint).not.toContain("Обновить");
+    expect(hint).toContain("администратора");
+  });
+
+  it("нет сети — про подключение, а не про перезапуск программы", () => {
+    const hint = hintFor("request failed: ENOTFOUND api.example.com");
+    expect(hint).toContain("подключение");
+    expect(hint).not.toContain("перезапустите");
+  });
+
+  it("нет места — освободить, а не перечитать", () => {
+    expect(hintFor("ENOSPC: no space left on device")).toContain("освободите");
+  });
+
+  it("причина не опознана — общее действие и честное «причину не узнать»", () => {
+    // Выдумывать причину нельзя: «нет сети» на всё подряд учит не читать сообщения.
+    const hint = hintFor("непонятно что");
+    expect(hint).toBe(readHint());
+  });
+
+  it("пустая подробность — тоже общее действие, а не пустая подсказка", () => {
+    expect(hintFor("")).toBe(readHint());
+  });
+
+  it("подсказка проходит правило сообщения: жаргона нет", () => {
+    for (const raw of ["EACCES: permission denied", "ENOTFOUND", "ENOSPC", ""]) {
+      const hint = hintFor(raw);
+      expect(check({ code: "read-failed", what: "Не удалось прочитать журнал", todo: hint, where: "экран «Журнал»" })).toEqual([]);
+    }
   });
 });

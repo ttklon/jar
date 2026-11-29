@@ -4,7 +4,7 @@ import { isTauri, listFlows } from "../ipc";
 import type { FlowView } from "../ipc";
 import { flows } from "../i18n/ru";
 import { FlowCard } from "../components/FlowCard";
-import { failure, readHint } from "../lib/errorHelps";
+import { failure, hintFor } from "../lib/errorHelps";
 
 const useStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", gap: "18px" },
@@ -60,7 +60,7 @@ export function Flows() {
         </Text>
       ) : null}
 
-      {error ? <Text className={styles.error} role="alert" aria-live="polite">{failure({ what: flows.loadError, hint: readHint(), raw: error })}</Text> : null}
+      {error ? <Text className={styles.error} role="alert" aria-live="polite">{failure({ what: flows.loadError, hint: hintFor(error), raw: error })}</Text> : null}
 
       {list === null && !error ? (
         <div className={styles.center} role="status" aria-live="polite">

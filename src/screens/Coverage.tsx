@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Button, makeStyles, Text, tokens } from "@fluentui/react-components";
 import { ScreenSnapshots } from "./ScreenSnapshots";
-import { checks as messageChecks, notDo as messageNotDo, failure, readHint } from "../lib/errorHelps";
+import { checks as messageChecks, hintFor, notDo as messageNotDo, failure } from "../lib/errorHelps";
 import {
   check,
   checks,
@@ -148,7 +148,7 @@ export function Coverage() {
           Когда что-то не прочиталось
         </Text>
         <Text className={styles.muted} block>
-          {failure({ what: "Не удалось прочитать реестр действий", hint: readHint(), raw: "EACCES: permission denied, open 'profiles.json'" })}
+          {failure({ what: "Не удалось прочитать реестр действий", hint: hintFor("EACCES: permission denied, open 'profiles.json'"), raw: "EACCES: permission denied, open 'profiles.json'" })}
         </Text>
         <ul className={styles.list}>
           {messageChecks().map((line) => (
