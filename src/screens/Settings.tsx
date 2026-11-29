@@ -21,6 +21,7 @@ import { UninstallCard } from "../components/UninstallCard";
 import { SleepCard } from "../components/SleepCard";
 import { MonitorCard } from "../components/MonitorCard";
 import { Diagnostics } from "../components/Diagnostics";
+import { SupportCard } from "../components/SupportCard";
 import { cannotDisable, levels, show as noticeShow, type SuccessLevel } from "../lib/noticePolicy";
 
 /** Ключ настройки уведомлений. Один, чтобы не разъехаться с чтением. */
@@ -336,6 +337,10 @@ export function Settings({
       <MemoryFacts />
       <MemoryBackups />
       <Diagnostics />
+      {/* Помощь — рядом с диагностикой: и то и другое про «что приложить,
+          когда разбираемся». Отдельным экраном она была бы третьим местом,
+          куда надо догадаться зайти (шаг 109). */}
+      <SupportCard />
 
       <DataPlaces />
 
