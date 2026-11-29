@@ -40,7 +40,7 @@
 * `src/screens/Models.tsx:221` — useEffect(load, [load]);
 * `src/screens/People.tsx:93` — useEffect(load, [load]);
 * `src/screens/People.tsx:106` — useEffect(() => {
-* `src/screens/Schedule.tsx:205` — useEffect(load, [load]);
+* `src/screens/Schedule.tsx:213` — useEffect(load, [load]);
 * `src/screens/Settings.tsx:91` — useEffect(() => {
 * `src/screens/StateRoute.tsx:37` — useEffect(() => {
 * `src/screens/StateRoute.tsx:78` — useEffect(() => {

@@ -17,7 +17,15 @@ import { clockText, confirm, nightNotice, parse } from "../lib/plainSchedule";
 import { row as scheduleRow } from "../lib/scheduleScreen";
 import { EveryDayCard } from "../components/EveryDayCard";
 import { line as missedLine, type Policy } from "../lib/catchUp";
-import { deferred as nightDeferred, isNight, safeList } from "../lib/nightTasks";
+import {
+  awake,
+  deferred as nightDeferred,
+  isNight,
+  mayDo,
+  notList as nightNotList,
+  safeList,
+  setting as nightSetting,
+} from "../lib/nightTasks";
 import { quietLine, QUIET_FROM, QUIET_TO, share as quietShare, untilLoud } from "../lib/nightQuiet";
 import { decide as dndDecide, keepsRunning, notDo as dndNotDo, visibleWhileDnd, type Mode } from "../lib/dndRespect";
 import { longSleep, survivesRestart } from "../lib/scheduleSurvives";
@@ -652,6 +660,54 @@ export function Schedule() {
                 ))}
               </ul>
             </details>
+          </div>
+        );
+      })()}
+
+      {/*
+        Шаг 131: ночью вопрос не «насколько тихо», а «что вообще можно делать».
+        Особенность одна: результат некому остановить, а провал никто не
+        заметит. Поэтому делим не «важное/неважное», а обратимое/нет — и
+        отложенное утром **спрашивает**, а не выполняется само.
+      */}
+      {(() => {
+        const night = mayDo("read", 23 * 60);
+        const change = mayDo("change", 23 * 60);
+        const alarm = mayDo("alarm", 23 * 60);
+        const day = mayDo("change", 12 * 60);
+        return (
+          <div className={styles.card}>
+            <Text weight="semibold" block>
+              Что можно делать, пока человек спит
+            </Text>
+            <Text className={styles.muted} block>
+              {nightSetting()}
+            </Text>
+            <Text className={styles.muted} block>
+              {`читать ночью: ${night.allowed ? "можно" : "нельзя"} — ${night.said}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`менять мир ночью: ${change.allowed ? "можно" : "нельзя"} — ${change.said}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`тревожное: ${alarm.allowed ? "можно" : "нельзя"} — ${alarm.said}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`то же дело днём: ${day.allowed ? "можно" : "нельзя"} — ${day.said}`}
+            </Text>
+            {/* «Можно» уже названо списком в карточке выше — второй такой же
+                список читается как разные вещи. Здесь только то, чего не было:
+                что ночью нельзя, и почему каждый пункт меняет мир. */}
+            <ul className={styles.list}>
+              {nightNotList().map((line) => (
+                <li key={`no-${line}`}>
+                  <Text className={styles.muted}>{`ночью нельзя: ${line}`}</Text>
+                </li>
+              ))}
+            </ul>
+            <Text className={styles.muted} block>
+              {`человек за компьютером в 3 ночи: ${awake(3 * 60, 30_000) ? "у экрана — ночные правила к нему не относятся, он может подтвердить" : "отошёл — действуют ночные правила"}; если не трогал мышь полчаса: ${awake(3 * 60, 30 * 60_000) ? "у экрана" : "отошёл"}`}
+            </Text>
           </div>
         );
       })()}
