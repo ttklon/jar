@@ -114,7 +114,9 @@ export function canWriteMyself(choice: Choice): boolean {
 
 /** Строка для экрана: одно предложение, с числом и без «ошибки». */
 export function describe(choice: Choice): string {
+  // Буква диска уже с двоеточием («D:»), поэтому перед объяснением — тире, а
+  // не ещё одно двоеточие (D-024: было «Предлагаю хранить на D:: на C:…»).
   if (choice.drive === null) return `Писать некуда: ${choice.why}.`;
-  if (choice.askHuman) return `Предлагаю хранить на ${choice.drive}: ${choice.why}.`;
-  return `Храню на ${choice.drive}: ${choice.why}.`;
+  if (choice.askHuman) return `Предлагаю хранить на ${choice.drive} — ${choice.why}.`;
+  return `Храню на ${choice.drive} — ${choice.why}.`;
 }

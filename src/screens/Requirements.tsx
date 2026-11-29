@@ -5,6 +5,8 @@ import { report as batteryReport, hours } from "../lib/battery";
 import { delay, payload, waiting } from "../lib/harshEnv";
 import { checkMachines, whyThree, type Machine } from "../lib/threeMachines";
 import { audit as auditHelp, diagnosis, firstAnswer, notAdvise, oneStep, STEPS } from "../lib/wontStart";
+import { canWriteMyself, choose as chooseDisk, describe as describeDisk, type Place } from "../lib/diskChoice";
+import { checks as adminChecks, explain as explainAdmin, needs as needsAdmin, withoutAdmin } from "../lib/noAdmin";
 
 /**
  * «Требования и слабая машина» (шаги 232, 236, 253, 492).
@@ -18,6 +20,18 @@ import { audit as auditHelp, diagnosis, firstAnswer, notAdvise, oneStep, STEPS }
  *    пустые данные это данные, а не ошибка;
  *  * **три машины** — набор из трёх средних слабую не заменяет.
  */
+
+/**
+ * Диски (шаг 121). Системный C: полон, D: с местом — тот самый случай, когда
+ * тихий перенос был бы сюрпризом: человек не знает, где его файлы.
+ */
+const DISKS: readonly Place[] = [
+  { drive: "C:", free: 1.5 * 1024 * 1024 * 1024, system: true },
+  { drive: "D:", free: 240 * 1024 * 1024 * 1024, system: false },
+];
+
+/** Сколько нужно под модель: 4 ГБ — как у типичной модели на 7B. */
+const NEEDED_BYTES = 4 * 1024 * 1024 * 1024;
 
 const useStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", gap: "16px" },
@@ -263,6 +277,62 @@ export function Requirements() {
                 <Text className={styles.muted}>{line}</Text>
               </li>
             ))}
+          </ul>
+        </details>
+      </div>
+
+      {/*
+        Шаг 121: где хранить и нужен ли администратор. Два вопроса, которые
+        человек задаёт до установки, и оба решаются числами: «сколько места и
+        на каком диске», «спросят ли пароль администратора».
+      */}
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Место на диске
+        </Text>
+        {(() => {
+          const choice = chooseDisk(DISKS, NEEDED_BYTES);
+          return (
+            <>
+              <Text className={styles.muted} block>
+                {describeDisk(choice)}
+              </Text>
+              <Text className={styles.muted} block>
+                {canWriteMyself(choice)
+                  ? "перенос не нужен: пишем туда, где уже лежит"
+                  : "тихо переносить не будем: куда писать — решает человек, а не приложение"}
+              </Text>
+            </>
+          );
+        })()}
+      </div>
+
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Администратор Windows
+        </Text>
+        <Text className={styles.muted} block>
+          {`установка: ${explainAdmin("install")}`}
+        </Text>
+        <Text className={styles.muted} block>
+          {`если откажете: ${explainAdmin("files")}`}
+        </Text>
+        <Text className={styles.muted} block>
+          {`без администратора работает: ${withoutAdmin().join(", ")}`}
+        </Text>
+        <details>
+          <summary className={styles.muted}>почему просим только там, где без этого нельзя</summary>
+          <ul className={styles.list}>
+            {adminChecks().map((line) => (
+              <li key={line}>
+                <Text className={styles.muted}>{line}</Text>
+              </li>
+            ))}
+            <li>
+              <Text className={styles.muted}>
+                {`память просит администратора: ${needsAdmin("memory").needed ? "да — это дефект" : "нет"}`}
+              </Text>
+            </li>
           </ul>
         </details>
       </div>

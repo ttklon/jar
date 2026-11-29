@@ -121,3 +121,18 @@ describe("строки для человека", () => {
     }
   });
 });
+
+describe("D-024, шаг 121: предложение о диске читается без двойного двоеточия", () => {
+  it("буква диска печатается один раз, без «D::»", () => {
+    const choice = choose([place("C:", 1 * GB, true), place("D:", 240 * GB)], 4 * GB);
+    const said = describeChoice(choice);
+    // Настоящее предложение, а не «выглядит нормально»: ни одного «X::».
+    expect(said).not.toMatch(/[A-Z]:\s*:/);
+    expect(said).toContain("Предлагаю хранить на D: — на C:");
+  });
+
+  it("и в обычном случае двоеточие одно", () => {
+    const choice = choose([place("C:", 50 * GB, true)], 4 * GB);
+    expect(describeChoice(choice)).toContain("Храню на C: — места хватает");
+  });
+});
