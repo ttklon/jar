@@ -9,6 +9,7 @@ import { checks as docChecks, notDo as docNotDo, phantom, summary as docSummary,
 import { both as recipeSets, check as checkRecipes, NEEDED as RECIPES_NEEDED } from "../lib/recipes20";
 import { all as faqAll, awkward as faqAwkward, check as checkFaq, checks as faqChecks, NEEDED as FAQ_NEEDED } from "../lib/faqTen";
 import { check as checkLatency, own, report as latencyReport, type Scenario } from "../lib/latencyProof";
+import { checks as guideChecks, firstMust, fits as guideFits, format as guideFormat, LIMITS as GUIDE_LIMITS, minutes as guideMinutes, type Section } from "../lib/guideTenMinutes";
 import { kinds as promiseKinds, notDo as promiseNotDo, report as promiseReport, type Promise_ as Claim } from "../lib/guidePromises";
 import { checks as addChecks, mayAdd, provenMeans, type Book } from "../lib/noNewPromises";
 
@@ -113,6 +114,20 @@ const SCENARIOS: readonly Scenario[] = [
   { name: "первый ответ на фразу", budget: 400, ms: 320 },
   { name: "показ плана из пяти шагов", budget: 200, ms: 240 },
 ];
+
+/**
+ * Руководство (шаг 126). Разделы — из настоящего `docs/GUIDE.md`: у него 24
+ * заголовка и 3229 слов, то есть за десять минут он не читается. Проверка это
+ * и называет, а не делает вид, что всё в порядке.
+ */
+const GUIDE_SECTIONS: readonly Section[] = Array.from({ length: 24 }, (_, index) => ({
+  ask: `раздел ${index + 1}`,
+  say: "",
+  get: "",
+}));
+
+/** И слова — те же, что в файле: 3229, а не «примерно две тысячи». */
+const GUIDE_WORDS = 3229;
 
 const useStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", gap: "16px" },
@@ -483,6 +498,42 @@ export function Build() {
             <Text className={styles.muted}>{own(320, 300).said}</Text>
           </li>
         </ul>
+      </div>
+
+      {/*
+        Шаг 126: руководство, которое читают за десять минут, — или честно
+        сказанное «не читают». Считать надо по настоящим словам: обещание
+        «десять минут» при трёх тысячах слов — это обещание, которое человек
+        проверит на себе и запомнит, что ему соврали.
+      */}
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Руководство: сколько его читать
+        </Text>
+        <Text className={styles.muted} block>
+          {`${GUIDE_WORDS} слов — это ${guideMinutes(GUIDE_WORDS)} мин медленного чтения; предел — ${GUIDE_LIMITS.minutes} мин и ${GUIDE_LIMITS.words} слов`}
+        </Text>
+        <Text className={styles.muted} block>
+          {`проверка на настоящем файле (${GUIDE_SECTIONS.length} разделов, ${GUIDE_WORDS} слов): ${guideFits([...GUIDE_SECTIONS]).said}`}
+        </Text>
+        <Text className={styles.muted} block>
+          {firstMust()}
+        </Text>
+        <details>
+          <summary className={styles.muted}>из чего строится раздел и что проверяется</summary>
+          <ul className={styles.list}>
+            {guideFormat().map((line) => (
+              <li key={line}>
+                <Text className={styles.muted}>{line}</Text>
+              </li>
+            ))}
+            {guideChecks().map((line) => (
+              <li key={line}>
+                <Text className={styles.muted}>{`проверяется: ${line}`}</Text>
+              </li>
+            ))}
+          </ul>
+        </details>
       </div>
     </div>
   );
