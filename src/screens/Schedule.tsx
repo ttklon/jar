@@ -18,6 +18,8 @@ import { row as scheduleRow } from "../lib/scheduleScreen";
 import { EveryDayCard } from "../components/EveryDayCard";
 import { line as missedLine, type Policy } from "../lib/catchUp";
 import { deferred as nightDeferred, isNight, safeList } from "../lib/nightTasks";
+import { quietLine, QUIET_FROM, QUIET_TO, share as quietShare, untilLoud } from "../lib/nightQuiet";
+import { decide as dndDecide, keepsRunning, notDo as dndNotDo, visibleWhileDnd, type Mode } from "../lib/dndRespect";
 import { longSleep, survivesRestart } from "../lib/scheduleSurvives";
 import { parse as parseWhenThen, summary as rulesSummary, type Rule as WhenThenRule, type When } from "../lib/whenThen";
 import { check as checkTrigger, describe as describeTrigger, limits as triggerLimits, type Trigger } from "../lib/whenTriggers";
@@ -593,6 +595,66 @@ export function Schedule() {
           {said}
         </Text>
       ) : null}
+
+      {/*
+        Шаг 122: ночью — тише, и «не беспокоить» — уважать. Два правила,
+        которые легко нарушить незаметно: приглушить громкость «для
+        вежливости» навсегда или пробить «не беспокоить» срочным
+        уведомлением. Оба названы числом и словами.
+      */}
+      {(() => {
+        const nightShare = quietShare({ hour: 23, askedLouder: false });
+        const dayShare = quietShare({ hour: 12, askedLouder: false });
+        const louder = quietShare({ hour: 23, askedLouder: true });
+        const modes: Mode[] = [
+          { dnd: false, byPerson: false, kind: "успех" },
+          { dnd: true, byPerson: true, kind: "успех" },
+          { dnd: true, byPerson: false, kind: "вопрос" },
+          { dnd: true, byPerson: false, kind: "расписание" },
+        ];
+        return (
+          <div className={styles.card}>
+            <Text weight="semibold" block>
+              Ночь и «не беспокоить»
+            </Text>
+            <Text className={styles.muted} block>
+              {`в ${QUIET_FROM}:00–${QUIET_TO}:00 — ${quietLine(nightShare)}; днём — ${quietLine(dayShare)}; если скажете «громче» ночью — ${Math.round(louder * 100)}% (просьба сильнее расписания)`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`когда станет громче: ${untilLoud(23) ?? "уже не тихо"}`}
+            </Text>
+            <ul className={styles.list}>
+              {modes.map((mode) => (
+                <li key={`${mode.dnd}-${mode.byPerson}-${mode.kind}`}>
+                  <Text className={styles.muted}>
+                    {`${mode.dnd ? "не беспокоить" : "обычный режим"}${mode.byPerson ? ", попросил сам" : ""}, ${mode.kind}: ${dndDecide(mode).said}`}
+                  </Text>
+                </li>
+              ))}
+            </ul>
+            <details>
+              <summary className={styles.muted}>что «не беспокоить» не выключает и чего мы не делаем</summary>
+              <ul className={styles.list}>
+                {keepsRunning().map((line) => (
+                  <li key={line}>
+                    <Text className={styles.muted}>{`идёт: ${line}`}</Text>
+                  </li>
+                ))}
+                {visibleWhileDnd().map((line) => (
+                  <li key={line}>
+                    <Text className={styles.muted}>{`видно: ${line}`}</Text>
+                  </li>
+                ))}
+                {dndNotDo().map((line) => (
+                  <li key={line}>
+                    <Text className={styles.muted}>{`не делаем: ${line}`}</Text>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </div>
+        );
+      })()}
     </div>
   );
 }
