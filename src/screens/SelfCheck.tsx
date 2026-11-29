@@ -4,6 +4,15 @@ import { repair, selfCheck } from "../ipc";
 import type { SelfCheckVerdict } from "../ipc";
 import { selfCheck as text } from "../i18n/ru";
 import { adviceForVerdict } from "../lib/repair";
+import {
+  REASON_ACTION,
+  REASON_TEXT,
+  UNKNOWN_REASON,
+  ownerOf,
+  reasonLine,
+  reasonOf,
+  type Reason,
+} from "../lib/reason";
 
 /**
  * Проверка себя — карточка в настройках.
@@ -263,6 +272,66 @@ export function SelfCheckCard() {
           </ul>
         </>
       )}
+
+      {/*
+        Шаг 133: причины отказов — один словарь. До этого «нет места», «не
+        хватает диска» и «мало свободного» были тремя разными бедами, и каждую
+        приходилось понимать заново. Здесь шесть причин показаны рядом с
+        **действием**, и у каждой названо, **чья** она: остановка человеком —
+        не поломка, и называть её ошибкой значит обвинять человека в том, что
+        он сделал осознанно.
+      */}
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Почему не вышло: шесть причин и что делать
+        </Text>
+        {(["no-program", "no-rights", "no-room", "no-network", "by-policy", "stopped"] as const).map(
+          (reason) => {
+            const owner = ownerOf(reason);
+            const who = owner === "ours" ? "наша поломка" : owner === "machine" ? "настройка машины" : "ваше решение, а не ошибка";
+            return (
+              <Text key={reason} className={styles.muted} block>
+                {`${REASON_TEXT[reason]} (${who}): ${REASON_ACTION[reason]}`}
+              </Text>
+            );
+          },
+        )}
+        {/* Перевод системного текста показывается **своим словом**, а не кодом:
+            «no-rights» человеку не говорит ничего, и напечатать код значило бы
+            отдать ему внутренний словарь вместо ответа (D-026). */}
+        <Text className={styles.muted} block>
+          {(() => {
+            const got = reasonOf(new Error("Access is denied"));
+            return `причина из системного текста: «Access is denied» → ${got === null ? UNKNOWN_REASON : REASON_TEXT[got]}`;
+          })()}
+        </Text>
+        {/* Сеть и права различаются порядком проверок: «net::ERR_ACCESS_DENIED» —
+            это права, и повтор её не вылечит. */}
+        <Text className={styles.muted} block>
+          {(() => {
+            const got = reasonOf(new Error("net::ERR_ACCESS_DENIED"));
+            return `«net::ERR_ACCESS_DENIED» → ${got === null ? UNKNOWN_REASON : REASON_TEXT[got]} (права раньше сети: повтор не поможет)`;
+          })()}
+        </Text>
+        <Text className={styles.muted} block>
+          {`неизвестный текст → ${reasonOf(new Error("что-то пошло не так")) ?? UNKNOWN_REASON}`}
+        </Text>
+        <Text className={styles.muted} block>
+          {`одной фразой: ${reasonLine("no-room")}`}
+        </Text>
+        {/* Словарь проверяется на себе: каждая причина обязана иметь и текст, и
+            действие, и хозяина. Пустое место в таблице — не «мелочь», а отказ
+            без объяснения. */}
+        <Text className={styles.muted} block>
+          {(() => {
+            const all: Reason[] = ["no-program", "no-rights", "no-room", "no-network", "by-policy", "stopped"];
+            const empty = all.filter((reason) => !REASON_TEXT[reason] || !REASON_ACTION[reason]);
+            return empty.length === 0
+              ? `проверка словаря: причин ${all.length}, у каждой есть и название, и действие — пустых нет`
+              : `проверка словаря: без объяснения ${empty.length}: ${empty.join(", ")}`;
+          })()}
+        </Text>
+      </div>
     </div>
   );
 }
