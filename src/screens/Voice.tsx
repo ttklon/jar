@@ -35,6 +35,7 @@ import {
   uiType,
   undoReport,
   undoApply,
+  auditTail,
 } from "../ipc";
 import type {
   CustomHand,
@@ -72,7 +73,13 @@ import { line as signatureLine } from "../lib/signature";
 import { items as undoItemsList, summary as undoItemsSummary } from "../lib/undoItems";
 import { executable as launchExecutable, line as launchLine, needsAsk as launchNeedsAsk, origin as launchOrigin } from "../lib/launchOrigin";
 import { allow as netAllow, askBefore as netAskBefore, say as netSay } from "../lib/networkAllow";
-import { exits as outboundExits, line as outboundLine, summary as outboundSummary } from "../lib/outbound";
+import {
+  exits as outboundExits,
+  happened as outboundHappened,
+  line as outboundLine,
+  summary as outboundSummary,
+  whenOffline,
+} from "../lib/outbound";
 import { answer as scriptAnswer, limits as scriptLimits, limitsLine as scriptLimitsLine } from "../lib/scriptRules";
 import { allow as folderAllow, allowWith as folderAllowWith, consentTo as folderConsentTo, NOTHING as NO_FOLDERS, say as folderSay, suggest as folderSuggest, type Consent as FolderConsent, type Limits as FolderLimits } from "../lib/folderLimit";
 import { journalNote as trashJournalNote, restoreCount as trashRestoreCount, say as trashSay, where as trashWhere } from "../lib/trashFirst";
@@ -679,6 +686,25 @@ type EngineStart =
 
 export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps) {
   const styles = useStyles();
+  // Шаг 130: «уходило ли уже что-то наружу». `null` — журнал не прочитан, и это
+  // отдельный ответ: пустой список и «ничего не было» — разные факты.
+  const [downloaded, setDownloaded] = useState<
+    readonly { subject: string; kind: string }[] | null
+  >(null);
+  useEffect(() => {
+    let alive = true;
+    void auditTail(50)
+      .then((events) => {
+        if (alive) setDownloaded(events.map((event) => ({ subject: event.subject, kind: event.kind })));
+      })
+      .catch(() => {
+        // Журнал не прочитался — «не видно», а не «ничего не было».
+        if (alive) setDownloaded(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
   // Шаг 26: то, что человек набрал или сказал, но не отправил, переживает
   // закрытие окна. Восстанавливаем при открытии экрана — один раз, лениво, чтобы
   // не читать хранилище на каждый рендер.
@@ -5496,6 +5522,27 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
             {outboundLine(exit)}
           </Text>
         ))}
+        {/*
+          Шаг 130: список отвечает «что может уйти», и не отвечает на два
+          вопроса, которые человек задаёт сразу за ним: «а если сеть выключена» и
+          «а уходило ли уже». Первое проверяется фильтром по тому же списку —
+          выключенная сеть обязана дать пусто, иначе «выключено» не выключено.
+          Второе — по журналу: «пусто» и «ничего не было» разные факты, и второе
+          нельзя утверждать без проверки.
+        */}
+        <Text className={styles.note} role="status" aria-live="polite">
+          {(() => {
+            const offline = whenOffline(outboundExits());
+            return offline.length === 0
+              ? "при выключенной сети наружу не уйдёт ничего: обе двери — только по нажатию «Скачать», и без сети они закрыты"
+              : `при выключенной сети всё равно уйдёт: ${offline.map((exit) => exit.what).join(", ")} — это не загрузка, и выключать сеть ради него бесполезно`;
+          })()}
+        </Text>
+        <Text className={styles.note}>
+          {downloaded === null
+            ? "уходило ли уже что-то наружу — отсюда не видно: журнал загрузок не прочитан"
+            : outboundHappened(downloaded)}
+        </Text>
       </div>
 
       {/* Шаг 161: один список прав. «Что умею» и «чего не делаю никогда» — в одном
