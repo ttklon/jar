@@ -3,6 +3,8 @@ import { Button, Input, makeStyles, Text, tokens } from "@fluentui/react-compone
 import { hotkeyAssign, hotkeyCurrent, isTauri } from "../ipc";
 import { current as currentCombo, pretty, suggest } from "../lib/hotkeySaved";
 import { format, type Combo } from "../lib/hotkeyFree";
+import { count as holdCount, scenarios as holdScenarios, expected as holdExpected, notDo as holdNotDo } from "../lib/hotkeyHold";
+import { cases as fullscreenCases, grab, notDo as fullscreenNotDo, whyBefore } from "../lib/hotkeyFullscreen";
 
 /**
  * «Горячая клавиша» — назначение с проверкой до сохранения (шаг 97).
@@ -37,6 +39,7 @@ const useStyles = makeStyles({
     border: `1px solid ${tokens.colorNeutralStroke2}`,
   },
   row: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" },
+  list: { display: "flex", flexDirection: "column", gap: "4px", margin: 0, padding: 0, listStyle: "none" },
   muted: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
   mono: { fontFamily: tokens.fontFamilyMonospace },
 });
@@ -164,6 +167,59 @@ export function HotkeyCard() {
       {state.known ? null : (
         <Text className={styles.muted}>{state.why === "" ? "занятость не проверена" : state.why}</Text>
       )}
+
+      {/*
+        Шаг 115: нажатие и удержание. Держать клавишу — естественное действие:
+        не сработало сразу — подержал. Windows в это время шлёт автоповтор, и
+        без защиты получается десять запусков или двойная отмена. Правило
+        «на переходе отпущено → нажато» проверяется тремя настоящими потоками,
+        и число срабатываний называется, а не обещается.
+      */}
+      <div>
+        <Text className={styles.muted} block>
+          {`нажатие и удержание: ${holdScenarios()
+            .map((scenario, index) => `${scenario.name} — ${holdCount(scenario.events).said} (ждали ${holdExpected()[index]?.fires ?? 0})`)
+            .join("; ")}`}
+        </Text>
+        <details>
+          <summary className={styles.muted}>чего не делаем с клавишей</summary>
+          <ul className={styles.list}>
+            {holdNotDo().map((line) => (
+              <li key={line}>
+                <Text className={styles.muted}>{line}</Text>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+
+      {/*
+        Полноэкранное приложение: перехват снимается **заранее**, а не
+        «проверяем и глотаем» — проверка в обработчике уже отняла клавишу у
+        игры. Три состояния и три ответа; снятый перехват возвращается по
+        событию, а не опросом раз в секунду.
+      */}
+      <div>
+        <Text className={styles.muted} block>
+          {fullscreenCases()
+            .map((state) => `${state.fullscreen ? "полный экран" : state.paused ? "пауза" : "обычное окно"}: ${grab(state).said}`)
+            .join(" · ")}
+        </Text>
+        <Text className={styles.muted} block>
+          {whyBefore()}
+        </Text>
+        <details>
+          <summary className={styles.muted}>чего не делаем в полноэкранном</summary>
+          <ul className={styles.list}>
+            {fullscreenNotDo().map((line) => (
+              <li key={line}>
+                <Text className={styles.muted}>{line}</Text>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+
       {said !== null ? (
         <Text className={styles.muted} role={bad ? "alert" : "status"} aria-live="polite">
           {said}
