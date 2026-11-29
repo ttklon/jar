@@ -73,6 +73,7 @@
 * `src/screens/Voice.tsx:3340` — useEffect(() => {
 * `src/screens/Voice.tsx:3375` — useEffect(
 * `src/screens/Voice.tsx:3477` — useEffect(() => {
+* `src/screens/Welcome.tsx:118` — useEffect(() => {
 * `src/components/DownloadBar.tsx:73` — useEffect(() => {
 * `src/components/DownloadBar.tsx:80` — useEffect(() => {
 * `src/components/EveryDayCard.tsx:56` — useEffect(() => {

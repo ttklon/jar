@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Input, makeStyles, Text, tokens } from "@fluentui/react-components";
 import { ReadinessCard } from "../components/ReadinessCard";
 import { welcome } from "../i18n/ru";
@@ -6,6 +6,8 @@ import { cleanName, readName, saveName } from "../lib/person";
 import { decide, readFacts } from "../lib/platform";
 import { checkFirstRun, summarizeFirstRun } from "../lib/firstRunCheck";
 import { groups as starterGroups, phrases as starterPhrases, NEEDED } from "../lib/starterPage";
+import { check as checkExamples, fix as fixExamples, notDo as exampleNotDo, MIN_CONFIDENCE, type Example, type Parse } from "../lib/examplePhrases";
+import { planFor } from "../ipc";
 import { StrengthsCard } from "../components/StrengthsCard";
 
 /**
@@ -82,6 +84,20 @@ export function Welcome({
   onOpen: (target: WelcomeTarget) => void;
 }) {
   const styles = useStyles();
+  /**
+   * Шаг 117: примеры проверены разбором, а не написаны «по памяти». Пример —
+   * это обещание: если «убери загрузки» не попадает в уборку, обещание
+   * ложное, и человек узнаёт это, уже сказав фразу, — то есть тогда, когда
+   * поверил. Проверка идёт настоящим `planFor` на каждом примере с экрана.
+   */
+  const [examplesChecked, setExamplesChecked] = useState<string | null>(null);
+  /**
+   * Фразы, которые разбираются в опасную руку. Хранится отдельно, потому что
+   * прибавка «спросит» должна быть видна на экране, а не только в проверке:
+   * обещание, которое проходит `check`, но не видно человеку, — это проверка
+   * ради проверки.
+   */
+  const [dangerous, setDangerous] = useState<readonly string[]>([]);
   // Имя читается один раз при открытии: это первый запуск, и здесь оно ещё не
   // записано. В состоянии — чтобы подпись «запомнил: …» менялась сразу.
   const [name, setName] = useState(() => readName());
@@ -89,6 +105,84 @@ export function Welcome({
   const verdict = useMemo(() => decide(readFacts(globalThis.navigator)), []);
   // Проверка пути первого запуска (шаг 27): что осталось непройденным.
   const firstRun = useMemo(() => summarizeFirstRun(checkFirstRun()), []);
+
+  /**
+   * Проверяются двадцать фраз страницы «что сказать», а не три подсказки в
+   * поле ввода: у подсказок нет обещанной руки (они «пример того, как
+   * говорить»), а у двадцати есть `gets` — что произойдёт. Обещание проверяемо
+   * только там, где оно названо.
+   *
+   * Разбор настоящий (`planFor`), но однократный: на каждый рендер повторять
+   * его незачем.
+   */
+  useEffect(() => {
+    let alive = true;
+    const list: Example[] = starterGroups().flatMap((group) =>
+      group.said.map((said) => ({
+        said,
+        hand: group.want,
+        // «Спросит» дописывается по результату разбора ниже: у группы его нет,
+        // потому что часть фраз безопасна, а часть нет. Обещать «спросит» у
+        // безопасной фразы — такая же ложь, как молчать об опасной.
+        gets: group.gets,
+      })),
+    );
+    const parse = async (said: string): Promise<Parse> => {
+      const found = await planFor(said, 1);
+      const first = found[0];
+      return {
+        hand: first === undefined ? null : first.key,
+        // Ничего не нашли — «руки нет»: обещанный исход не проверить.
+        confidence: first === undefined ? 0 : first.score,
+        dangerous: first?.needs_token === true,
+      };
+    };
+    const parsed = new Map<string, Parse>();
+    Promise.all(list.map((example) => parse(example.said).then((got) => [example.said, got] as const)))
+      .then((pairs) => {
+        for (const [said, got] of pairs) parsed.set(said, got);
+        // Обещание страницы — «фразу разберут и что-то предложат», а не
+        // «попадут в конкретную руку»: рука — внутреннее имя, и обещать его
+        // человеку нечего. Поэтому «нашлась» подменяет собой `hand` в проверке.
+        const dangerousSaid = list
+          .filter((item) => (parsed.get(item.said) ?? { dangerous: false }).dangerous)
+          .map((item) => item.said);
+        setDangerous(dangerousSaid);
+        const asked = list.map((item) => {
+          const got = parsed.get(item.said) ?? { hand: null, confidence: 0, dangerous: false };
+          return {
+            ...item,
+            // Руки нет — фразу проверка назовёт «больше не разбирается»; тип
+            // у `Example` строковый, поэтому здесь остаётся обещанное.
+            hand: item.hand,
+            // «Спросит» появляется только там, где разбор правда видит опасную
+            // руку: `check` ищет это слово, а не верит на слово.
+            gets: got.dangerous ? `${item.gets}, и приложение сначала спросит` : item.gets,
+          };
+        });
+        return checkExamples(asked, (said) => {
+          const got = parsed.get(said) ?? { hand: null, confidence: 0, dangerous: false };
+          return { ...got, hand: got.hand === null ? null : list.find((item) => item.said === said)?.hand ?? null };
+        });
+      })
+      .then((result) => {
+        if (!alive) return;
+        setExamplesChecked(
+          result.ok
+            ? `двадцать фраз проверены разбором: ${list.length} из ${list.length} разбираются с уверенностью не ниже ${MIN_CONFIDENCE}`
+            : `фразы на странице проверку не проходят (${result.broken.length} из ${list.length}): ${result.broken.join("; ")}`,
+        );
+      })
+      .catch(() => {
+        // Не удалось прочитать разбор — это не «примеры плохие» и не тишина:
+        // проверка просто не состоялась, и так и сказано. Молчание здесь
+        // склеило бы «всё хорошо» с «не проверяли».
+        if (alive) setExamplesChecked("примеры не проверены: разбор не ответил — это не значит, что фразы работают");
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   return (
     <div className={styles.root}>
@@ -116,6 +210,26 @@ export function Welcome({
         {welcome.firstPhraseExamples.map((example) => (
           <Text key={example} className={styles.phrase}>«{example}»</Text>
         ))}
+        {/*
+          Проверка примеров — рядом с примерами, а не в отчёте: обещание
+          живёт здесь, и опровержение тоже должно быть здесь.
+        */}
+        {examplesChecked !== null ? (
+          <Text className={styles.note} role="status" aria-live="polite">
+            {examplesChecked}
+          </Text>
+        ) : null}
+        <details>
+          <summary className={styles.note}>если пример перестал работать</summary>
+          <ul className={styles.note}>
+            {fixExamples().map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+            {exampleNotDo().map((line) => (
+              <li key={line}>{`не делаем: ${line}`}</li>
+            ))}
+          </ul>
+        </details>
       </div>
 
       {/*
@@ -135,10 +249,12 @@ export function Welcome({
             <Text className={styles.wantTitle}>{group.want}</Text>
             <div className={styles.said}>
               {group.said.map((phrase) => (
-                <Text key={phrase} className={styles.phrase}>«{phrase}»</Text>
+                <Text key={phrase} className={styles.phrase}>
+                  {`«${phrase}»${dangerous.includes(phrase) ? " — спросит" : ""}`}
+                </Text>
               ))}
             </div>
-            <Text className={styles.note}>{group.gets}</Text>
+            <Text className={styles.note}>{group.said.some((phrase) => dangerous.includes(phrase)) ? `${group.gets}, и приложение сначала спросит` : group.gets}</Text>
           </div>
         ))}
       </div>
