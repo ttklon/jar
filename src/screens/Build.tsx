@@ -4,6 +4,8 @@ import { ifSlow, parts, summary, TOTAL } from "../lib/fiveMinutes";
 import { borderLine, type Verdict } from "../lib/proof";
 import { checks as traceChecks, line as traceLine, notCopied, orphans, type Entry as Trace } from "../lib/commandTrace";
 import { remind, review, type Entry as Tried } from "../lib/triedLog";
+import { ifManual, notDo as genNotDo, stale, summary as genSummary, type Generated } from "../lib/dataGenerated";
+import { checks as docChecks, notDo as docNotDo, phantom, summary as docSummary, uncovered, type Doc } from "../lib/docsGenerated";
 import { kinds as promiseKinds, notDo as promiseNotDo, report as promiseReport, type Promise_ as Claim } from "../lib/guidePromises";
 import { checks as addChecks, mayAdd, provenMeans, type Book } from "../lib/noNewPromises";
 
@@ -72,6 +74,32 @@ const TRIED: readonly Tried[] = [
     instead: "подсказка в окне приложения, где она не мешает",
   },
 ];
+
+/**
+ * Производные файлы (шаг 119). Один свежий, один отставший, один правленый
+ * руками. `summary` различает последние два и называет **команду**, а не
+ * просто «файл устарел»: без команды сообщение бесполезно.
+ */
+const PREVIOUS = new Map<string, string>([
+  ["data/dashboard.md", "прошлая генерация"],
+  ["data/report.json", "прошлая генерация"],
+]);
+
+const GENERATED: readonly Generated[] = [
+  { path: "data/snapshot.md", by: "python3 tools/report_snapshot.py --write", current: "совпадает", fresh: "совпадает" },
+  { path: "data/report.json", by: "python3 tools/report_snapshot.py --write", current: "прошлая генерация", fresh: "новая генерация" },
+  { path: "data/dashboard.md", by: "python3 tools/dashboard.py", current: "правил руками", fresh: "новая генерация" },
+];
+
+/** Документы (шаг 119): сгенерирован, проверяем, ручной — и все три настоящие. */
+const DOCS: readonly Doc[] = [
+  { path: "docs/DASHBOARD.md", kind: "сгенерирован", by: "tools/dashboard.py" },
+  { path: "docs/INDEX.md", kind: "проверяем", by: "tools/links.py" },
+  { path: "docs/GUIDE.md", kind: "ручной", dated: { at: "2026-11-20", scope: "установка и первый запуск" } },
+];
+
+/** Что реально есть в `tools/`: проверка ловит генератор, которого нет. */
+const KNOWN_TOOLS: readonly string[] = ["tools/dashboard.py", "tools/links.py"];
 
 const useStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", gap: "16px" },
@@ -323,6 +351,57 @@ export function Build() {
         <Text className={styles.muted} block>
           {`на «тёмный режим по расписанию»: ${remind(TRIED, "тёмный режим") ?? "не пробовали — это новое, а не повтор"}`}
         </Text>
+      </div>
+
+      {/*
+        Шаг 119: отчёт, который правят руками, врёт — и врёт убедительно, потому
+        что выглядит проверенным. Различаем три случая, а не два: свежий,
+        отставший (правили генератор, файл забыли) и правленый руками. Для
+        последнего — два исхода: правка настоящая (вносится в генератор) или
+        случайная (перегенерировать).
+      */}
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Отчёты: производные, а не написанные
+        </Text>
+        <Text className={styles.muted} block>
+          {`отставших ${stale(GENERATED).length}; сводка: ${genSummary(GENERATED, PREVIOUS).said}`}
+        </Text>
+        <ul className={styles.list}>
+          {ifManual().map((line) => (
+            <li key={line}>
+              <Text className={styles.muted}>{line}</Text>
+            </li>
+          ))}
+          <li>
+            <Text className={styles.muted}>{`не делаем: ${genNotDo()[0] ?? ""}`}</Text>
+          </li>
+        </ul>
+      </div>
+
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Документы: у каждого генератор, проверка или дата
+        </Text>
+        <Text className={styles.muted} block>
+          {docSummary(DOCS).said}
+        </Text>
+        <Text className={styles.muted} block>
+          {`без покрытия: ${uncovered(DOCS).join(", ") || "нет"}; генератор не существует: ${phantom(DOCS, KNOWN_TOOLS).join(", ") || "нет"}`}
+        </Text>
+        <details>
+          <summary className={styles.muted}>что проверяется у документа</summary>
+          <ul className={styles.list}>
+            {docChecks().map((line) => (
+              <li key={line}>
+                <Text className={styles.muted}>{line}</Text>
+              </li>
+            ))}
+            <li>
+              <Text className={styles.muted}>{`не бывает: ${docNotDo()}`}</Text>
+            </li>
+          </ul>
+        </details>
       </div>
     </div>
   );
