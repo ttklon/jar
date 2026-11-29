@@ -1,4 +1,5 @@
-import { Badge, Text } from "@fluentui/react-components";
+import { useState } from "react";
+import { Button, Badge, Text } from "@fluentui/react-components";
 import { makeStyles, tokens } from "@fluentui/react-components";
 import dataJson from "../../data/licenses.json";
 import {
@@ -11,6 +12,7 @@ import {
   unknownNote,
   type LicenseData,
 } from "../lib/licenses";
+import { due, nextReview, overdueDays, plan } from "../lib/quarterly";
 
 /**
  * Экран «Лицензии» (шаг 217).
@@ -54,13 +56,65 @@ const useStyles = makeStyles({
   },
 });
 
+/**
+ * Ключ, под которым лежит дата последнего пересмотра.
+ *
+ * Отдельным ключом, а не в данных лицензий: `data/licenses.json` генерируется
+ * из блокировок, и любая генерация стёрла бы ручную отметку. Память о том,
+ * **когда смотрели**, — это человек, а не сборочный скрипт.
+ */
+export const REVIEWED_KEY = "zshelper.licenses.reviewed";
+
 export interface LicensesProps {
   /** Данные приходят явно: экран не читает файлы, чтобы его можно было проверить. */
   data?: LicenseData;
+  /** Сегодняшний день — явно, чтобы «пора ли» проверялось без часов. */
+  today?: number;
+  /** Когда таблицу смотрели в последний раз. `null` — не смотрели ни разу. */
+  reviewedAt?: number | null;
+  /** Принять пересмотр. Возвращает момент отметки; `null` — не приняли. */
+  onReviewed?: (at: number) => void;
 }
 
-export function Licenses({ data = dataJson as unknown as LicenseData }: LicensesProps) {
+/** Прочитать дату пересмотра из хранилища. Испорченное значение — «не смотрели». */
+export function readReviewed(storage: Pick<Storage, "getItem"> | null): number | null {
+  if (storage === null) return null;
+  try {
+    const raw = storage.getItem(REVIEWED_KEY);
+    if (raw === null) return null;
+    const at = Number(raw);
+    return Number.isFinite(at) && at > 0 ? at : null;
+  } catch {
+    // Хранилище недоступно — не беда: «не смотрели» честнее выдуманной даты.
+    return null;
+  }
+}
+
+/** Записать дату пересмотра. Не записалось — вернёт `false`, а не соврёт. */
+export function saveReviewed(storage: Pick<Storage, "setItem"> | null, at: number): boolean {
+  if (storage === null) return false;
+  try {
+    storage.setItem(REVIEWED_KEY, String(at));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function Licenses({
+  data = dataJson as unknown as LicenseData,
+  today = Date.now(),
+  reviewedAt,
+  onReviewed,
+}: LicensesProps) {
   const styles = useStyles();
+  // Без явного `reviewedAt` экран читает память сам: иначе отметка не пережила
+  // бы перезапуск, и «таблицу ещё не пересматривали» стало бы вечным.
+  const [stored, setStored] = useState<number | null>(() =>
+    reviewedAt === undefined ? readReviewed(globalThis.localStorage ?? null) : null,
+  );
+  const seen = reviewedAt !== undefined ? reviewedAt : stored;
+  const [saved, setSaved] = useState<string | null>(null);
   const table = rows(data);
   const health = agrees(data);
   const risky = copyleft(data);
@@ -141,6 +195,51 @@ export function Licenses({ data = dataJson as unknown as LicenseData }: Licenses
       {data.unknown > 0 ? <Text className={styles.note}>{unknownNote(data)}</Text> : null}
       <Text className={styles.note}>{elsewhere()}</Text>
       <Text className={styles.note}>{source(data)}</Text>
+
+      {/*
+        Шаг 95: таблица верна на день, когда её посчитали, — и об этом надо
+        сказать, иначе «не объявлено, копилефта нет» читается как вечное
+        обещание. Правило `quarterly` как раз про это: мир меняется, автор может
+        сменить лицензию при обновлении, а старая сверка об этом не узнает.
+      */}
+      <div className={styles.note}>
+        <Text weight="semibold" block>
+          {seen === null ? "Таблицу ещё не пересматривали" : due(seen, today) ? "Таблицу пора пересмотреть" : "Таблица свежая"}
+        </Text>
+        <Text block>
+          {seen === null
+            ? `сверка ниже верна на день сборки отчёта, а не навсегда: ближайший пересмотр — ${new Date(nextReview(today)).toISOString().slice(0, 10)}`
+            : due(seen, today)
+              ? `смотрели ${new Date(seen).toISOString().slice(0, 10)}, срок пересмотра наступил ${new Date(nextReview(seen)).toISOString().slice(0, 10)} и прошёл ${overdueDays(seen, today)} дн. назад — за это время пакеты успели обновиться, и лицензия с ними`
+              : `смотрели ${new Date(seen).toISOString().slice(0, 10)}, следующий — ${new Date(nextReview(seen)).toISOString().slice(0, 10)}`}
+        </Text>
+        <Text block>Что проверяется при пересмотре:</Text>
+        <ul>
+          {plan(today).items.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+        {/* Кнопка не «пересмотрел» одним нажатием: она отмечает, что человек
+            посмотрел все пункты выше, и только их. */}
+        <Button
+          size="small"
+          appearance="subtle"
+          onClick={() => {
+            const at = Date.now();
+            setStored(at);
+            const ok = saveReviewed(globalThis.localStorage ?? null, at);
+            setSaved(ok ? `пересмотр отмечен: ${new Date(at).toISOString().slice(0, 10)}` : "пересмотр не сохранился: хранилище недоступно — при следующем запуске об этом спросят снова");
+            onReviewed?.(at);
+          }}
+        >
+          отметил пересмотр
+        </Button>
+        {saved !== null ? (
+          <Text block role="status" aria-live="polite">
+            {saved}
+          </Text>
+        ) : null}
+      </div>
     </div>
   );
 }

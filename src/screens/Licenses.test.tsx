@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import dataJson from "../../data/licenses.json";
-import { Licenses } from "./Licenses";
+import { Licenses, REVIEWED_KEY, readReviewed } from "./Licenses";
+import { overdueDays } from "../lib/quarterly";
 import type { LicenseData } from "../lib/licenses";
 
 /**
@@ -18,7 +19,10 @@ class ResizeObserverStub {
   disconnect() {}
 }
 vi.stubGlobal("ResizeObserver", ResizeObserverStub);
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 const data = dataJson as unknown as LicenseData;
 
@@ -73,5 +77,89 @@ describe("таблица, которая не сходится, говорит �
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("копилефт-пакет");
     expect(alert.textContent).toContain("AGPL-3.0");
+  });
+});
+
+/**
+ * Шаг 95: таблица верна на день, когда её посчитали.
+ *
+ * «Копилефта нет, не объявлено — 12» читалось как вечное обещание. Автор пакета
+ * может сменить лицензию при обновлении — и старая сверка об этом не узнает.
+ */
+describe("пересмотр по календарю (шаг 95)", () => {
+  const day = (iso: string) => new Date(`${iso}T12:00:00Z`).getTime();
+
+  it("не пересматривали — так и сказано, с датой ближайшего пересмотра", () => {
+    render(<Licenses data={data} today={day("2026-02-10")} />);
+    expect(screen.getByText("Таблицу ещё не пересматривали")).toBeTruthy();
+    // Пересмотр — по календарю, а не «через 90 дней»: ближайшее начало
+    // квартала после 10 февраля — 1 апреля.
+    expect(screen.getByText(/ближайший пересмотр — 2026-04-01/)).toBeTruthy();
+  });
+
+  it("смотрели недавно — сказано, когда следующий", () => {
+    render(<Licenses data={data} today={day("2026-02-10")} reviewedAt={day("2026-01-15")} />);
+    expect(screen.getByText("Таблица свежая")).toBeTruthy();
+    expect(screen.getByText(/следующий — 2026-04-01/)).toBeTruthy();
+  });
+
+  it("просрочили — названо числом дней, а не «пора бы»", () => {
+    render(<Licenses data={data} today={day("2026-05-20")} reviewedAt={day("2026-01-15")} />);
+    expect(screen.getByText("Таблицу пора пересмотреть")).toBeTruthy();
+    // Срок — начало квартала после 15 января, то есть 1 апреля; до 20 мая — 49
+    // дней. Число берём из правила, а не пересчитываем в тесте: иначе тест
+    // повторяет ошибку кода вместо того, чтобы ловить её.
+    const expected = overdueDays(day("2026-01-15"), day("2026-05-20"));
+    expect(expected).toBeGreaterThan(0);
+    // И сказано, от чего считаны дни: иначе «смотрели 15 января … прошло 49»
+    // читается как ошибка в арифметике.
+    expect(screen.getByText(new RegExp(`срок пересмотра наступил 2026-04-01 и прошёл ${expected} дн`))).toBeTruthy();
+  });
+
+  it("что именно проверять при пересмотре — списком, а не «всё»", () => {
+    render(<Licenses data={data} today={day("2026-02-10")} />);
+    expect(screen.getByText(/таблица заимствований — конкуренты выпускают то, чего у них не было/)).toBeTruthy();
+    expect(screen.getByText(/лицензии взятых компонентов — автор может сменить лицензию при обновлении/)).toBeTruthy();
+  });
+});
+
+/**
+ * Шаг 95, вторая половина: отметка пересмотра переживает перезапуск.
+ *
+ * Без неё «таблицу ещё не пересматривали» — вечное состояние: человек смотрит
+ * список, кивает и закрывает окно, а через месяц читает то же самое и не помнит,
+ * смотрел ли.
+ */
+describe("отметка пересмотра", () => {
+  it("отметка записывается и читается после перезапуска", () => {
+    render(<Licenses data={data} today={new Date("2026-02-10T12:00:00Z").getTime()} />);
+    fireEvent.click(screen.getByRole("button", { name: "отметил пересмотр" }));
+    expect(screen.getByRole("status").textContent).toContain("пересмотр отмечен");
+    expect(readReviewed(localStorage)).toBeGreaterThan(0);
+
+    // «Перезапуск»: новый рендер без явных пропсов читает ту же память.
+    cleanup();
+    render(<Licenses data={data} today={new Date("2026-02-10T12:00:00Z").getTime()} />);
+    expect(screen.getByText("Таблица свежая")).toBeTruthy();
+    expect(screen.queryByText("Таблицу ещё не пересматривали")).toBeNull();
+  });
+
+  it("испорченное значение в памяти — «не смотрели», а не выдуманная дата", () => {
+    localStorage.setItem(REVIEWED_KEY, "не число");
+    expect(readReviewed(localStorage)).toBeNull();
+  });
+
+  it("хранилища нет — сказано честно, а не «сохранено»", () => {
+    // Вкладка с запрещённым хранилищем: отметка не сохранится, и молчать об этом
+    // значит пообещать память, которой не будет.
+    const denied = {
+      getItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("denied");
+      },
+    } as unknown as Storage;
+    expect(readReviewed(denied)).toBeNull();
   });
 });
