@@ -3,7 +3,7 @@ import { Button, makeStyles, Text, tokens } from "@fluentui/react-components";
 import { isTauri, unfinished, unfinishedForget, unfinishedSave, unfinishedSet } from "../ipc";
 import type { UnfinishedNeed } from "../ipc";
 import { notDo as sleepNotDo, releases, sleep, wake } from "../lib/sleepRelease";
-import { mustSave, notDo as shutdownNotDo, save } from "../lib/shutdownSave";
+import { afterRestart, mustSave, notDo as shutdownNotDo, save } from "../lib/shutdownSave";
 
 /**
  * «Сон и выключение» (шаги 457, 458).
@@ -77,6 +77,30 @@ export function SleepCard() {
       <Text className={styles.muted} block>
         {`при пробуждении: ${back.said}`}
       </Text>
+
+      {/*
+        Сохранение при выключении проверяется тем же правилом, что сработает
+        на самом деле, — и обе половины называются. «Сохранено» без
+        «после включения» оставляет человека гадать, вернётся ли дело;
+        «продолжим» без «сохранено» — обещанием, которое нечем подкрепить.
+        Дело берётся с экрана, если оно есть: проверка не должна выглядеть
+        легче настоящего выключения.
+      */}
+      {(() => {
+        // `deed` у незавершённого — `string | null`, у правила сохранения —
+        // `string | undefined`: `null` значит «имени нет», а не «дело есть».
+        const probe = save(
+          left === null
+            ? { deed: "уборка загрузок", step: 3, said: "убери загрузки", draft: "и ещё почисти" }
+            : { deed: left.deed ?? undefined, step: left.step, said: left.said, draft: left.draft },
+          true,
+        );
+        return (
+          <Text className={styles.muted} block>
+            {`при выключении: ${probe.said}${afterRestart(probe) === "" ? "" : `. ${afterRestart(probe)}`}`}
+          </Text>
+        );
+      })()}
 
       {left !== null ? (
         <div role="status" aria-live="polite">
