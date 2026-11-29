@@ -18,6 +18,7 @@ import { ANON, FULL, hide } from "../lib/anonTransfer";
 import { cost as switchCost } from "../lib/switchNoRestart";
 import { keptAndLost, snap, summaryOf, type Snapshot } from "../lib/switchCheck";
 import { shownCount } from "../lib/onePersonDefault";
+import { leaks, proves, run as apartScenario, rewritten, step as deedStep, switchTo as deedSwitch, type Deed } from "../lib/twoProfilesApart";
 
 /**
  * «Люди» — кто за этим компьютером и кто действует сейчас (шаги 401–406).
@@ -368,6 +369,55 @@ export function People() {
               <Text className={styles.muted} block>
                 {`гостю опасное недоступно: ${personMay([], "гость", "delete", "уборка", Date.now()).because}`}
               </Text>
+            </div>
+          ) : null}
+
+          {/*
+            Шаг 102: разделение памяти — проверкой на сценарии, а не обещанием.
+            Правило `twoProfilesApart` было написано и ниоткуда не звалось: экран
+            говорил «у каждого своя память», но доказательства не показывал.
+            Сценарий прогоняется здесь же, на двух людях, и результат виден
+            словами: утечек нет — так и сказано; нашлись — названы поимённо.
+            Обещание без проверки в этом месте опаснее всего: оно про чужие данные.
+          */}
+          {book.people.length > 1 ? (
+            <div className={styles.card}>
+              <Text weight="semibold" block>
+                Два человека — две памяти: проверено, а не обещано
+              </Text>
+              {(() => {
+                const scenario = apartScenario();
+                const found = leaks(scenario.profiles);
+                // Переключение посреди дела: выполненные шаги остаются за тем, кто
+                // их сделал, а не переписываются на нового человека.
+                const deed: Deed = { steps: [] };
+                const afterSwitch = deedSwitch(deedStep(deedStep(deed, "почистил загрузки", "Анна"), "открыл отчёт", "Анна"), "Сын");
+                const moved = rewritten(deedStep(deedStep(deed, "почистил загрузки", "Анна"), "открыл отчёт", "Анна"), afterSwitch.deed);
+                return (
+                  <>
+                    <Text className={styles.muted} block>
+                      {found.length === 0
+                        ? `поиск каждого человека проверили по словам чужой памяти: утечек нет (проверок: ${scenario.greps.length})`
+                        : `нашлись утечки: ${found.join("; ")} — это дефект, а не настройка`}
+                    </Text>
+                    <Text className={styles.muted} block>
+                      {moved.length === 0
+                        ? "переключение посреди дела прошлые шаги не переписывает: они остаются за тем, кто их сделал"
+                        : `шаги переписаны: ${moved.join("; ")}`}
+                    </Text>
+                    <details>
+                      <summary className={styles.muted}>что именно проверено</summary>
+                      <ul className={styles.list}>
+                        {proves().map((line) => (
+                          <li key={line}>
+                            <Text className={styles.muted}>{line}</Text>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  </>
+                );
+              })()}
             </div>
           ) : null}
 

@@ -299,3 +299,47 @@ describe("экран «Люди»", () => {
     expect(said).toMatch(/Можно передумать 7 дней/);
   });
 })
+
+/**
+ * Шаг 102: разделение памяти — проверкой, а не обещанием.
+ *
+ * Экран говорил «у каждого своя память», а правило `twoProfilesApart` лежало
+ * неподключённым: доказательства человек не видел. Здесь важно, что строка —
+ * **результат прогона**, а не постоянный текст: если правило однажды сломается,
+ * экран скажет об утечке, а не продолжит обещать.
+ */
+describe("два человека — две памяти (шаг 102)", () => {
+  it("при двух людях видна проверка утечек и её результат", async () => {
+    book = {
+      current: "p1",
+      people: [
+        { id: "p1", name: "Аня", guest: false, facts: 2 },
+        { id: "p2", name: "Гоша", guest: false, facts: 1 },
+      ],
+    };
+    render(<People />);
+    expect(await screen.findByText(/Два человека — две памяти: проверено, а не обещано/)).toBeTruthy();
+    expect(screen.getByText(/утечек нет \(проверок: 4\)/)).toBeTruthy();
+    expect(screen.getByText(/прошлые шаги не переписывает/)).toBeTruthy();
+  });
+
+  it("при одном человеке проверки нет: нечего разделять", async () => {
+    book = { current: "p1", people: [{ id: "p1", name: "Аня", guest: false, facts: 2 }] };
+    render(<People />);
+    expect(await screen.findByText(/Профили: пока не нужны/)).toBeTruthy();
+    expect(screen.queryByText(/Два человека — две памяти/)).toBeNull();
+  });
+
+  it("что именно проверено — не спрятано, а в подробностях", async () => {
+    book = {
+      current: "p1",
+      people: [
+        { id: "p1", name: "Аня", guest: false, facts: 2 },
+        { id: "p2", name: "Гоша", guest: false, facts: 1 },
+      ],
+    };
+    render(<People />);
+    expect(await screen.findByText("что именно проверено")).toBeTruthy();
+    expect(screen.getByText(/ни один факт одного профиля не находится в поиске другого/)).toBeTruthy();
+  });
+});
