@@ -356,6 +356,8 @@ import {
 } from "../lib/longSetting";
 import { clean as cleanSecrets, forLog as secretsForLog, say as saySecrets } from "../lib/secrets";
 import { heard as previewHeard } from "../lib/secretPreview";
+import { check as secretCheck, proves as secretProves, samples as secretSamples } from "../lib/secretNeverLogged";
+import { findSecret, samples as writeSamples, proves as writeProves, writeAll } from "../lib/secretWriteTest";
 import { split as splitChain, risky as chainRisky } from "../lib/chainHands";
 import {
   DEFAULT as defaultBudget,
@@ -7286,6 +7288,42 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
             <Text className={styles.note}>
               {`если индикатор наверху подходит к ${CLIP_AT}: это перегрузка — отодвиньтесь, искажение режет слова; до ${GOOD_BELOW} считается нормой`}
             </Text>
+          </div>
+        );
+      })()}
+
+      {/*
+        Шаг 120: доказательство, а не обещание. Журнал фраз вычищает секреты
+        (`previewHeard`) — но путей записи пять, и достаточно одного без
+        вычистки, чтобы пароль оказался в файле. Поэтому здесь прогон: фразы с
+        настоящими секретами проходят через все пять путей, и значение ищется
+        в получившемся. Пусто — граница держит; иначе назван путь, а не факт.
+      */}
+      {(() => {
+        const samples = secretSamples();
+        const found = secretCheck(samples);
+        const store = writeAll(writeSamples().map((item) => item.phrase));
+        const written = writeSamples().flatMap((item) => findSecret(store, item.secret));
+        return (
+          <div className={styles.section}>
+            <Text className={styles.title}>Секреты: проверено на записи</Text>
+            {found.length === 0 && written.length === 0 ? (
+              <Text className={styles.note}>
+                {`проверка пройдена: ${samples.length} фраз с секретами не оставили значения ни в одном из пяти путей записи (журнал, отчёт, экспорт, ошибка, статистика) и ни в одной из трёх записей (журнал дел, память, отчёт об ошибке)`}
+              </Text>
+            ) : (
+              <Text className={styles.error} role="alert">
+                {`утечка: ${[...found.map((item) => `${item.way}: «${item.phrase}»`), ...written].join("; ")}`}
+              </Text>
+            )}
+            <details>
+              <summary className={styles.note}>что именно доказано</summary>
+              <ul className={styles.problems}>
+                {[...secretProves(), ...writeProves()].map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </details>
           </div>
         );
       })()}
