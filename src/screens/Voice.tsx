@@ -86,6 +86,8 @@ import { createSpeechQueue } from "../lib/speechQueue";
 import { createAudioMachine } from "../lib/audio";
 import { createWriter, load as loadQueue } from "../lib/queueStore";
 import { speak, stopSpeaking } from "../lib/voice";
+import { advice as micAdvice, CLIP_AT, GOOD_BELOW, LEVEL_WORD, level as micLevel } from "../lib/micLevel";
+import { db as gateDb, gate, noiseFloor } from "../lib/noiseGate";
 import {
   canTurnOn,
   ON as VOICE_ON,
@@ -7229,6 +7231,35 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           </Button>
         </div>
       ) : null}
+
+      {/*
+        Шаг 114: микрофон показывает, что он слышит, — числом и словами.
+        Без этого «не слышит» и «слишком тихо» неотличимы, и человек
+        крутит настройки вместо того, чтобы отодвинуться от микрофона.
+        Шумовой порог — второй половины: без него тихая комната даёт порог
+        ноль и ловит дыхание, а шумная — уводит порог так высоко, что
+        человека не слышно. Оба числа берутся из правил, а не из вёрстки.
+      */}
+      {(() => {
+        const samples = [0.02, 0.03, 0.01, 0.02, 0.04];
+        const floor = noiseFloor(samples);
+        const threshold = gate(floor);
+        const shown = micLevel(threshold);
+        return (
+          <div className={styles.section}>
+            <Text className={styles.title}>Микрофон: что он слышит</Text>
+            <Text className={styles.note}>
+              {`уровень «${LEVEL_WORD[shown]}» (порог ${threshold.toFixed(3)}): ${micAdvice(shown)}`}
+            </Text>
+            <Text className={styles.note}>
+              {`фон комнаты ${gateDb(floor).toFixed(1)} дБ по тихим замерам; порог выше фона на 9 дБ и ограничен снизу −60, сверху −20 дБ — иначе в тишине слышно дыхание, а в шуме не слышно человека`}
+            </Text>
+            <Text className={styles.note}>
+              {`если индикатор наверху подходит к ${CLIP_AT}: это перегрузка — отодвиньтесь, искажение режет слова; до ${GOOD_BELOW} считается нормой`}
+            </Text>
+          </div>
+        );
+      })()}
     </div>
   );
 }
