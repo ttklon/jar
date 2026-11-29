@@ -20,8 +20,27 @@ import type { AuditEvent, Episode, RunRecord } from "../ipc";
 import type { Deed } from "../lib/deed";
 import { journal } from "../i18n/ru";
 import { failure, hintFor } from "../lib/errorHelps";
+import { destinations, mark as levelMark, meaning, show as showByLevel, type Line as LogLine } from "../lib/logLevels";
+import { cases as logCases, may as logMay, onDelete as logOnDelete } from "../lib/logPerProfile";
+import type { Profile } from "../lib/peopleProfiles";
 
 const LIMIT = 100;
+
+/**
+ * Пример журнала (шаг 128). Мелочь в нём — большинство: 200 строк «нажал
+ * кнопку» прячут 3 строки «не получилось», и именно поэтому порог по
+ * умолчанию — «дело и выше».
+ */
+const LOG_SAMPLE: readonly LogLine[] = [
+  { at: 1, level: "дело", what: "убрал 12 файлов из загрузок" },
+  { at: 2, level: "ошибка", what: "не открылся файл отчёта" },
+  { at: 3, level: "внимание", what: "план отменён на третьем шаге" },
+  ...Array.from({ length: 60 }, (_, index) => ({ at: 100 + index, level: "мелочь" as const, what: `нажата кнопка ${index + 1}` })),
+];
+
+/** Профили для проверки доступа к журналу: гость и хозяин компьютера. */
+const OWNER: Profile = { person: { id: "p1", name: "Аня" }, facts: [], allowed: [], guest: false };
+const GUEST: Profile = { person: { id: "p2", name: "Гость" }, facts: [], allowed: [], guest: true };
 
 const useStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", gap: "16px" },
@@ -98,6 +117,18 @@ const useStyles = makeStyles({
     borderRadius: "999px",
     backgroundColor: tokens.colorNeutralBackground4,
   },
+  card: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "10px",
+    padding: "16px 18px",
+    borderRadius: tokens.borderRadiusLarge,
+    backgroundColor: tokens.colorNeutralBackground2,
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    maxWidth: "110ch",
+  },
+  list: { display: "flex", flexDirection: "column", gap: "6px", margin: 0, padding: 0, listStyle: "none" },
+  muted: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
   mono: {
     fontFamily: tokens.fontFamilyMonospace,
     fontSize: tokens.fontSizeBase100,
@@ -799,6 +830,64 @@ export function Journal({
           {exported}
         </Text>
       ) : null}
+
+      {/*
+        Шаг 128: уровни журнала и кто чей журнал видит. Первое — про то, что
+        журнал читают ради «не получилось», а не ради «нажал кнопку»: порог по
+        умолчанию отсекает мелочь, и это видно числом. Второе — про чужое:
+        гость чужих дел не видит никогда, и это не настройка, а устройство.
+      */}
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Журнал: что видно по умолчанию
+        </Text>
+        <Text className={styles.muted} block>
+          {`записей ${LOG_SAMPLE.length}, по умолчанию видно ${showByLevel([...LOG_SAMPLE]).length}: мелочь («нажал кнопку») скрыта — иначе 3 строки «не получилось» тонут в 60 служебных`}
+        </Text>
+        <ul className={styles.list}>
+          {showByLevel([...LOG_SAMPLE], 50).slice(0, 4).map((line) => (
+            <li key={line.at}>
+              <Text className={styles.mono}>{levelMark(line)}</Text>
+            </li>
+          ))}
+        </ul>
+        <Text className={styles.muted} block>
+          {`куда уходит журнал: ${destinations().length === 0 ? "никуда — и любой сетевой адрес здесь был бы регрессией" : destinations().join(", ")}`}
+        </Text>
+        <details>
+          <summary className={styles.muted}>что значат уровни</summary>
+          <ul className={styles.list}>
+            {meaning().map((item) => (
+              <li key={item.level}>
+                <Text className={styles.muted}>{`${item.level}: ${item.said}`}</Text>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Чей журнал виден
+        </Text>
+        <ul className={styles.list}>
+          <li>
+            <Text className={styles.muted}>{`свой: ${logMay(OWNER, OWNER, "read", true).said}`}</Text>
+          </li>
+          <li>
+            <Text className={styles.muted}>{`гость — чужой: ${logMay(GUEST, OWNER, "read", true).said}`}</Text>
+          </li>
+          <li>
+            <Text className={styles.muted}>{`хозяин компьютера — чужой на удаление: ${logMay(OWNER, GUEST, "delete", true).said}`}</Text>
+          </li>
+        </ul>
+        <Text className={styles.muted} block>
+          {`при удалении профиля: ${logOnDelete("Аня")}`}
+        </Text>
+        <Text className={styles.muted} block>
+          {`случаев ${logCases().length}: ${logCases().map((item) => `${item.who} — ${item.sees}`).join("; ")}`}
+        </Text>
+      </div>
     </div>
   );
 }
