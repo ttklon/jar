@@ -14,7 +14,7 @@ import { decide as guestDecide, howWord as attemptWord } from "../lib/guestCanno
 import { after as transferAfter, pack, type Bundle } from "../lib/profileTransfer";
 import { build as exportBuild, fileName as exportName, summary as exportSummary } from "../lib/profileExport";
 import { conflict, notDo, read as readProfile } from "../lib/importChecks";
-import { ANON, FULL, hide } from "../lib/anonTransfer";
+import { ANON, FULL, hide, usable } from "../lib/anonTransfer";
 import { cost as switchCost } from "../lib/switchNoRestart";
 import { keptAndLost, snap, summaryOf, type Snapshot } from "../lib/switchCheck";
 import { shownCount } from "../lib/onePersonDefault";
@@ -630,6 +630,35 @@ export function People() {
                     { version: 1, exportedAt: Date.now(), preferences: [], methods: [], exceptions: [] },
                     FULL,
                   ).said}`}
+                </Text>
+              </li>
+              {/*
+                Шаг 104: обезличенный файл годится не всегда — и это видно до
+                отправки. Если все пути скрыты, по файлу нельзя понять, какая
+                папка подставлялась, и разбор превращается в «пришлите ещё раз,
+                только с путями». Сказать об этом после отправки — поздно.
+              */}
+              <li>
+                <Text className={styles.muted}>
+                  {(() => {
+                    const anon = hide(
+                      {
+                        version: 1,
+                        exportedAt: Date.now(),
+                        preferences: [
+                          { kind: "folder", value: "D:\Отчёты", why: "спрашивали дважды", times: 2, last: Date.now() },
+                          { kind: "volume", value: "40", why: "так вы ставите", times: 3, last: Date.now() },
+                        ],
+                        methods: [],
+                        exceptions: [],
+                      },
+                      ANON,
+                    );
+                    const ok = usable(anon.file);
+                    return ok.ok
+                      ? "обезличенный файл остаётся разбираемым: виды и счётчики на месте, личные значения скрыты"
+                      : `обезличенный файл разобрать не по чему: ${ok.said}`;
+                  })()}
                 </Text>
               </li>
             </ul>
