@@ -97,6 +97,7 @@ import { advice as micAdvice, CLIP_AT, GOOD_BELOW, LEVEL_WORD, level as micLevel
 import { behaviourFor, sayFor, command as stopCommand } from "../lib/stopWords";
 import { dispose, NOISE_REPLY } from "../lib/nonsense";
 import { db as gateDb, gate, noiseFloor } from "../lib/noiseGate";
+import { DEFAULT_VAD, createVad } from "../lib/vad";
 import {
   canTurnOn,
   ON as VOICE_ON,
@@ -7334,6 +7335,55 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
             </Text>
             <Text className={styles.note}>
               {`если индикатор наверху подходит к ${CLIP_AT}: это перегрузка — отодвиньтесь, искажение режет слова; до ${GOOD_BELOW} считается нормой`}
+            </Text>
+          </div>
+        );
+      })()}
+
+      {/*
+        Шаг 135: когда человек говорит, а когда просто шумит комната. Без этого
+        «слушаю всегда» пишет часы тишины, а «конец фразы по паузе» рвёт её на
+        куски: приложение слышит «сделай» и «это» отдельно. Три правила показаны
+        прогоном на сигнале, а не обещанием: хлопок, фраза и тишина.
+      */}
+      {(() => {
+        const frameMs = DEFAULT_VAD.frameMs;
+        // Прогон: сигнал складывается из кусков, и событие ловится по ходу.
+        const run = (louds: readonly boolean[]) => {
+          const vad = createVad();
+          const events: string[] = [];
+          // Время считается по **кускам**, а не по числу событий: иначе первое
+          // событие печатается через один кусок, и «начало не короче 200 мс»
+          // рядом с «start@40мс» — противоречие на одной строке (D-027).
+          louds.forEach((loud, index) => {
+            const frame = new Float32Array(64).fill(loud ? 0.08 : 0.001);
+            const got = vad.feed(frame);
+            if (got !== null) events.push(`${got}@${(index + 1) * frameMs}мс`);
+          });
+          return events.join(", ") || "ни одного события";
+        };
+        // Хлопок: 3 куска громко (120 мс) — меньше 200 мс речи, значит не речь.
+        const clap = [...Array(3).fill(true), ...Array(20).fill(false)];
+        // Фраза: 10 громких кусков, потом пауза 400 мс (меньше 700 — фраза не
+        // кончилась), потом ещё 5 громких и пауза 900 мс — вот это конец.
+        const phrase = [
+          ...Array(10).fill(true),
+          ...Array(10).fill(false),
+          ...Array(5).fill(true),
+          ...Array(23).fill(false),
+        ];
+        return (
+          <div className={styles.section}>
+            <Text className={styles.title}>Когда это речь, а когда шум</Text>
+            <Text className={styles.note}>
+              {`кусок ${frameMs} мс; начало — не короче ${DEFAULT_VAD.minSpeechMs} мс речи, конец — тишина ${DEFAULT_VAD.silenceMs} мс`}
+            </Text>
+            <Text className={styles.note}>{`хлопок дверью (120 мс громко): ${run(clap)} — короче порога, поэтому не задача`}</Text>
+            <Text className={styles.note}>
+              {`фраза с паузой 400 мс: ${run(phrase)} — пауза между словами не рвёт фразу, конец только после настоящей тишины`}
+            </Text>
+            <Text className={styles.note}>
+              {`предел одной фразы: ${Math.round(DEFAULT_VAD.maxSpeechMs / 1000)} с — дальше закрываем сами, иначе забытый микрофон пишет комнату`}
             </Text>
           </div>
         );
