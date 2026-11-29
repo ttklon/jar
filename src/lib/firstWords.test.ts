@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STALL_LINE, STALL_MS, decide, doingLine, settled, tail } from "./firstWords";
+import { STALL_LINE, STALL_MS, decide, doingLine, settled, stallDelay, tail } from "./firstWords";
 
 /**
  * Шаг 41: первый звук ответа — до конца генерации.
@@ -65,5 +65,38 @@ describe("что сказать, пока ответа нет", () => {
   it("действия нет — честное «ещё думаю»", () => {
     expect(doingLine("")).toBe(STALL_LINE);
     expect(doingLine("  ")).toBe(STALL_LINE);
+  });
+});
+
+describe("срок молчания не гоняется с часами (D-020, шаг 79)", () => {
+  it("звонок таймера раньше срока не съедает обещание", () => {
+    // `setTimeout` — «не раньше чем»: в V8 звонок приходит и на миллисекунду
+    // раньше. Раньше экран на таком звонке молча выходил, и «ещё думаю»
+    // пропадало насовсем. Теперь срок считается от засечки, а не от звонка.
+    const started = 1000;
+    // Ровно на миллисекунду раньше — остаток есть, экран обязан перевзвести.
+    expect(stallDelay(started, started + STALL_MS - 1)).toBeGreaterThan(0);
+    expect(stallDelay(started, started + STALL_MS - 1)).toBeLessThanOrEqual(2);
+    // Срок наступил — говорим, а не ждём ещё.
+    expect(stallDelay(started, started + STALL_MS)).toBe(0);
+    expect(stallDelay(started, started + STALL_MS + 5000)).toBe(0);
+  });
+
+  it("запас делает второй звонок не раньше срока: повтора нет", () => {
+    // Повтор не зацикливается: таймер, взведённый по `stallDelay`, звонит уже
+    // после срока, и следующий ответ — «говорим».
+    const started = 7;
+    const early = started + STALL_MS - 1;
+    const again = early + stallDelay(started, early);
+    expect(again).toBeGreaterThanOrEqual(started + STALL_MS);
+    expect(stallDelay(started, again)).toBe(0);
+  });
+
+  it("часы, ушедшие назад, не растягивают секунду в минуту", () => {
+    // Перевод системных часов — не повод молчать минуту: остаток не больше
+    // самого срока. В экране часы к тому же монотонные (`performance.now()`).
+    const started = 5000;
+    expect(stallDelay(started, started - 60_000)).toBeGreaterThan(0);
+    expect(stallDelay(started, started - 60_000)).toBeLessThanOrEqual(STALL_MS + 1);
   });
 });

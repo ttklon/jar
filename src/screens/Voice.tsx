@@ -147,7 +147,7 @@ import {
 } from "../lib/planPreview";
 import { ActionList } from "../components/ActionList";
 import { clearDraft, readDraft, saveDraft } from "../lib/draft";
-import { STALL_LINE, STALL_MS, decide as firstWordsDecide } from "../lib/firstWords";
+import { STALL_LINE, STALL_MS, decide as firstWordsDecide, stallDelay } from "../lib/firstWords";
 // Шаг 86: пустой экран — три примера, а не «догадайся сам».
 import { screen as emptyScreenOf } from "../lib/firstScreen";
 import { record as recordBarge, settleAfter as settleBarge } from "../lib/bargeMeasure";
@@ -3293,7 +3293,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           pieceCount.current += 1;
           keepSpeedRef.current(pieceStart.current, now, pieceCount.current);
           // Услышал — значит «ещё думаю» не нужно: отменяем запланированное.
-          heardAtRef.current = Date.now();
+          heardAtRef.current = performance.now();
           clearFirstWord();
           speechRef.current?.push(piece);
         }),
@@ -3352,19 +3352,32 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     // Первые слова (шаг 79): если через STALL_MS ничего не прозвучало —
     // говорим «ещё думаю». Не «секундочку, сейчас посмотрю»: обещание времени
     // мы нарушить можем, а «работа идёт» — правда.
-    heardAtRef.current = Date.now();
+    //
+    // Засечка монотонная (D-020): перевод системных часов посреди ответа не
+    // должен ни отменить обещание, ни растянуть его. И `setTimeout` — это «не
+    // раньше чем»: звонок на миллисекунду раньше срока раньше съедал «ещё
+    // думаю» молча и насовсем. Теперь он взводит таймер на остаток.
+    const stallFrom = performance.now();
+    heardAtRef.current = stallFrom;
     clearFirstWord();
-    firstWordRef.current = setTimeout(() => {
+    const checkStall = () => {
       if (request !== thoughtRequestRef.current) return;
+      const left = stallDelay(stallFrom, performance.now());
+      // Рано — не повод молчать: перевзводим на остаток. Запас в `stallDelay`
+      // делает второй звонок уже не раньше срока, так что повтора нет.
+      if (left > 0) {
+        firstWordRef.current = setTimeout(checkStall, left);
+        return;
+      }
       // Если за это время уже начали говорить — молчим: правило `decide`
       // ставит «что сказать» выше «что долго ждём».
-      if (Date.now() - heardAtRef.current < STALL_MS) return;
       const piece = firstWordsDecide("", "", STALL_MS);
       if (piece.kind === "stall") {
         speechRef.current?.push(STALL_LINE);
-        heardAtRef.current = Date.now();
+        heardAtRef.current = performance.now();
       }
-    }, STALL_MS);
+    };
+    firstWordRef.current = setTimeout(checkStall, stallDelay(stallFrom, stallFrom));
 
     say(question)
       .then((answer) => {

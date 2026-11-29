@@ -66,21 +66,35 @@ afterEach(() => {
 describe("экран «Люди»", () => {
   it("пустой список говорит, что первый человек создаётся молча", async () => {
     render(<People />);
-    expect(await screen.findByText(/Пока никого: первый человек создаётся молча/)).toBeTruthy();
+    // Шаг 91: правило `onePersonDefault` говорит «человек ещё не заведён:
+    // профиль создаётся сам, без выбора» — и ни слова про «сейчас действует».
+    expect(await screen.findByText(/Профили: пока не нужны/)).toBeTruthy();
+    expect(screen.getByText(/профиль создаётся сам, без выбора/)).toBeTruthy();
     // «Один человек — ничего не выбирает»: экран не спрашивает «кто вы».
     expect(screen.getByText(/второй профиль нужен, только если за компьютером бывает кто-то ещё/)).toBeTruthy();
   });
 
+  it("при одном человеке — ни «сейчас действует», ни переключателя (шаг 91)", async () => {
+    book = { current: "p1", people: [{ id: "p1", name: "Аня", guest: false, facts: 2 }] };
+    render(<People />);
+    expect(await screen.findByText(/Профили: пока не нужны/)).toBeTruthy();
+    // Главное правило: человек один — он не обязан знать, что он «профиль».
+    expect(screen.queryByText(/Сейчас действует/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "это Аня" })).toBeNull();
+    expect(screen.queryByText(/фактов в его памяти/)).toBeNull();
+  });
+
   it("человек заводится, и видно, сколько фактов в его памяти", async () => {
     render(<People />);
-    await screen.findByText(/Пока никого/);
+    await screen.findByText(/Профили: пока не нужны/);
 
     fireEvent.change(screen.getByLabelText("имя человека"), { target: { value: "Аня" } });
     fireEvent.click(screen.getByRole("button", { name: "завести" }));
 
     await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/заведён «Аня»: пока человек один/));
-    // Память по человеку — числом, а не «своя».
-    expect(screen.getByText(/фактов в его памяти: 0/)).toBeTruthy();
+    // Шаг 91: список с «фактов в его памяти» при одном человеке не показывается —
+    // это и есть правило «один человек ничего не выбирает». Число фактов видно,
+    // когда людей двое и есть что сравнивать.
   });
 
   it("переключение говорит, что сохранилось — по снимку, а не по обещанию (шаг 78)", async () => {
@@ -220,7 +234,7 @@ describe("экран «Люди»", () => {
   it("перенос: файл собирается и проверяется до записи", async () => {
     book = { current: "p1", people: [{ id: "p1", name: "Аня", guest: false, facts: 2 }] };
     render(<People />);
-    await screen.findByText(/Сейчас действует: Аня/);
+    await screen.findByText(/Профили: пока не нужны/);
 
     fireEvent.click(screen.getByRole("button", { name: "собрать файл" }));
     await waitFor(() =>
@@ -234,7 +248,7 @@ describe("экран «Люди»", () => {
   it("чужой файл не перезаписывает профиль молча", async () => {
     book = { current: "p1", people: [{ id: "p1", name: "Аня", guest: false, facts: 2 }] };
     render(<People />);
-    await screen.findByText(/Сейчас действует: Аня/);
+    await screen.findByText(/Профили: пока не нужны/);
 
     fireEvent.change(screen.getByLabelText("вставить файл профиля"), {
       target: { value: "{ обрезанный" },
@@ -244,13 +258,16 @@ describe("экран «Люди»", () => {
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toMatch(/файл не читается как JSON/),
     );
-    expect(screen.getByText(/Аня — сейчас/)).toBeTruthy();
+    // Шаг 91: при одном человеке списка нет — значит и «Аня — сейчас» не видно.
+    // Проверяем то, ради чего тест: профиль не перезаписан молча.
+    expect(screen.getByText(/Профили: пока не нужны/)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeTruthy();
   });
 
   it("что будет на новой машине — сказано до переноса", async () => {
     book = { current: "p1", people: [{ id: "p1", name: "Аня", guest: false, facts: 2 }] };
     render(<People />);
-    await screen.findByText(/Сейчас действует: Аня/);
+    await screen.findByText(/Профили: пока не нужны/);
 
     fireEvent.click(screen.getByRole("button", { name: "что будет на новой машине" }));
     await waitFor(() =>
@@ -261,7 +278,7 @@ describe("экран «Люди»", () => {
   it("память не хранит секреты, и проверка идёт ДО записи", async () => {
     book = { current: "p1", people: [{ id: "p1", name: "Аня", guest: false, facts: 2 }] };
     render(<People />);
-    await screen.findByText(/Сейчас действует: Аня/);
+    await screen.findByText(/Профили: пока не нужны/);
 
     // Само значение не повторяется: иначе секрет попадёт в журнал.
     const card = screen.getByText(/Память: что в неё не попадает/).closest("div") as HTMLElement;
@@ -272,7 +289,7 @@ describe("экран «Люди»", () => {
   it("«забыть профиль» называет и что уйдёт, и что останется", async () => {
     book = { current: "p1", people: [{ id: "p1", name: "Аня", guest: false, facts: 2 }] };
     render(<People />);
-    await screen.findByText(/Сейчас действует: Аня/);
+    await screen.findByText(/Профили: пока не нужны/);
 
     fireEvent.click(screen.getByRole("button", { name: /что будет, если забыть профиль «Аня»/ }));
     const said = screen.getByRole("status").textContent ?? "";

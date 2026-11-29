@@ -17,6 +17,7 @@ import { conflict, notDo, read as readProfile } from "../lib/importChecks";
 import { ANON, FULL, hide } from "../lib/anonTransfer";
 import { cost as switchCost } from "../lib/switchNoRestart";
 import { keptAndLost, snap, summaryOf, type Snapshot } from "../lib/switchCheck";
+import { shownCount } from "../lib/onePersonDefault";
 
 /**
  * «Люди» — кто за этим компьютером и кто действует сейчас (шаги 401–406).
@@ -81,6 +82,11 @@ export function People() {
   useEffect(load, [load]);
 
   const current = book?.people.find((person) => person.id === book.current) ?? null;
+  /**
+   * Шаг 91: сколько людей — столько и слов про них. При одном человеке правило
+   * `onePersonDefault` не показывает ничего: ни «кто сейчас», ни списка.
+   */
+  const shown = shownCount(book?.people.length ?? 0);
 
   // Что живо: последние запуски и движок. Держим в ссылках, чтобы снимок
   // читался синхронно в момент нажатия, а не ждал ответа ядра.
@@ -211,17 +217,30 @@ export function People() {
       ) : (
         <>
           <div className={styles.card}>
+            {/*
+              Шаг 91: при одном человеке — ни слова про профили.
+              Раньше карточка говорила «Сейчас действует: Аня» и показывала
+              список с переключателем: человек один, а ему объясняли, кто он.
+              Правило `onePersonDefault` говорит прямо: пока `people.length === 1`,
+              на экране нет ни бейджа, ни строки «профиль: я». Профиль
+              существует молча — он станет виден, когда людей станет двое.
+            */}
             <Text weight="semibold" block>
-              {book.people.length === 0
-                ? "Пока никого: первый человек создаётся молча"
-                : `Сейчас действует: ${current?.name ?? "не выбран"}`}
+              {shown.people
+                ? `Сейчас действует: ${current?.name ?? "не выбран"}`
+                : "Профили: пока не нужны"}
             </Text>
+            {!shown.people ? (
+              <Text className={styles.muted} block>
+                {shown.said}
+              </Text>
+            ) : null}
             {book.people.length === 0 ? (
               <Text className={styles.muted}>
                 второй профиль нужен, только если за компьютером бывает кто-то ещё — гость или
                 член семьи
               </Text>
-            ) : (
+            ) : !shown.people ? null : (
               <ul className={styles.list}>
                 {book.people.map((person) => (
                   <li key={person.id} className={styles.row}>
