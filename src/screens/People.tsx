@@ -8,6 +8,7 @@ import { entry as journalEntry } from "../lib/whoAsked";
 import { may as personMay } from "../lib/personRights";
 import { confirm as forgetConfirm, stays as forgetStays, willGo } from "../lib/forgetProfile";
 import { guard, sweep } from "../lib/memoryGuard";
+import { confirm as deleteConfirm, neverTouches, options as deleteOptions, ready as deleteReady, type Tied } from "../lib/deleteKeepsShared";
 import { hear, wantsNoMemory } from "../lib/dontStore";
 import { allowed as guestAllowed, askOwner, wholePlan } from "../lib/guestHands";
 import { decide as guestDecide, howWord as attemptWord } from "../lib/guestCannotDanger";
@@ -71,6 +72,13 @@ export function People() {
   const [bad, setBad] = useState(false);
   // Что переключение сохранило и что потеряло — по двум снимкам, а не по обещанию.
   const [kept, setKept] = useState<{ kept: string[]; lost: string[] } | null>(null);
+  /**
+   * Удаление профиля — не одно нажатие (шаг 111). Прежде чем «забыть», экран
+   * показывает три группы: что уйдёт, что создано им, но нужно другим (с
+   * числом), и что не тронут никогда. Зависимое требует решения: удалить и
+   * «потом восстановим» нельзя — восстанавливать нечего.
+   */
+  const [forget, setForget] = useState<{ who: string; tied: Tied; decided: string[] } | null>(null);
   const tauri = isTauri();
 
   const load = useCallback(() => {
@@ -181,7 +189,19 @@ export function People() {
       });
   };
 
-  const drop = (id: string) => {
+  const drop = (id: string, who: string) => {
+    // Сначала показать списки, потом удалять: счёт «нужно ещё 2 людям» и
+    // список «не тронем» — это то, из-за чего человек передумывает, и он
+    // вправе передумать до нажатия, а не после.
+    const tied: Tied = {
+      personal: [`память «${who}»: ${book?.people.find((person) => person.id === id)?.facts ?? 0} фактов`, "разрешения", "имя"],
+      depended: [{ what: "правило «убирать загрузки по пятницам»", by: 2 }],
+      common: ["скачанная модель", "настройки программы", "общие папки"],
+    };
+    setForget({ who, tied, decided: [] });
+  };
+
+  const reallyDrop = (id: string) => {
     personRemove(id)
       .then((got) => {
         setBook(got);
@@ -271,7 +291,7 @@ export function People() {
                         size="small"
                         appearance="subtle"
                         aria-label={`удалить человека: ${person.name}`}
-                        onClick={() => drop(person.id)}
+                        onClick={() => drop(person.id, person.name)}
                       >
                         удалить
                       </Button>
@@ -280,6 +300,64 @@ export function People() {
                 ))}
               </ul>
             )}
+
+            {/*
+              Шаг 111: списки **до** нажатия. «Уйдёт с ним» · «создано им, но
+              нужно другим» с числами · «не тронем». Последняя группа — не
+              утешение: именно её человек боится потерять, и именно её удаление
+              не трогает.
+            */}
+            {forget !== null ? (
+              <div className={styles.card} role="group" aria-label={`удаление профиля: ${forget.who}`}>
+                {deleteConfirm(forget.who, forget.tied).map((line) => (
+                  <Text key={line} className={styles.muted} block>
+                    {line}
+                  </Text>
+                ))}
+                {deleteOptions(forget.tied).map((option) => (
+                  <div key={option.what} className={styles.row}>
+                    <Text className={styles.muted}>{option.said}</Text>
+                    {option.choices.map((choice) => (
+                      <Button
+                        key={choice}
+                        size="small"
+                        appearance={forget.decided.includes(option.what) ? "primary" : "secondary"}
+                        onClick={() => setForget({ ...forget, decided: [...forget.decided, option.what] })}
+                      >
+                        {choice}
+                      </Button>
+                    ))}
+                  </div>
+                ))}
+                <Text className={styles.muted} block>
+                  {`не трогаем никогда: ${neverTouches()[1]}`}
+                </Text>
+                {(() => {
+                  const check = deleteReady(forget.tied, forget.decided);
+                  return (
+                    <Text className={styles.muted} block role={check.ok ? "status" : "alert"} aria-live="polite">
+                      {check.said}
+                    </Text>
+                  );
+                })()}
+                <div className={styles.row}>
+                  <Button
+                    size="small"
+                    appearance="secondary"
+                    onClick={() => {
+                      const target = book?.people.find((person) => person.name === forget.who);
+                      setForget(null);
+                      if (target !== undefined) reallyDrop(target.id);
+                    }}
+                  >
+                    забыть профиль
+                  </Button>
+                  <Button size="small" appearance="subtle" onClick={() => setForget(null)}>
+                    передумал
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </div>
 
           <div className={styles.card}>

@@ -1,3 +1,3 @@
-{"night": "2026-11-24", "commit": "abc1234def56", "app": "success", "validate": "success", "decided_at": "2026-11-29T09:18:22Z"}
-{"night": "2026-11-25", "commit": "b87b847f28ba", "app": "failure", "validate": "success", "decided_at": "2026-11-29T09:18:22Z"}
-{"night": "2026-11-26", "commit": "b87b847f28ba", "app": "success", "validate": "success", "decided_at": "2026-11-29T09:18:22Z"}
+{"night": "2026-11-24", "commit": "abc1234def56", "app": "success", "validate": "success", "decided_at": "2026-11-29T09:29:57Z"}
+{"night": "2026-11-25", "commit": "c99f63f43147", "app": "failure", "validate": "success", "decided_at": "2026-11-29T09:29:57Z"}
+{"night": "2026-11-26", "commit": "c99f63f43147", "app": "success", "validate": "success", "decided_at": "2026-11-29T09:29:57Z"}

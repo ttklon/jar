@@ -425,3 +425,47 @@ describe("перенос профиля (шаг 104)", () => {
     ).toBeTruthy();
   });
 });
+
+describe("шаг 111: удаление профиля показывает, что не тронет", () => {
+  const TWO = {
+    current: "p1",
+    people: [
+      { id: "p1", name: "Аня", guest: false, facts: 2 },
+      { id: "p2", name: "Гость", guest: true, facts: 0 },
+    ],
+  };
+
+  it("до удаления видно три группы: что уйдёт, что нужно другим, что не тронут", async () => {
+    book = TWO;
+    render(<People />);
+    fireEvent.click(await screen.findByRole("button", { name: "удалить человека: Аня" }));
+
+    const panel = await screen.findByRole("group", { name: "удаление профиля: Аня" });
+    expect(panel.textContent).toMatch(/Уйдёт с ним: память «Аня»: 2 фактов, разрешения, имя/);
+    expect(panel.textContent).toMatch(/Создано им, но нужно другим: правило «убирать загрузки по пятницам» \(2\)/);
+    expect(panel.textContent).toMatch(/Не тронем: скачанная модель, настройки программы, общие папки/);
+  });
+
+  it("пока зависимое не решено, профиль не удаляется — и это сказано", async () => {
+    book = TWO;
+    render(<People />);
+    fireEvent.click(await screen.findByRole("button", { name: "удалить человека: Аня" }));
+
+    // `alert` на экране не один (карточка прав гостя тоже), берём по тексту.
+    expect(
+      await screen.findByText(/не решено: правило «убирать загрузки по пятницам» — пока не решите, профиль не удаляю/),
+    ).toBeTruthy();
+    // И человек в списке на месте: удаления не было (проверяем кнопкой, а не
+    // текстом имени — имя разбито на узлы «Аня — сейчас»).
+    expect(screen.getByRole("button", { name: "удалить человека: Аня" })).toBeTruthy();
+  });
+
+  it("чужое названо по числу людей, которым нужно", async () => {
+    book = TWO;
+    render(<People />);
+    fireEvent.click(await screen.findByRole("button", { name: "удалить человека: Аня" }));
+    expect(
+      await screen.findByText(/«правило «убирать загрузки по пятницам»» создано этим человеком, но нужно ещё 2 людям/),
+    ).toBeTruthy();
+  });
+});
