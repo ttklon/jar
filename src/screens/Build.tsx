@@ -6,6 +6,8 @@ import { checks as traceChecks, line as traceLine, notCopied, orphans, type Entr
 import { remind, review, type Entry as Tried } from "../lib/triedLog";
 import { ifManual, notDo as genNotDo, stale, summary as genSummary, type Generated } from "../lib/dataGenerated";
 import { checks as docChecks, notDo as docNotDo, phantom, summary as docSummary, uncovered, type Doc } from "../lib/docsGenerated";
+import { both as recipeSets, check as checkRecipes, NEEDED as RECIPES_NEEDED } from "../lib/recipes20";
+import { all as faqAll, awkward as faqAwkward, check as checkFaq, checks as faqChecks, NEEDED as FAQ_NEEDED } from "../lib/faqTen";
 import { kinds as promiseKinds, notDo as promiseNotDo, report as promiseReport, type Promise_ as Claim } from "../lib/guidePromises";
 import { checks as addChecks, mayAdd, provenMeans, type Book } from "../lib/noNewPromises";
 
@@ -400,6 +402,49 @@ export function Build() {
             <li>
               <Text className={styles.muted}>{`не бывает: ${docNotDo()}`}</Text>
             </li>
+          </ul>
+        </details>
+      </div>
+
+      {/*
+        Шаг 124: обещания в тексте тоже проверяются. «Двадцать рецептов» и
+        «десять вопросов» — это обещания человеку, и оба проверяемы: ровно
+        двадцать, пять жанров, ни одного повтора; ответ начинается с прямого
+        ответа, а не с истории. FAQ без неудобных вопросов — реклама, поэтому
+        они проверяются отдельно.
+      */}
+      <div className={styles.card}>
+        <Text weight="semibold" block>
+          Рецепты и вопросы: тексты проходят проверку
+        </Text>
+        {recipeSets().map((set) => {
+          const problems = checkRecipes(set.list, set.label);
+          return (
+            <Text key={set.label} className={styles.muted} block>
+              {problems.length === 0
+                ? `${set.label}: ${set.list.length} из ${RECIPES_NEEDED}, повторов нет, жанров не меньше пяти, у каждого отказа причина`
+                : `${set.label}: проблем ${problems.length} — ${problems.join("; ")}`}
+            </Text>
+          );
+        })}
+        {(() => {
+          const problems = checkFaq(faqAll());
+          return (
+            <Text className={styles.muted} block>
+              {problems.length === 0
+                ? `вопросы: ${FAQ_NEEDED} из ${FAQ_NEEDED}, из них неудобных ${faqAwkward().length}, ни повторов, ни ответов-обрывков`
+                : `вопросы: проблем ${problems.length} — ${problems.join("; ")}`}
+            </Text>
+          );
+        })()}
+        <details>
+          <summary className={styles.muted}>что именно проверяется</summary>
+          <ul className={styles.list}>
+            {faqChecks().map((line) => (
+              <li key={line}>
+                <Text className={styles.muted}>{line}</Text>
+              </li>
+            ))}
           </ul>
         </details>
       </div>
