@@ -198,3 +198,17 @@ describe("поиск в памяти по смыслу", () => {
     expect(said.textContent).toMatch(/нашлось|может быть/i);
   });
 });
+
+/**
+ * Шаг 90: рядом со списком — картина «что память знает обо мне».
+ */
+describe("картина памяти", () => {
+  it("по строке на вид, с числом; и названо, чего в памяти нет", async () => {
+    stored = { "folder:D:\\Отчёты": "D:\\Отчёты", "folder:C:\\Сметы": "C:\\Сметы" };
+    render(<MemoryFacts />);
+    expect(await screen.findByText("Что память знает обо мне")).toBeTruthy();
+    expect(screen.getByText(/папки: 2 — например/)).toBeTruthy();
+    // Чего нет — сказано, а не пропущено: молчание похоже на «не проверяли».
+    expect(screen.getAllByText(/нет в памяти: .*пароли/).length).toBeGreaterThan(0);
+  });
+});

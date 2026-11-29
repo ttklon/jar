@@ -4,6 +4,8 @@ import { facts as readFacts, forgetFact, isTauri, rememberFact } from "../ipc";
 import { factsFromStored, summary as memorySummary, willDo, type Fact } from "../lib/memoryView";
 import { accept, fileText } from "../lib/plainMemoryBridge";
 import { search as searchMeaning } from "../lib/meaning";
+import { fromFacts as memoryPage } from "../lib/memoryReport";
+import { load as loadGrants } from "../lib/grants";
 
 /**
  * «Что я о вас помню» — один список, одна кнопка (шаг 263).
@@ -39,6 +41,61 @@ const useStyles = makeStyles({
     resize: "vertical",
   },
 });
+
+/**
+ * «Что память знает обо мне» — одна страница на своём примере (шаг 90).
+ *
+ * Почему не просто `page`: страница — текст. Показывать её целиком значит
+ * просить человека читать простыню. Поэтому строки отчёта разложены по
+ * элементам, а страница целиком остаётся копией — для письма в поддержку.
+ */
+function MemoryPicture({ items }: { items: readonly Fact[] }) {
+  const styles = useStyles();
+  const reports = memoryCounted(items);
+  if (reports === null) return null;
+  const { rows, absent, said } = reports;
+  return (
+    <div>
+      <Text weight="semibold" block>
+        Что память знает обо мне
+      </Text>
+      {/* Без role="status": на карточке уже есть один живой регион, и второй
+          заставил бы диктора читать сводку дважды. */}
+      <Text className={styles.muted} block>
+        {said}
+      </Text>
+      <ul className={styles.list}>
+        {rows.map((row) => (
+          <li key={row.what}>
+            <Text className={styles.muted}>{`${row.what}: ${row.many} — например ${row.example} (${row.origin})`}</Text>
+          </li>
+        ))}
+        {absent.map((line) => (
+          <li key={line}>
+            <Text className={styles.muted}>{`нет в памяти: ${line}`}</Text>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Отчёт по фактам экрана.
+ *
+ * Согласия читаются из того же хранилища, что и на экране «Голос»: «что вы обо
+ * мне знаете» включает «что вам разрешено», и два разных ответа на один вопрос
+ * недопустимы. В браузере хранилища нет — тогда `load` вернёт «ничего не
+ * разрешено», и это правда.
+ */
+function memoryCounted(items: readonly Fact[]) {
+  const got = memoryPage(items, loadGrants(globalThis.localStorage ?? ({} as Storage)), 0, Date.now());
+  const said =
+    got.rows.length === 0
+      ? "фактов нет — память пуста"
+      : `${got.rows.length} ${got.rows.length === 1 ? "вид" : "вида"} знаний: ${got.rows.map((row) => `${row.what} — ${row.many}`).join(", ")}`;
+  return { rows: got.rows, absent: got.absent, said };
+}
 
 export function MemoryFacts() {
   const styles = useStyles();
@@ -144,6 +201,13 @@ export function MemoryFacts() {
       {items !== null ? (
         <>
           <Text className={styles.muted}>{memorySummary(items)}</Text>
+
+          {/* Шаг 90: картина, а не только строки. Человек приходит с вопросом
+              «что вы обо мне знаете» — список из сорока строк на него не
+              отвечает: в нём видно каждую строку и не видно картины. Здесь —
+              по строке на вид, с одним примером (без полного пути) и с тем,
+              чего в памяти нет. */}
+          <MemoryPicture items={items} />
 
           {/* Поиск по смыслу: синоним, опечатка, латинская раскладка и слово
               действия — самые частые «не нашлось» на верный вопрос. Правило

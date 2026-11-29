@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { build, example } from "./memoryReport";
+import { build, example, fromFacts } from "./memoryReport";
 import { EMPTY, give } from "./grants";
 import type { Sourced } from "./factOrigin";
 
@@ -117,5 +117,45 @@ describe("одна страница, а не список", () => {
     const got = build([fact()], EMPTY, 2, NOW);
     expect(got.page).toContain("Что память знает обо мне");
     expect(got.page).toContain("Чего в памяти нет:");
+  });
+});
+
+/**
+ * Шаг 90: страница собирается из того, что экран памяти уже держит.
+ *
+ * Человек приходит с вопросом «что вы обо мне знаете» — и видит список из
+ * сорока строк. В нём видно каждую строку и не видно картины: где меня больше
+ * всего, что вывело приложение и **чего в памяти нет**.
+ */
+describe("страница из фактов экрана", () => {
+  it("один вид знания — одна строка с числом и примером", () => {
+    const got = fromFacts(
+      [
+        { kind: "folder", label: "D:\\Отчёты", why: "вы сказали" },
+        { kind: "folder", label: "C:\\Сметы", why: "вы сказали" },
+        { kind: "voice", label: "Алла", why: "заметил" },
+      ],
+      EMPTY, 0, NOW,
+    );
+    const folders = got.rows.find((row) => row.what === "папки");
+    expect(folders?.many).toBe(2);
+    // Пример сокращён: отчёт читают, чтобы понять вид знания, а не переписать адреса.
+    expect(folders?.example).toBe("D:\\…");
+  });
+
+  it("происхождение берётся из «почему», а не выдумывается", () => {
+    const got = fromFacts([{ kind: "folder", label: "D:\\Отчёты", why: "вы сказали вчера" }], EMPTY, 0, NOW);
+    expect(got.rows[0]?.origin).toContain("вы сказали: 1");
+  });
+
+  it("«чего в памяти нет» названо — молчание неотличимо от «не проверяли»", () => {
+    const got = fromFacts([{ kind: "folder", label: "D:\\Отчёты", why: "вы сказали" }], EMPTY, 0, NOW);
+    expect(got.absent.join(" ")).toContain("пароли");
+    expect(got.absent.join(" ")).toContain("не в памяти");
+  });
+
+  it("пустая память говорит «память пуста», а не показывает пустую страницу", () => {
+    const got = fromFacts([], EMPTY, 0, NOW);
+    expect(got.absent.join(" ")).toContain("память пуста");
   });
 });

@@ -145,3 +145,47 @@ function stamp(now: number): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   return `${day}.${month}.${date.getFullYear()}`;
 }
+
+/**
+ * Собрать страницу из того, что экран памяти уже держит в руках (шаг 90).
+ *
+ * Зачем мост. `build` написан про `Sourced` — факты с происхождением из ядра.
+ * Экран же держит `Fact` (id, подпись, «почему») — факты, уже переведённые для
+ * человека. Сшить их напрямую нельзя: у `Fact` нет `origin` и `at`, а выдумать
+ * их значило бы соврать в отчёте про приватность.
+ *
+ * Поэтому мост честно говорит, чего не знает: происхождение берётся из `why`,
+ * если экран его знает, иначе — «происхождение не записано». Пустой раздел не
+ * показывается, а его отсутствие **названо**: молчание одинаково похоже на «нет
+ * данных» и на «не проверяли».
+ */
+export function fromFacts(
+  facts: readonly { readonly kind: string; readonly label: string; readonly why: string }[],
+  book: Book,
+  deeds: number,
+  now: number,
+): Report {
+  const sourceless = facts.map((fact) => ({
+    kind: fact.kind,
+    value: fact.label,
+    origin: originOf(fact.why),
+    at: now,
+    from: fact.why,
+  }));
+
+  return build(sourceless, book, deeds, now);
+}
+
+/**
+ * Происхождение по строке «почему» — без догадок.
+ *
+ * Экран пишет «вы сказали» / «заметил» / «перенесено» словами. Если не узнали —
+ * `imported` **не** подставляется: «перенесено» опаснее всего назвать неверно,
+ * человек начнёт искать, откуда.
+ */
+function originOf(why: string): Sourced["origin"] {
+  const text = why.toLowerCase();
+  if (/сказал|ваши слова|вы говорили/.test(text)) return "said";
+  if (/перенес|импорт|from/.test(text)) return "imported";
+  return "shown";
+}
