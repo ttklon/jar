@@ -73,6 +73,31 @@ pub fn time<T>(work: impl FnOnce() -> T) -> (T, Duration) {
     (result, elapsed)
 }
 
+/// Прогнать замер трижды и взять **медиану** (D-031).
+///
+/// Почему не один прогон. Один прогон на общем раннере CI ловит не регрессию, а
+/// соседа: в тот же миг другой прогон грузит диск, и подготовка старта
+/// «превышает» бюджет, ничего не изменив в коде. Так и случилось на шаге 145:
+/// 1.674 с при бюджете 1.5 с — код Rust не менялся вовсе.
+///
+/// Почему не среднее: одиночный выброс тянет среднее за собой. Медиана из трёх
+/// отбрасывает один выброс с любой стороны и остаётся честной: настоящая
+/// регрессия замедляет **все** прогоны, а сосед по раннеру — один.
+pub fn median_time<T>(work: impl Fn() -> T) -> (T, Duration) {
+    let mut times: Vec<Duration> = Vec::with_capacity(3);
+    let mut last: Option<T> = None;
+    for _ in 0..3 {
+        let (result, elapsed) = time(|| work());
+        last = Some(result);
+        times.push(elapsed);
+    }
+    times.sort();
+    // Три прогона — всегда нечётное число, середина определена; `.get()` вместо
+    // индекса, чтобы отсутствие элемента было ошибкой сборки, а не паникой.
+    let media = times.get(1).copied().unwrap_or_default();
+    (last.expect("три прогона дают результат"), media)
+}
+
 /// Итог замера старта: время подготовки против доли бюджета.
 pub fn start_check(prepared: Duration) -> Measured {
     Measured {
@@ -122,7 +147,8 @@ mod tests {
 
     #[test]
     fn the_start_preparation_stays_inside_its_share() {
-        let ((tools, _facts), elapsed) = time(prepare);
+        // Медиана трёх: один прогон на общем раннере ловит соседа, а не регрессию (D-031).
+        let ((tools, _facts), elapsed) = median_time(prepare);
         let check = start_check(elapsed);
 
         println!("{}", check.line());
@@ -157,6 +183,29 @@ mod tests {
                 println!("PERF память тестового процесса не измерена: счётчик доступен только на Windows");
             }
         }
+    }
+
+    #[test]
+    fn the_median_of_three_ignores_one_outlier() {
+        // Медиана из трёх отбрасывает один выброс с любой стороны — и это
+        // ровно то, что нужно на общем раннере, где сосед грузит диск (D-031).
+        // Работа здесь настоящая, но короткая: проверяется форма правила, а не
+        // время подготовки старта.
+        let (count, took) = median_time(|| {
+            let mut sum = 0u64;
+            for i in 0..1000u64 {
+                sum = sum.wrapping_add(i);
+            }
+            sum
+        });
+        assert_eq!(count, 499_500, "работа выполнена");
+        // Три прогона короткой работы не могут занять секунду, даже на медленном
+        // раннере; если заняли — это уже не «медиана», а что-то не то.
+        assert!(
+            took < Duration::from_secs(1),
+            "медиана короткой работы {} с — подозрительно много",
+            took.as_secs_f64()
+        );
     }
 
     #[test]
