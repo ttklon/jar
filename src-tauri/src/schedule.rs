@@ -357,21 +357,40 @@ mod atomic_file {
     }
 
     fn new_temp(path: &Path) -> io::Result<(Temp, std::fs::File)> {
-        let parent = path.parent().ok_or_else(|| io::Error::other("нет папки файла"))?;
-        let name = path.file_name().ok_or_else(|| io::Error::other("нет имени файла"))?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| io::Error::other("нет папки файла"))?;
+        let name = path
+            .file_name()
+            .ok_or_else(|| io::Error::other("нет имени файла"))?;
         for _ in 0..128 {
             let count = NEXT.fetch_add(1, Ordering::Relaxed);
             let mut temp_name = std::ffi::OsString::from(".");
             temp_name.push(name);
             temp_name.push(format!(".{}.{}.tmp", std::process::id(), count));
             let candidate = parent.join(temp_name);
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
-                Ok(file) => return Ok((Temp { path: candidate, cleanup: true }, file)),
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+            {
+                Ok(file) => {
+                    return Ok((
+                        Temp {
+                            path: candidate,
+                            cleanup: true,
+                        },
+                        file,
+                    ))
+                }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error),
             }
         }
-        Err(io::Error::new(io::ErrorKind::AlreadyExists, "не удалось выбрать имя временного файла"))
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "не удалось выбрать имя временного файла",
+        ))
     }
 
     fn save_with<W, R>(path: &Path, data: &[u8], write: W, replace: R) -> Result<(), String>
@@ -379,12 +398,14 @@ mod atomic_file {
         W: FnOnce(&mut std::fs::File, &[u8]) -> io::Result<()>,
         R: FnOnce(&Path, &Path) -> io::Result<()>,
     {
-        let (mut temp, mut file) = new_temp(path).map_err(|error| format!("временный файл: {error}"))?;
+        let (mut temp, mut file) =
+            new_temp(path).map_err(|error| format!("временный файл: {error}"))?;
         let written = write(&mut file, data).and_then(|()| file.sync_all());
         // Windows не позволяет перенести открытый файл без разрешения на удаление.
         drop(file);
         written.map_err(|error| format!("запись временного файла: {error}"))?;
-        let back = std::fs::read(&temp.path).map_err(|error| format!("проверка временного файла: {error}"))?;
+        let back = std::fs::read(&temp.path)
+            .map_err(|error| format!("проверка временного файла: {error}"))?;
         if back != data {
             return Err("проверка временного файла: содержимое отличается".to_string());
         }
@@ -403,7 +424,12 @@ mod atomic_file {
     }
 
     pub(super) fn save(path: &Path, data: &[u8]) -> Result<(), String> {
-        save_with(path, data, |file, bytes| file.write_all(bytes), |from, to| std::fs::rename(from, to))
+        save_with(
+            path,
+            data,
+            |file, bytes| file.write_all(bytes),
+            |from, to| std::fs::rename(from, to),
+        )
     }
 
     #[cfg(test)]
@@ -411,7 +437,11 @@ mod atomic_file {
         use super::*;
 
         fn directory(name: &str) -> PathBuf {
-            let dir = std::env::temp_dir().join(format!("zshelper-atomic-{name}-{}-{:?}", std::process::id(), std::thread::current().id()));
+            let dir = std::env::temp_dir().join(format!(
+                "zshelper-atomic-{name}-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            ));
             std::fs::create_dir_all(&dir).unwrap();
             dir
         }
@@ -422,21 +452,38 @@ mod atomic_file {
             let dir = directory("failure");
             let path = dir.join("list.json");
             std::fs::write(&path, b"old").unwrap();
-            let failure = save_with(&path, b"new content", |file, bytes| {
-                file.write_all(&bytes[..3])?;
-                Err(io::Error::other("сбой записи"))
-            }, |from, to| std::fs::rename(from, to));
+            let failure = save_with(
+                &path,
+                b"new content",
+                |file, bytes| {
+                    file.write_all(&bytes[..3])?;
+                    Err(io::Error::other("сбой записи"))
+                },
+                |from, to| std::fs::rename(from, to),
+            );
             assert!(failure.is_err());
             assert_eq!(std::fs::read(&path).unwrap().as_slice(), b"old");
-            let failure = save_with(&path, b"new content", |file, _| file.write_all(b"wrong"), |_, _| {
-                panic!("при ошибке проверки замена не должна вызываться")
-            });
+            let failure = save_with(
+                &path,
+                b"new content",
+                |file, _| file.write_all(b"wrong"),
+                |_, _| panic!("при ошибке проверки замена не должна вызываться"),
+            );
             assert!(failure.is_err());
             assert_eq!(std::fs::read(&path).unwrap().as_slice(), b"old");
-            let failure = save_with(&path, b"new content", |file, bytes| file.write_all(bytes), |_, _| Err(io::Error::other("сбой замены")));
+            let failure = save_with(
+                &path,
+                b"new content",
+                |file, bytes| file.write_all(bytes),
+                |_, _| Err(io::Error::other("сбой замены")),
+            );
             assert!(failure.is_err());
             assert_eq!(std::fs::read(&path).unwrap().as_slice(), b"old");
-            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "временный файл очищен");
+            assert_eq!(
+                std::fs::read_dir(&dir).unwrap().count(),
+                1,
+                "временный файл очищен"
+            );
             let _ = std::fs::remove_dir_all(&dir);
         }
 
@@ -457,10 +504,16 @@ mod atomic_file {
             let dir = directory("post-replace");
             let path = dir.join("list.json");
             std::fs::write(&path, b"old").unwrap();
-            let error = save_with(&path, b"new", |file, bytes| file.write_all(bytes), |temp, target| {
-                std::fs::rename(temp, target)?;
-                std::fs::write(target, b"changed")
-            }).unwrap_err();
+            let error = save_with(
+                &path,
+                b"new",
+                |file, bytes| file.write_all(bytes),
+                |temp, target| {
+                    std::fs::rename(temp, target)?;
+                    std::fs::write(target, b"changed")
+                },
+            )
+            .unwrap_err();
             assert!(error.starts_with("не удалось проверить файл после замены:"));
             assert!(error.contains("могло сохраниться"));
             assert_eq!(std::fs::read(&path).unwrap().as_slice(), b"changed");
