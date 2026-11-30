@@ -9,6 +9,7 @@ import {
   draftPlan,
   fillPlan,
   requestLearning,
+  rememberFact,
   facts,
   modelPrompt,
   planFor,
@@ -165,6 +166,7 @@ afterEach(() => {
     declared: null, weak: false,
   });
   vi.mocked(requestLearning).mockReset().mockResolvedValue(null);
+  vi.mocked(rememberFact).mockReset().mockResolvedValue(undefined);
   vi.mocked(facts).mockReset().mockResolvedValue([]);
   vi.mocked(declarePresence).mockReset();
   vi.mocked(planFor).mockClear();
@@ -1193,6 +1195,94 @@ describe("локальное распознавание на экране", () =
       expect(subtitles.compareDocumentPosition(music) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
     expect(screen.getByText(/подсказки про это: Видео — браузер — chrome\.exe/)).toBeTruthy();
+  });
+
+  /** D-037, шаг 153: отказ записи ответа не скрывается и не выдаётся за отказ дела. */
+  it("показывает частичный отказ памяти, но не блокирует проверку и выполнение дела", async () => {
+    const initial = {
+      plan: { goal: "собери отчёт", steps: [{ registry: "files|читать|файл", params: {} }] },
+      problems: [], gates: [],
+      questions: [
+        { position: 1, name: "path", label: "Путь", hint: "" },
+        { position: 2, name: "name", label: "Название", hint: "" },
+      ],
+    };
+    vi.mocked(draftPlan).mockResolvedValueOnce(initial);
+    vi.mocked(fillPlan).mockResolvedValueOnce({ ...initial, questions: [] });
+    vi.mocked(runPlan).mockResolvedValueOnce({ goal: "собери отчёт", steps: [], stopped: null, run_id: 1, sight: null });
+    vi.mocked(rememberFact).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("личная ошибка"));
+    render(<Voice onOpen={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "собери отчёт" } });
+    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.change(await screen.findByLabelText("Путь"), { target: { value: "D:\\Архив" } });
+    fireEvent.change(screen.getByLabelText("Название"), { target: { value: "личный отчёт" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ответить и выполнить" }));
+    expect(await screen.findByText(/Не удалось запомнить ответов: 1/)).toBeTruthy();
+    expect(screen.queryByText(/личная ошибка/)).toBeNull();
+    await waitFor(() => expect(runPlan).toHaveBeenCalledOnce());
+    expect(vi.mocked(rememberFact)).toHaveBeenCalledWith("вопрос:path", "D:\\Архив");
+    expect(vi.mocked(rememberFact)).toHaveBeenCalledWith("вопрос:name", "личный отчёт");
+    fireEvent.click(screen.getByRole("button", { name: "Скрыть предупреждение о памяти" }));
+    expect(screen.queryByText(/Не удалось запомнить ответов/)).toBeNull();
+  });
+
+  it("записывает совпадающие ключи по порядку и не задерживает дело", async () => {
+    const initial = {
+      plan: { goal: "собери отчёт", steps: [{ registry: "files|читать|файл", params: {} }] },
+      problems: [], gates: [],
+      questions: [
+        { position: 1, name: "path", label: "Первый путь", hint: "" },
+        { position: 2, name: "path", label: "Второй путь", hint: "" },
+      ],
+    };
+    vi.mocked(draftPlan).mockResolvedValueOnce(initial);
+    vi.mocked(fillPlan).mockResolvedValueOnce({ ...initial, questions: [] });
+    vi.mocked(runPlan).mockResolvedValueOnce({ goal: "собери отчёт", steps: [], stopped: null, run_id: 1, sight: null });
+    let finish: (() => void) | undefined;
+    vi.mocked(rememberFact).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    render(<Voice onOpen={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "собери отчёт" } });
+    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.change(await screen.findByLabelText("Первый путь"), { target: { value: "D:\\Первое" } });
+    fireEvent.change(screen.getByLabelText("Второй путь"), { target: { value: "D:\\Второе" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ответить и выполнить" }));
+    await waitFor(() => expect(runPlan).toHaveBeenCalledOnce());
+    expect(vi.mocked(rememberFact)).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Ответы ещё сохраняются в памяти/)).toBeTruthy();
+    finish?.();
+    await waitFor(() => expect(vi.mocked(rememberFact)).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(/Ответы ещё сохраняются в памяти/)).toBeNull());
+    expect(vi.mocked(rememberFact).mock.calls.map((call) => call[1])).toEqual(["D:\\Первое", "D:\\Второе"]);
+    expect(screen.queryByText(/Не удалось запомнить ответов/)).toBeNull();
+  });
+
+  it("пока новый ответ записывается, старое значение не подставляется в следующее дело", async () => {
+    const initial = {
+      plan: { goal: "собери отчёт", steps: [{ registry: "files|читать|файл", params: {} }] },
+      problems: [], gates: [],
+      questions: [{ position: 1, name: "path", label: "Путь", hint: "" }],
+    };
+    vi.mocked(facts).mockResolvedValueOnce([{ key: "вопрос:path", value: "D:\\Старое" }]);
+    vi.mocked(draftPlan).mockResolvedValueOnce(initial).mockResolvedValueOnce(initial);
+    vi.mocked(fillPlan).mockResolvedValueOnce({ ...initial, questions: [] });
+    vi.mocked(runPlan).mockResolvedValueOnce({ goal: "собери отчёт", steps: [], stopped: null, run_id: 1, sight: null });
+    let finish: (() => void) | undefined;
+    vi.mocked(rememberFact).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    render(<Voice onOpen={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "собери отчёт" } });
+    fireEvent.click(screen.getByText("Найти"));
+    const first = await screen.findByLabelText("Путь") as HTMLInputElement;
+    await waitFor(() => expect(first.value).toBe("D:\\Старое"));
+    fireEvent.change(first, { target: { value: "D:\\Новое" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ответить и выполнить" }));
+    await waitFor(() => expect(runPlan).toHaveBeenCalledOnce());
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "собери второй отчёт" } });
+    fireEvent.click(screen.getByText("Найти"));
+    await waitFor(() => expect(draftPlan).toHaveBeenCalledTimes(2));
+    const second = await screen.findByLabelText("Путь") as HTMLInputElement;
+    expect(second.value).toBe("");
+    finish?.();
+    await waitFor(() => expect(screen.queryByText(/Ответы ещё сохраняются в памяти/)).toBeNull());
   });
 
   /** D-036, шаг 152: ошибка чтения ответов — не пустая память. */

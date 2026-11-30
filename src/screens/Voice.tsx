@@ -772,6 +772,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   const [speech, setSpeech] = useState<SpeechStatus | null>(null);
   const speechRequest = useRef(0);
   const memoryRequest = useRef(0);
+  const memorySaveQueue = useRef<Promise<void>>(Promise.resolve());
+  const memorySavePendingRef = useRef(0);
   const aliveRef = useRef(true);
   /**
    * Шаги 168–169: согласия по каналам, отдельно и с датой. Книга читается при
@@ -1116,6 +1118,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   const [knownFacts, setKnownFacts] = useState<Fact[] | null>(null);
   const knownFactsRef = useRef<Fact[] | null>(null);
   const [memoryReadError, setMemoryReadError] = useState(false);
+  const [memorySaveFailures, setMemorySaveFailures] = useState(0);
+  const [memorySavePending, setMemorySavePending] = useState(0);
   /** Поля, заполненные из памяти, — экран говорит, откуда значение. */
   const [remembered, setRemembered] = useState<string[]>([]);
   const [learning, setLearning] = useState<Learning | null>(null);
@@ -3269,8 +3273,30 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     // неудачный запуск не должен подтверждать ответ.
     const toRemember = factsToRemember(draft.questions, usedAnswers);
     if (toRemember.length > 0) {
-      void Promise.all(toRemember.map((fact) => rememberFact(fact.key, fact.value).catch(() => undefined)))
-        .then(() => reloadKnownFacts());
+      // Пакеты и факты идут по порядку: поздняя запись старого ответа не должна
+      // перезаписать новый. Выполнение дела при этом не ждёт записи памяти.
+      memorySavePendingRef.current += 1;
+      memoryRequest.current += 1;
+      knownFactsRef.current = null;
+      setKnownFacts(null);
+      setMemorySavePending((current) => current + 1);
+      memorySaveQueue.current = memorySaveQueue.current.then(async () => {
+        try {
+          for (const fact of toRemember) {
+            try {
+              await rememberFact(fact.key, fact.value);
+            } catch {
+              if (aliveRef.current) setMemorySaveFailures((current) => current + 1);
+            }
+          }
+        } finally {
+          memorySavePendingRef.current -= 1;
+          if (aliveRef.current) {
+            setMemorySavePending((current) => current - 1);
+            if (memorySavePendingRef.current === 0) reloadKnownFacts();
+          }
+        }
+      });
     }
 
     setRunning(true);
@@ -6388,12 +6414,27 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         <Text className={styles.error} role="alert" aria-live="polite">{voice.presenceError(presenceError)}</Text>
       ) : null}
 
+      {memorySavePending > 0 ? (
+        <Text className={styles.note} role="status" block>
+          Ответы ещё сохраняются в памяти; выполнение дела от этого не зависит.
+        </Text>
+      ) : null}
+      {memorySaveFailures > 0 ? (
+        <div>
+          <Text className={styles.error} role="alert" block>
+            {`Не удалось запомнить ответов: ${memorySaveFailures}. Дело проверяется отдельно; ответ может понадобиться снова.`}
+          </Text>
+          <Button size="small" appearance="secondary" onClick={() => setMemorySaveFailures(0)}>
+            Скрыть предупреждение о памяти
+          </Button>
+        </div>
+      ) : null}
       {memoryReadError ? (
         <div>
           <Text className={styles.error} role="alert" block>
             Не удалось прочитать память: раньше сказанные ответы сейчас не подставляются.
           </Text>
-          <Button size="small" appearance="secondary" onClick={reloadKnownFacts}>
+          <Button size="small" appearance="secondary" onClick={reloadKnownFacts} disabled={memorySavePending > 0}>
             Прочитать память снова
           </Button>
         </div>
