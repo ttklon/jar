@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Schedule } from "./Schedule";
-import { schedules, scheduleAdd } from "../ipc";
+import { schedules, scheduleAdd, whenThenRules, whenThenAdd, whenThenSetOn } from "../ipc";
 
 /**
  * Экран «Расписание» (шаги 321 и 327).
@@ -38,15 +38,15 @@ vi.mock("../ipc", () => ({
     rows = [...rows, { id: `${cadence}:${minute}:${what}`, what, cadence, minute, paused: false, policy: "ask", when }];
     return rows;
   }),
-  whenThenRules: async () => rules,
-  whenThenAdd: async (kind: string, when: string, then: string, risky: boolean) => {
+  whenThenRules: vi.fn(async () => rules),
+  whenThenAdd: vi.fn(async (kind: string, when: string, then: string, risky: boolean) => {
     rules = [...rules, { id: `${kind}:${when}:${then}`, kind, when, then, risky, on: true, fired: 0 }];
     return rules;
-  },
-  whenThenSetOn: async (id: string, on: boolean) => {
+  }),
+  whenThenSetOn: vi.fn(async (id: string, on: boolean) => {
     rules = rules.map((rule) => (rule.id === id ? { ...rule, on } : rule));
     return rules;
-  },
+  }),
   whenThenRemove: async (id: string) => {
     rules = rules.filter((rule) => rule.id !== id);
     return rules;
@@ -69,6 +69,15 @@ beforeEach(() => {
   rows = [];
   rules = [];
   tauri.mockReturnValue(true);
+  vi.mocked(whenThenRules).mockReset().mockImplementation(async () => rules);
+  vi.mocked(whenThenAdd).mockReset().mockImplementation(async (kind, when, then, risky) => {
+    rules = [...rules, { id: `${kind}:${when}:${then}`, kind, when, then, risky, on: true, fired: 0 }];
+    return rules;
+  });
+  vi.mocked(whenThenSetOn).mockReset().mockImplementation(async (id, on) => {
+    rules = rules.map((rule) => (rule.id === id ? { ...rule, on } : rule));
+    return rules;
+  });
   vi.mocked(schedules).mockReset().mockImplementation(async () => rows);
   vi.mocked(scheduleAdd).mockReset().mockImplementation(async (what, cadence, minute) => {
     const when = cadence === "hourly" ? "каждый час в :00" : `каждый день в ${String(Math.floor(minute / 60)).padStart(2, "0")}:00`;
@@ -189,9 +198,45 @@ describe("экран расписания", () => {
 });
 
 describe("правила «когда …, тогда …»", () => {
+  /** D-042, шаг 156: не выдаём ошибку файла правил за отсутствие правил. */
+  it("ошибка чтения правил видна отдельно от расписаний; повтор сохраняет ввод", async () => {
+    vi.mocked(whenThenRules).mockRejectedValueOnce("файл правил повреждён или имеет неверный формат: ошибка")
+      .mockResolvedValueOnce([{ id: "old", kind: "app", when: "откроется chrome", then: "старая задача", risky: false, on: true, fired: 0 }]);
+    render(<Schedule />);
+    fireEvent.change(screen.getByLabelText("правило когда тогда"), { target: { value: "когда 18:00, тогда отчёт" } });
+    await screen.findByText(/Не удалось прочитать правила/);
+    expect(screen.queryByText(/правил нет: можно сохранить описание/)).toBeNull();
+    expect((screen.getByRole("button", { name: "добавить правило" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(whenThenAdd).not.toHaveBeenCalled();
+    expect(await screen.findByText(/расписаний нет: скажите/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Прочитать правила снова"));
+    await screen.findByText(/включено — старая задача/);
+    expect((screen.getByLabelText("правило когда тогда") as HTMLInputElement).value).toBe("когда 18:00, тогда отчёт");
+    expect((screen.getByRole("button", { name: "добавить правило" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("отказ чтения при изменении скрывает старый список до повтора", async () => {
+    rules = [{ id: "old", kind: "app", when: "откроется chrome", then: "старая задача", risky: false, on: true, fired: 0 }];
+    vi.mocked(whenThenSetOn).mockRejectedValueOnce("не удалось прочитать файл правил: доступ запрещён");
+    render(<Schedule />);
+    await screen.findByText(/включено — старая задача/);
+    fireEvent.click(screen.getByText("выключить"));
+    await screen.findByText(/Не удалось прочитать правила/);
+    expect(screen.queryByText(/включено — старая задача/)).toBeNull();
+    fireEvent.click(screen.getByText("Прочитать правила снова"));
+    await screen.findByText(/включено — старая задача/);
+  });
+
+  /** D-043, шаг 156: хранение правила — не подключённый запуск или подтверждение. */
+  it("говорит, что события, запуск и подтверждение опасных действий не подключены", async () => {
+    render(<Schedule />);
+    expect(screen.getByText(/отслеживание событий и запуск пока не подключены/)).toBeTruthy();
+    expect(screen.getByText(/Подтверждение опасных действий при запуске тоже пока не подключено/)).toBeTruthy();
+  });
+
   it("правило по событию добавляется и называется словами", async () => {
     render(<Schedule />);
-    await screen.findByText(/правил нет: автоматизации появляются/);
+    await screen.findByText(/правил нет: можно сохранить описание/);
 
     fireEvent.change(screen.getByLabelText("правило когда тогда"), {
       target: { value: "когда я открою Chrome, тогда включи музыку" },
@@ -202,7 +247,7 @@ describe("правила «когда …, тогда …»", () => {
     expect(screen.getByText(/включено — включи музыку/)).toBeTruthy();
   });
 
-  it("опасное действие помечено и спросит, даже внутри правила", async () => {
+  it("опасное действие помечено без обещания подключённого подтверждения", async () => {
     render(<Schedule />);
     await screen.findByText(/правил нет/);
 
@@ -212,7 +257,7 @@ describe("правила «когда …, тогда …»", () => {
     fireEvent.click(screen.getByRole("button", { name: "добавить правило" }));
 
     // Подпись есть и в подтверждении, и в строке правила — ищем строку списка.
-    await waitFor(() => expect(screen.getByText(/включено — удали Temp \(спрошу перед выполнением\)/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/включено — удали Temp \(отмечено как опасное\)/)).toBeTruthy());
     expect(rules[0]!.risky).toBe(true);
   });
 
@@ -291,14 +336,14 @@ describe("какие «когда» проверяемы", () => {
     expect(await screen.findByText(/если компьютер спал в это время/)).toBeTruthy();
   });
 
-  it("какие «когда» программа правда видит — списком с ценой у каждого", async () => {
+  it("примеры событий названы неподключёнными и показывают ограничения", async () => {
     render(<Schedule />);
     await screen.findByText(/правил нет/);
 
-    fireEvent.click(screen.getByText(/какие «когда» программа правда видит/));
+    fireEvent.click(screen.getByText(/примеры событий \(пока не отслеживаются\)/));
 
-    expect(screen.getByText(/когда в «Загрузках» появляется файл — файл может появиться недокачанным/)).toBeTruthy();
-    expect(screen.getByText(/когда вы входите в систему — после входа уходит несколько секунд/)).toBeTruthy();
+    expect(screen.getByText(/когда в «Загрузках» появляется файл — пример ограничений: файл может появиться недокачанным/)).toBeTruthy();
+    expect(screen.getByText(/когда вы входите в систему — пример ограничений: после входа уходит несколько секунд/)).toBeTruthy();
   });
 });
 

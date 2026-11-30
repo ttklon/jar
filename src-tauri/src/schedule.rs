@@ -647,62 +647,152 @@ pub mod when_then {
         base.join("ZShelper").join("when_then.json")
     }
 
-    pub fn load() -> Vec<Saved> {
-        let Ok(text) = std::fs::read_to_string(file()) else {
-            return Vec::new();
+    // Защита только внутри этого процесса: чтение и изменение одной версии файла
+    // не должны пересечься и затереть соседнюю команду.
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn load_from(path: &std::path::Path) -> Result<Vec<Saved>, String> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(format!("не удалось прочитать файл правил: {error}")),
         };
-        serde_json::from_str::<Vec<Saved>>(&text).unwrap_or_default()
+        serde_json::from_str::<Vec<Saved>>(&text)
+            .map_err(|error| format!("файл правил повреждён или имеет неверный формат: {error}"))
     }
 
-    pub fn save(items: &[Saved]) -> Result<(), String> {
-        let path = file();
+    pub fn load() -> Result<Vec<Saved>, String> {
+        let _guard = LOCK.lock().map_err(|_| "список правил недоступен: перезапустите приложение".to_string())?;
+        load_from(&file())
+    }
+
+    fn save_to(path: &std::path::Path, items: &[Saved]) -> Result<(), String> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|error| format!("папка правил: {error}"))?;
         }
         let text = serde_json::to_string_pretty(items).map_err(|error| error.to_string())?;
-        std::fs::write(&path, format!("{text}\n"))
+        std::fs::write(path, format!("{text}\n"))
             .map_err(|error| format!("запись правил: {error}"))?;
-        let back =
-            std::fs::read_to_string(&path).map_err(|error| format!("чтение обратно: {error}"))?;
+        let back = std::fs::read_to_string(path).map_err(|error| format!("чтение обратно: {error}"))?;
         if back.trim() != text.trim() {
             return Err("в файле оказалось не то, что записали: правило не сохранено".to_string());
         }
         Ok(())
     }
 
-    pub fn add(item: Saved) -> Result<Vec<Saved>, String> {
-        let mut items = load();
-        // Одинаковое правило дважды — это два запуска одного действия.
-        if items
-            .iter()
-            .any(|have| have.when == item.when && have.then == item.then)
-        {
-            return Err(format!(
-                "такое правило уже есть: {} — {}",
-                item.when, item.then
-            ));
-        }
-        items.push(item);
-        save(&items)?;
+    fn update_at<F>(path: &std::path::Path, change: F) -> Result<Vec<Saved>, String>
+    where
+        F: FnOnce(&mut Vec<Saved>) -> Result<(), String>,
+    {
+        let _guard = LOCK.lock().map_err(|_| "список правил недоступен: перезапустите приложение".to_string())?;
+        let mut items = load_from(path)?;
+        change(&mut items)?;
+        save_to(path, &items)?;
         Ok(items)
     }
 
-    /// Выключить или включить, **не удаляя**: выключение — решение «сейчас не
-    /// надо», а удаление — потеря.
+    fn add_at(path: &std::path::Path, item: Saved) -> Result<Vec<Saved>, String> {
+        update_at(path, |items| {
+            if items.iter().any(|have| have.when == item.when && have.then == item.then) {
+                return Err(format!("такое правило уже есть: {} — {}", item.when, item.then));
+            }
+            items.push(item);
+            Ok(())
+        })
+    }
+
+    pub fn add(item: Saved) -> Result<Vec<Saved>, String> {
+        add_at(&file(), item)
+    }
+
+    fn set_on_at(path: &std::path::Path, id: &str, on: bool) -> Result<Vec<Saved>, String> {
+        update_at(path, |items| {
+            let Some(found) = items.iter_mut().find(|item| item.id == id) else {
+                return Err("такого правила нет: возможно, оно уже удалено".to_string());
+            };
+            found.on = on;
+            Ok(())
+        })
+    }
+
     pub fn set_on(id: &str, on: bool) -> Result<Vec<Saved>, String> {
-        let mut items = load();
-        let Some(found) = items.iter_mut().find(|item| item.id == id) else {
-            return Err("такого правила нет: возможно, оно уже удалено".to_string());
-        };
-        found.on = on;
-        save(&items)?;
-        Ok(items)
+        set_on_at(&file(), id, on)
+    }
+
+    fn remove_at(path: &std::path::Path, id: &str) -> Result<Vec<Saved>, String> {
+        update_at(path, |items| {
+            items.retain(|item| item.id != id);
+            Ok(())
+        })
     }
 
     pub fn remove(id: &str) -> Result<Vec<Saved>, String> {
-        let mut items = load();
-        items.retain(|item| item.id != id);
-        save(&items)?;
-        Ok(items)
+        remove_at(&file(), id)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn sample(id: &str) -> Saved {
+            Saved { id: id.into(), kind: "app".into(), when: format!("откроется {id}"), then: "напомни".into(), risky: false, on: true, fired: 0 }
+        }
+
+        fn directory(name: &str) -> std::path::PathBuf {
+            let dir = std::env::temp_dir().join(format!("zshelper-when-then-{name}-{}-{:?}", std::process::id(), std::thread::current().id()));
+            std::fs::create_dir_all(&dir).expect("папка теста");
+            dir
+        }
+
+        /// D-042, шаг 156: испорченный файл не заменяется пустым при изменении.
+        #[test]
+        fn corrupted_or_unreadable_file_is_not_treated_as_empty_or_overwritten() {
+            let dir = directory("corrupt");
+            let path = dir.join("when_then.json");
+            let bytes = b"[{\"id\":\"old\"}, broken]";
+            std::fs::write(&path, bytes).unwrap();
+            assert!(load_from(&path).is_err());
+            assert!(add_at(&path, sample("new")).is_err());
+            assert!(set_on_at(&path, "old", false).is_err());
+            assert!(remove_at(&path, "old").is_err());
+            assert_eq!(std::fs::read(&path).unwrap().as_slice(), bytes);
+            assert!(load_from(&dir).is_err());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn absent_file_is_empty_and_mutations_preserve_other_rules() {
+            let dir = directory("valid");
+            let path = dir.join("when_then.json");
+            assert!(load_from(&path).unwrap().is_empty());
+            add_at(&path, sample("first")).unwrap();
+            add_at(&path, sample("second")).unwrap();
+            assert!(add_at(&path, sample("first")).is_err());
+            set_on_at(&path, "first", false).unwrap();
+            let rules = remove_at(&path, "second").unwrap();
+            assert_eq!(rules.len(), 1);
+            assert_eq!(rules[0].id, "first");
+            assert!(!rules[0].on);
+            assert_eq!(load_from(&path).unwrap(), rules);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn concurrent_additions_do_not_overwrite_one_another_in_one_process() {
+            let dir = directory("concurrent");
+            let path = std::sync::Arc::new(dir.join("when_then.json"));
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+            let tasks: Vec<_> = (0..8).map(|index| {
+                let path = path.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    add_at(&path, sample(&format!("программа {index}"))).expect("добавить");
+                })
+            }).collect();
+            for task in tasks { task.join().expect("поток"); }
+            assert_eq!(load_from(&path).unwrap().len(), 8);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }

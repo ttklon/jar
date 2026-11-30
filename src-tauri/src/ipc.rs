@@ -865,7 +865,7 @@ pub async fn rollback_file() -> RollbackFile {
 
 /// Правила «когда …, тогда …».
 #[tauri::command]
-pub async fn when_then_rules() -> Vec<schedule::when_then::Saved> {
+pub async fn when_then_rules() -> Result<Vec<schedule::when_then::Saved>, String> {
     schedule::when_then::load()
 }
 

@@ -148,6 +148,8 @@ export function Schedule() {
   const [scheduleError, setScheduleError] = useState<string | null>(null);
   const scheduleRequest = useRef(0);
   const [rules, setRules] = useState<WhenThenRow[] | null>(null);
+  const [rulesError, setRulesError] = useState<string | null>(null);
+  const rulesRequest = useRef(0);
   const [phraseWhen, setPhraseWhen] = useState("");
   /**
    * Условие «только если…» (шаг 87).
@@ -179,12 +181,24 @@ export function Schedule() {
       });
   }, []);
 
-  const load = useCallback(() => {
+  const reloadRules = useCallback(() => {
+    const request = ++rulesRequest.current;
+    setRules(null);
+    setRulesError(null);
     whenThenRules()
-      .then((got) => setRules(got))
-      .catch(() => setRules([]));
+      .then((got) => {
+        if (request === rulesRequest.current) setRules(got);
+      })
+      .catch((reason: unknown) => {
+        if (request !== rulesRequest.current) return;
+        setRulesError(reason instanceof Error ? reason.message : String(reason));
+      });
+  }, []);
+
+  const load = useCallback(() => {
+    reloadRules();
     reloadSchedules();
-  }, [reloadSchedules]);
+  }, [reloadRules, reloadSchedules]);
 
   /**
    * Факты для проверки условия.
@@ -227,7 +241,10 @@ export function Schedule() {
 
   useEffect(() => {
     load();
-    return () => { scheduleRequest.current += 1; };
+    return () => {
+      scheduleRequest.current += 1;
+      rulesRequest.current += 1;
+    };
   }, [load]);
 
   const scheduleMutationError = (reason: unknown) => {
@@ -292,9 +309,26 @@ export function Schedule() {
    *
    * Разбор — правило `whenThen`: граница между условием и действием ищется явно,
    * а непонятое **называется**, а не превращается в «наверное, вот так».
-   * Опасное действие помечается сразу: оно спросит и внутри правила.
+   * Опасное действие помечается, но запуск и подтверждение пока не подключены.
    */
+  const ruleMutationError = (reason: unknown) => {
+    const message = reason instanceof Error ? reason.message : String(reason);
+    if (message.startsWith("не удалось прочитать файл правил:") ||
+        message.startsWith("файл правил повреждён") ||
+        message.startsWith("список правил недоступен:")) {
+      rulesRequest.current += 1;
+      setRules(null);
+      setSaid(null);
+      setBad(false);
+      setRulesError(message);
+    } else {
+      setBad(true);
+      setSaid(message);
+    }
+  };
+
   const addRule = () => {
+    if (busy || rules === null || rulesError !== null) return;
     const parsed = parseWhenThen(phraseWhen, `rule:${Date.now()}`);
     if (parsed.rule === null) {
       setBad(true);
@@ -308,16 +342,16 @@ export function Schedule() {
       .then((got) => {
         setRules(got);
         setPhraseWhen("");
-        setSaid(parsed.said);
+        setSaid(parsed.said.replace(" (спрошу перед выполнением)", " (отмечено как опасное)"));
       })
-      .catch((reason: unknown) => {
-        setBad(true);
-        setSaid(reason instanceof Error ? reason.message : String(reason));
-      })
+      .catch(ruleMutationError)
       .finally(() => setBusy(false));
   };
 
   const toggleRule = (rule: WhenThenRow) => {
+    if (busy || rules === null || rulesError !== null) return;
+    setBusy(true);
+    setBad(false);
     whenThenSetOn(rule.id, !rule.on)
       .then((got) => {
         setRules(got);
@@ -328,22 +362,21 @@ export function Schedule() {
             : `«${rule.then}» снова включено`,
         );
       })
-      .catch((reason: unknown) => {
-        setBad(true);
-        setSaid(reason instanceof Error ? reason.message : String(reason));
-      });
+      .catch(ruleMutationError)
+      .finally(() => setBusy(false));
   };
 
   const dropRule = (rule: WhenThenRow) => {
+    if (busy || rules === null || rulesError !== null) return;
+    setBusy(true);
+    setBad(false);
     whenThenRemove(rule.id)
       .then((got) => {
         setRules(got);
         setSaid(`удалено правило: ${rule.when} — ${rule.then}`);
       })
-      .catch((reason: unknown) => {
-        setBad(true);
-        setSaid(reason instanceof Error ? reason.message : String(reason));
-      });
+      .catch(ruleMutationError)
+      .finally(() => setBusy(false));
   };
 
   const toggle = (item: ScheduleRow) => {
@@ -537,15 +570,14 @@ export function Schedule() {
         </>
       )}
 
-      {/* «Когда …, тогда …» — то же место, потому что это тоже «что происходит
-          само». Отдельный список: правило по событию — не расписание по часам. */}
+      {/* Правила по событию хранятся отдельно от расписаний; запуск не подключён. */}
       <div>
         <Text weight="semibold" block>
           Когда …, тогда …
         </Text>
         <Text className={styles.muted} block>
-          Правило по событию, а не по часам: «когда я открою Chrome, тогда включи музыку».
-          Опасное действие спросит подтверждение, даже внутри правила.
+          Правила сохраняются, но отслеживание событий и запуск пока не подключены.
+          Подтверждение опасных действий при запуске тоже пока не подключено.
         </Text>
       </div>
       <div className={styles.row}>
@@ -556,16 +588,26 @@ export function Schedule() {
           value={phraseWhen}
           onChange={(_, data) => setPhraseWhen(data.value)}
         />
-        <Button onClick={addRule} disabled={busy || !tauri}>
+        <Button onClick={addRule} disabled={busy || !tauri || rules === null || rulesError !== null}>
           добавить правило
         </Button>
       </div>
 
-      {rules === null ? null : rules.length === 0 ? (
-        <Text className={styles.muted}>{rulesSummary([])}</Text>
+      {rulesError !== null ? (
+        <div role="alert">
+          <Text className={styles.muted} block>{`Не удалось прочитать правила: ${rulesError}. Изменение списка недоступно до повторного чтения.`}</Text>
+          <Button size="small" onClick={reloadRules}>Прочитать правила снова</Button>
+        </div>
+      ) : rules === null ? (
+        <div role="status" aria-live="polite">
+          <Spinner size="tiny" />
+          <Text className={styles.muted}> читаю правила…</Text>
+        </div>
+      ) : rules.length === 0 ? (
+        <Text className={styles.muted}>правил нет: можно сохранить описание события и действия</Text>
       ) : (
         <>
-          <Text className={styles.muted}>{rulesSummary(rules.map(asRule))}</Text>
+          <Text className={styles.muted}>{rulesSummary(rules.map(asRule)).replace(/спрашивают подтверждение (\d+)/, "отмечены как опасные $1")}</Text>
           <ul className={styles.list}>
             {rules.map((rule) => (
               <li key={rule.id} className={styles.row}>
@@ -573,7 +615,7 @@ export function Schedule() {
                   <Text className={styles.mono}>{rule.when}</Text>
                   <Text className={styles.muted} block>
                     {rule.on ? "включено" : "выключено"} — {rule.then}
-                    {rule.risky ? " (спрошу перед выполнением)" : ""}
+                    {rule.risky ? " (отмечено как опасное)" : ""}
                     {rule.fired > 0 ? `; срабатывало ${rule.fired} раз` : "; ещё не срабатывало"}
                     {/* Границы триггера — до срабатывания, а не после «почему не
                         работает»: «файл может появиться недокачанным» и «за
@@ -584,18 +626,19 @@ export function Schedule() {
                       const bad = checkTrigger(trigger);
                       if (bad.length > 0) return `; не сработает: ${bad.join("; ")}`;
                       const limits = triggerLimits(trigger);
-                      return limits.length > 0 ? `; ${limits.join("; ")}` : "";
+                      return limits.length > 0 ? `; пример ограничений: ${limits.join("; ")}` : "";
                     })()}
                   </Text>
                 </span>
                 <span className={styles.row}>
-                  <Button size="small" appearance="subtle" onClick={() => toggleRule(rule)}>
+                  <Button size="small" appearance="subtle" onClick={() => toggleRule(rule)} disabled={busy}>
                     {rule.on ? "выключить" : "включить"}
                   </Button>
                   <Button
                     size="small"
                     appearance="subtle"
                     aria-label={`удалить правило: ${rule.then}`}
+                    disabled={busy}
                     onClick={() => dropRule(rule)}
                   >
                     удалить
@@ -623,7 +666,7 @@ export function Schedule() {
       {/* Какие «когда» проверяемы — сказано до того, как человек придумает
           правило, которое не сработает. */}
       <details>
-        <summary className={styles.muted}>какие «когда» программа правда видит</summary>
+        <summary className={styles.muted}>примеры событий (пока не отслеживаются)</summary>
         <ul className={styles.list}>
           {([
             { kind: "time", at: 540 } as Trigger,
@@ -633,7 +676,7 @@ export function Schedule() {
           ] as Trigger[]).map((trigger) => (
             <li key={trigger.kind}>
               <Text className={styles.muted}>
-                {describeTrigger(trigger)} — {triggerLimits(trigger)[0]}
+                {describeTrigger(trigger)} — пример ограничений: {triggerLimits(trigger)[0]}
               </Text>
             </li>
           ))}
