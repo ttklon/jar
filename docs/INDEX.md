@@ -139,6 +139,7 @@
 | `rust_prose.py` | — |
 | `rust_strings.py` | — |
 | `sbom.py` | — |
+| `sbom_summary.py` | — |
 | `shortlist.py` | раскладка инвентаризации по доменам |
 | `skills.py` | валидатор скиллов → docs/SKILLS.md |
 | `status.py` | блок состояния в AGENTS.md |

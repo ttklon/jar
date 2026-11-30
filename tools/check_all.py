@@ -105,6 +105,7 @@ STEPS: list[tuple[str, list[str], str]] = [
     # случаи при этом зелены. Сверяем **всю** таблицу с объявленной границей.
     ("policy drift", ["tools/policy_drift.py", "--quiet"], "risk policy did not quietly widen"),
     ("policy screen", ["tools/policy_screen.py", "--check"], "the screen shows the same policy as policy.rs"),
+    ("sbom summary", ["tools/sbom_summary.py", "--check"], "the screen shows the same SBOM as the lockfiles"),
     # План на 500 шагов — тоже данные, и он **уже** расходился: 516 строк при 500
     # номерах, потому что под одним номером стояли исходная формулировка и отчёт.
     # Счёт по строкам завышал знаменатель и занижал числитель. Проверка требует,

@@ -46,7 +46,11 @@ export function reproducible(first: Build, second: Build): { ok: boolean; said: 
 
   const reasons: string[] = [];
   if (first.at !== second.at) reasons.push("в бинарник попало время сборки");
-  if (first.path !== second.path) reasons.push(`в бинарник попал путь сборки «${first.path}»`);
+  if (first.path !== second.path) {
+    // Назван **разошедшийся** путь: «в бинарник попал путь «D:\build»» верно
+    // только если D:\build — тот, которого не ждали. Показать надо оба (D-029).
+    reasons.push(`в бинарник попали разные пути сборки: «${first.path}» и «${second.path}»`);
+  }
   if (reasons.length === 0) reasons.push("разница не в метаданных: скорее всего, порядок файлов или случайность в зависимостях");
 
   return { ok: false, said: `сборки разные: ${reasons.join("; ")}` };

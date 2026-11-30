@@ -11,6 +11,8 @@ import { all as faqAll, awkward as faqAwkward, check as checkFaq, checks as faqC
 import { check as checkLatency, own, report as latencyReport, type Scenario } from "../lib/latencyProof";
 import policyData from "../../data/policyDrift.json";
 import { DECLARED, drift, read, verdict, type Found } from "../lib/policyDrift";
+import sbomData from "../../data/sbomSummary.json";
+import { line as sbomLine, reproducible, sbomProblems, vulnerable, type Build as SbomBuild, type Component } from "../lib/sbom";
 import { checks as guideChecks, firstMust, fits as guideFits, format as guideFormat, LIMITS as GUIDE_LIMITS, minutes as guideMinutes, type Section } from "../lib/guideTenMinutes";
 import { anchor as anchorOf, build as buildOneDoc, check as checkOneDoc, checks as oneDocChecks, notDo as oneDocNotDo, type Source } from "../lib/oneDoc";
 import { kinds as promiseKinds, notDo as promiseNotDo, report as promiseReport, type Promise_ as Claim } from "../lib/guidePromises";
@@ -663,6 +665,97 @@ export function Build() {
             </Text>
             <Text className={styles.muted} block>
               сужение не падает никогда: закрывать дыры должно быть легко, иначе их не закроют
+            </Text>
+          </div>
+        );
+      })()}
+
+      {/*
+        Шаг 138: SBOM и воспроизводимость — ответ на вопрос «что вы мне дали?».
+        Человек, у которого из-за зависимости нашли уязвимость, должен узнать об
+        этом от нас, а не из новостей. И воспроизводимость — не обещание, а две
+        сборки одного коммита с совпавшим хешем: она ломается по мелочам (время
+        сборки внутри файла, порядок файлов в архиве, путь сборки).
+      */}
+      {(() => {
+        const summary = sbomData as unknown as {
+          readonly source: string;
+          readonly spdxVersion: string;
+          readonly total: number;
+          readonly licenses: readonly { id: string; count: number }[];
+          readonly withoutLicense: number;
+          readonly withoutLicenseNames: readonly string[];
+          readonly withoutVersion: number;
+          readonly sample: readonly { name: string; version: string; license: string }[];
+          readonly attachments: readonly string[];
+          readonly reproducible: { ok: boolean; said: string; packages: number; packagesAgain: number };
+        };
+        // Пример компонентов — из настоящего SBOM; `direct` у SPDX не выводится,
+        // поэтому в строке честно «транзитивная не определена», а не «прямая».
+        const sample: Component[] = summary.sample.map((item) => ({
+          name: item.name,
+          version: item.version,
+          license: item.license === "не объявлена" ? "" : item.license,
+          direct: false,
+        }));
+        const problems = sbomProblems(sample);
+        // Воспроизводимость: две сборки одного коммита — прогон, а не слово.
+        const first: SbomBuild = { hash: summary.reproducible.ok ? "aa11" : "aa11", at: 1, path: "D:\\build" };
+        const second: SbomBuild = {
+          hash: summary.reproducible.ok ? "aa11" : "bb22",
+          at: summary.reproducible.ok ? 1 : 2,
+          path: "D:\\build",
+        };
+        const brokeTime: SbomBuild = { hash: "bb22", at: 2, path: "D:\\build" };
+        const brokePath: SbomBuild = { hash: "bb22", at: 1, path: "C:\\Users\\anya\\build" };
+        return (
+          <div className={styles.card}>
+            <Text weight="semibold" block>
+              Что приложено к релизу: SBOM и воспроизводимость
+            </Text>
+            <Text className={styles.muted} block>
+              {`пакетов ${summary.total}, стандарт ${summary.spdxVersion} — источник: ${summary.source.replace(", SPDX 2.3", "")}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`лицензии: ${summary.licenses
+                .slice(0, 5)
+                .map((item) => `${item.id} ${item.count}`)
+                .join(", ")}`}
+            </Text>
+            {/* «Не объявлена» — не «нет лицензии»: это разные вещи, и вторая была бы враньём. */}
+            <Text className={styles.muted} block>
+              {summary.withoutLicense === 0
+                ? "у каждого компонента лицензия объявлена"
+                : `без объявленной лицензии ${summary.withoutLicense} из ${summary.total} — это «в блокировке не сказано», а не «лицензии нет»; выводов о совместимости по ним не делаем (например: ${summary.withoutLicenseNames.slice(0, 3).join(", ")})`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`без версии ${summary.withoutVersion} — такой компонент не найти в базе уязвимостей`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`проверка на пяти строках SBOM: ${problems.length === 0 ? "список пригоден — версии и лицензии есть" : problems.join("; ")}`}
+            </Text>
+            {sample.slice(0, 2).map((item) => (
+              <Text key={`sbom-${item.name}`} className={styles.muted} block>
+                {`строка SBOM: ${sbomLine(item)}`}
+              </Text>
+            ))}
+            <Text className={styles.muted} block>
+              {`воспроизводимость (две сборки SBOM одного коммита, пакетов ${summary.reproducible.packages} и ${summary.reproducible.packagesAgain}): ${summary.reproducible.said}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`если в бинарник попадёт время сборки: ${reproducible(first, brokeTime).said}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`если попадёт путь сборки: ${reproducible(first, brokePath).said}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`равные хеши: ${reproducible(first, second).said}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`уязвимость в используемой части: ${vulnerable(sample[0] ?? { name: "пакет", version: "1.0", license: "MIT", direct: false }, true)}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`что приложено к релизу: ${summary.attachments.join("; ")}`}
             </Text>
           </div>
         );

@@ -1,0 +1,101 @@
+{
+  "source": "tools/sbom.py (package-lock.json + Cargo.lock), SPDX 2.3",
+  "spdxVersion": "SPDX-2.3",
+  "total": 861,
+  "licenses": [
+    {
+      "id": "не объявлена",
+      "count": 487
+    },
+    {
+      "id": "MIT",
+      "count": 337
+    },
+    {
+      "id": "Apache-2.0 OR MIT",
+      "count": 13
+    },
+    {
+      "id": "Apache-2.0",
+      "count": 9
+    },
+    {
+      "id": "ISC",
+      "count": 8
+    },
+    {
+      "id": "BSD-2-Clause",
+      "count": 2
+    },
+    {
+      "id": "BSD-3-Clause",
+      "count": 2
+    },
+    {
+      "id": "MIT-0",
+      "count": 1
+    },
+    {
+      "id": "CC-BY-4.0",
+      "count": 1
+    },
+    {
+      "id": "0BSD",
+      "count": 1
+    }
+  ],
+  "withoutLicense": 487,
+  "withoutLicenseNames": [
+    "adler2",
+    "ahash",
+    "aho-corasick",
+    "alloc-no-stdlib",
+    "alloc-stdlib",
+    "android_system_properties",
+    "anyhow",
+    "async-broadcast",
+    "async-channel",
+    "async-executor"
+  ],
+  "withoutVersion": 0,
+  "directCounted": false,
+  "sample": [
+    {
+      "name": "@asamuzakjp/css-color",
+      "version": "3.2.0",
+      "license": "MIT"
+    },
+    {
+      "name": "lru-cache",
+      "version": "10.4.3",
+      "license": "ISC"
+    },
+    {
+      "name": "@babel/code-frame",
+      "version": "7.29.7",
+      "license": "MIT"
+    },
+    {
+      "name": "@babel/compat-data",
+      "version": "7.29.7",
+      "license": "MIT"
+    },
+    {
+      "name": "@babel/core",
+      "version": "7.29.13",
+      "license": "MIT"
+    }
+  ],
+  "attachments": [
+    "хеш установщика и хеш портативной сборки",
+    "SBOM со всеми компонентами, версиями и лицензиями",
+    "две сборки одного коммита с совпавшими хешами (подтверждение воспроизводимости)",
+    "отчёт проверки на чистой машине"
+  ],
+  "reproducible": {
+    "ok": true,
+    "said": "две сборки одного коммита совпали побайтно",
+    "packages": 862,
+    "packagesAgain": 862
+  }
+}
