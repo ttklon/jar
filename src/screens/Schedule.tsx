@@ -18,6 +18,15 @@ import { row as scheduleRow } from "../lib/scheduleScreen";
 import { EveryDayCard } from "../components/EveryDayCard";
 import { line as missedLine, type Policy } from "../lib/catchUp";
 import {
+  AWAY_MS,
+  bundle as noticeBundle,
+  forbidden as noticeForbidden,
+  notify,
+  onReturn as noticeOnReturn,
+  text as noticeText,
+  type Outcome as NoticeOutcome,
+} from "../lib/resultNotice";
+import {
   awake,
   deferred as nightDeferred,
   isNight,
@@ -707,6 +716,54 @@ export function Schedule() {
             </ul>
             <Text className={styles.muted} block>
               {`человек за компьютером в 3 ночи: ${awake(3 * 60, 30_000) ? "у экрана — ночные правила к нему не относятся, он может подтвердить" : "отошёл — действуют ночные правила"}; если не трогал мышь полчаса: ${awake(3 * 60, 30 * 60_000) ? "у экрана" : "отошёл"}`}
+            </Text>
+          </div>
+        );
+      })()}
+
+      {/*
+        Шаг 144: уведомление о результате — по человеку, а не по делу. Дело,
+        которое сделалось и не сказало, — то же, что несделанное. Но и
+        уведомление, которое приходит всегда, перестают читать: «всегда» значит
+        «ничего важного».
+      */}
+      {(() => {
+        const atDesk = { idleMs: 30_000, foreground: true };
+        const away = { idleMs: AWAY_MS + 60_000, foreground: false };
+        const nearby = { idleMs: 60_000, foreground: false };
+        const outcomes: readonly NoticeOutcome[] = ["done", "failed", "skipped"];
+        return (
+          <div className={styles.card}>
+            <Text weight="semibold" block>
+              Уведомление о результате: когда молчать, а когда сказать
+            </Text>
+            {outcomes.map((outcome) => {
+              const here = notify(outcome, atDesk);
+              const far = notify(outcome, away);
+              return (
+                <Text key={`notice-${outcome}`} className={styles.muted} block>
+                  {`${outcome === "done" ? "сделано" : outcome === "failed" ? "ошибка" : "пропущено"} — у экрана: ${here.show ? "показать" : "молчать"} (${here.why}); отошёл на десять минут: ${far.show ? "показать" : "молчать"} (${far.why})`}
+                </Text>
+              );
+            })}
+            <Text className={styles.muted} block>
+              {`человек рядом, но окно не на переднем плане: ${notify("done", nearby).show ? "показать" : "молчать"} — ${notify("done", nearby).why}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`текст результата: ${noticeText("done", "уборка загрузок", "освободилось 1,2 ГБ")}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`ошибка — с предложением открыть: ${noticeText("failed", "уборка загрузок", "папка занята")}`}
+            </Text>
+            {/* Три дела в одну минуту — три уведомления уже стена. Одно со списком. */}
+            <Text className={styles.muted} block>
+              {`три дела разом → ${noticeBundle(["уборка загрузок: 1,2 ГБ", "отчёт: сохранён", "обновление: проверено"])}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`когда человек вернулся: ${noticeOnReturn(["уборка загрузок", "отчёт"])}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`чего уведомление не делает: ${noticeForbidden().join("; ")}`}
             </Text>
           </div>
         );
