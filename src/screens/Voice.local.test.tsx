@@ -1790,6 +1790,43 @@ describe("локальное распознавание на экране", () =
     expect(screen.queryByRole("button", { name: "Запустить движок и разобрать эту фразу" })).toBeNull();
   });
 
+  /** D-038, шаг 154: ошибка контекста не превращается в «не умею». */
+  it("при отказе памяти для модели не записывает задачу на обучение и позволяет повторить", async () => {
+    const failure = "не удалось прочитать ответы из памяти для модели; вопрос модели не отправлен. Повторите попытку";
+    vi.mocked(think).mockRejectedValueOnce(failure).mockResolvedValueOnce(null as never);
+    render(<Voice onOpen={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "необычная задача" } });
+    fireEvent.click(screen.getByText("Найти"));
+    await waitFor(() => expect(screen.getByText(new RegExp(failure))).toBeTruthy());
+    expect(requestLearning).not.toHaveBeenCalled();
+    expect(runPlan).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Найти"));
+    await waitFor(() => expect(think).toHaveBeenCalledTimes(2));
+  });
+
+  it("ошибка сборки вопроса не показывает пустой контекст и повтор собирает вопрос", async () => {
+    vi.mocked(modelPrompt).mockRejectedValueOnce("не удалось прочитать ответы из памяти для модели; вопрос модели не отправлен. Повторите попытку")
+      .mockResolvedValueOnce("Задача и сохранённые ответы");
+    render(<Voice onOpen={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "особенная задача" } });
+    fireEvent.click(screen.getByText("Что спросим у модели"));
+    await screen.findByText(/Не удалось собрать вопрос к модели: не удалось прочитать ответы/);
+    expect(screen.queryByText(/Модели уйдёт ровно это/)).toBeNull();
+    fireEvent.click(screen.getByText("Что спросим у модели"));
+    await screen.findByText("Задача и сохранённые ответы");
+    expect(screen.queryByText(/Не удалось собрать вопрос к модели/)).toBeNull();
+  });
+
+  it("прямой вопрос модели показывает отказ памяти и не выдаёт предложение", async () => {
+    vi.mocked(think).mockRejectedValueOnce("не удалось прочитать ответы из памяти для модели; вопрос модели не отправлен. Повторите попытку");
+    render(<Voice onOpen={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "особенная задача" } });
+    fireEvent.click(screen.getByText("Спросить модель"));
+    await screen.findByText(/не удалось прочитать ответы из памяти для модели/);
+    expect(runPlan).not.toHaveBeenCalled();
+    expect(requestLearning).not.toHaveBeenCalled();
+  });
+
   it("показывает по просьбе, что именно уйдёт модели", async () => {
     render(<Voice onOpen={() => {}} />);
     await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());

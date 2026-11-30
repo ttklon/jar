@@ -1239,7 +1239,7 @@ export const voice = {
   modelPromptShow: "Что спросим у модели",
   modelPromptHide: "Скрыть вопрос к модели",
   modelPromptTitle: "Модели уйдёт ровно это — задача, окно, память и найденные руки:",
-  modelPromptNone: "вопрос к модели собирает только приложение",
+  modelPromptNone: "Не удалось собрать вопрос к модели",
   contextUsing: (name: string) => `подсказки про это: ${name}`,
   contextUsingSpoken: (name: string) => `Смотрю, что у вас перед глазами: ${name}. Сначала показываю то, что про это.`,
   ceilings: (summary: string, note: string) => `потолки запуска: ${summary}. ${note}`,

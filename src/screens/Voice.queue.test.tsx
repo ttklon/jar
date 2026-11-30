@@ -507,6 +507,29 @@ describe("очередь дел на экране", () => {
     );
   });
 
+  /** D-038, шаг 154: ошибка памяти при продолжении — не молчание модели. */
+  it("очередь называет отказ памяти и не придумывает продолжение", async () => {
+    vi.mocked(draftPlan).mockResolvedValue(safePlan as never);
+    vi.mocked(runPlan).mockResolvedValue({ goal: "первое дело", steps: [], stopped: null, run_id: 1 } as never);
+    vi.mocked(think)
+      .mockResolvedValueOnce({
+        prompt: "…", answer: "…",
+        proposal: { Split: { goal: "наведи порядок", deeds: ["первое дело"], why: "одна работа" } },
+        plan: null, learning: null, deeds: ["первое дело"], problem: null,
+      } as never)
+      .mockRejectedValueOnce("не удалось прочитать ответы из памяти для модели; вопрос модели не отправлен. Повторите попытку");
+    render(<Voice onOpen={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "наведи порядок" } });
+    fireEvent.click(screen.getByText("Спросить модель"));
+    await screen.findByText(/разложил/);
+    fireEvent.click(screen.getByText("Поставить все в очередь"));
+    fireEvent.click(screen.getByText("Работать без меня"));
+    await screen.findByText(/не удалось прочитать ответы из памяти для модели/);
+    expect(runPlan).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/модель не сказала, что делать дальше/)).toBeNull();
+  });
+
   it("очереди нужен движок, а файлов нет — это не «модель промолчала» и не скачивание", async () => {
     vi.mocked(draftPlan).mockResolvedValue(safePlan as never);
     vi.mocked(runPlan).mockResolvedValue({

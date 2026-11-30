@@ -90,6 +90,7 @@ import { neverDones as rightsNever, countWords as rightsCount, RULES as rightsRu
 import { consentCanRun, consentPositions, isSpokenConsent, keepsPendingPlan } from "../lib/consent";
 import { installedEngine, isEngineDown } from "../lib/engineReady";
 import { followUpQuery, isFollowUp } from "../lib/followUp";
+import { isModelMemoryError } from "../lib/modelMemoryError";
 import { isSpokenStop } from "../lib/spoken";
 import { createSpeechQueue } from "../lib/speechQueue";
 import { createAudioMachine } from "../lib/audio";
@@ -1582,7 +1583,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
      * Возвращается не только «сколько добавил», но и «почему не добавил»: молчаливая
      * остановка неотличима от поломки, а человек в этот момент, скорее всего, не у экрана.
      */
-    const continueGoals = async (): Promise<{ added: number; why: string | null }> => {
+    const continueGoals = async (): Promise<{ added: number; why: string | null; memoryError?: boolean }> => {
       if (queueStopRef.current) return { added: 0, why: null };
       // Читаем то, что лежит сейчас: человек мог убрать дело или вернуть его в руки.
       items = queueRef.current;
@@ -1649,7 +1650,9 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         } catch (reason: unknown) {
           const message = reason instanceof Error ? reason.message : String(reason);
           // Отказ движка — не «модель промолчала»: очередь иначе выдумает тупик.
-          if (!isEngineDown(message)) {
+          if (isModelMemoryError(message)) {
+            return { added, why: `по цели «${origin}»: ${message}`, memoryError: true };
+          } else if (!isEngineDown(message)) {
             answer = null;
           } else {
             const key = `queue:${origin}`;
@@ -1673,6 +1676,9 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
                 answer = await think(query, null);
               } catch (again: unknown) {
                 const againMessage = again instanceof Error ? again.message : String(again);
+                if (isModelMemoryError(againMessage)) {
+                  return { added, why: `по цели «${origin}»: ${againMessage}`, memoryError: true };
+                }
                 why = isEngineDown(againMessage)
                   ? voice.engineDown
                   : `модель не сказала, что делать дальше по цели «${origin}»: новых дел не выдумываю`;
@@ -1822,6 +1828,11 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         // Дела кончились, а цели могли остаться. Спрашиваем модель про следующие дела —
         // это и есть «не останавливаться, пока не скажут стоп», но со счётом в руках.
         const more = await continueGoals();
+        // Даже если другая цель уже добавила дела, отказ памяти должен остаться виден.
+        if (more.memoryError) {
+          setQueueIdle(more.why);
+          break;
+        }
         if (more.added > 0) continue;
 
         setQueueIdle(more.why ?? decision.reason);
@@ -2401,6 +2412,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
               return;
             }
             setThinkError(message);
+            // Ошибка памяти не доказывает отсутствие умения и не повод записать обучение.
+            if (isModelMemoryError(message)) return;
             answered = null;
           }
           if (request !== searchRequestRef.current) return;

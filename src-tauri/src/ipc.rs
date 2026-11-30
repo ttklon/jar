@@ -1457,6 +1457,15 @@ pub async fn say(state: State<'_, AppState>, question: String) -> Result<String,
     crate::reply::speakable(&answered)
 }
 
+/// Ответы для модели: при сбое нельзя молча отправить неполный контекст.
+/// Сообщение без содержимого памяти также узнаётся экраном при обработке отказа.
+pub(crate) fn model_memory_facts(memory: &Memory) -> Result<Vec<(String, String)>, String> {
+    let facts = memory.checked_facts_with_prefix("вопрос:").map_err(|_| {
+        "не удалось прочитать ответы из памяти для модели; вопрос модели не отправлен. Повторите попытку".to_string()
+    })?;
+    Ok(facts.into_iter().take(intent::MAX_FACTS).collect())
+}
+
 /// Спросить модель, что делать. Ничего не выполняет.
 ///
 /// Ошибки разделены: «движок не запущен» (надо запустить), «движок не отвечает» (умер),
@@ -1482,12 +1491,7 @@ pub async fn think(
     };
 
     let found = planner::plan(&inner.registry, &query, intent::MAX_CANDIDATES);
-    let facts = inner
-        .memory
-        .facts_with_prefix("вопрос:")
-        .into_iter()
-        .take(intent::MAX_FACTS)
-        .collect::<Vec<_>>();
+    let facts = model_memory_facts(&inner.memory)?;
     let prompt = intent::prompt(&query, around.as_ref(), &facts, &intent::candidates(&found));
 
     // Разговор блокирующий: ждать модель надо вне потока интерфейса, иначе окно замрёт.
@@ -1592,17 +1596,12 @@ pub fn model_prompt(
     state: State<'_, AppState>,
     query: String,
     around: Option<intent::Around>,
-) -> String {
+) -> Result<String, String> {
     let inner = &state.inner;
     let found = planner::plan(&inner.registry, &query, intent::MAX_CANDIDATES);
-    let facts = inner
-        .memory
-        .facts_with_prefix("вопрос:")
-        .into_iter()
-        .take(intent::MAX_FACTS)
-        .collect::<Vec<_>>();
+    let facts = model_memory_facts(&inner.memory)?;
 
-    intent::prompt(&query, around.as_ref(), &facts, &intent::candidates(&found))
+    Ok(intent::prompt(&query, around.as_ref(), &facts, &intent::candidates(&found)))
 }
 
 /// Что лежит в папке моделей.
