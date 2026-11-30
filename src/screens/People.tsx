@@ -3,6 +3,8 @@ import { Button, Input, makeStyles, Spinner, Text, tokens } from "@fluentui/reac
 import { engineStatus, isTauri, memoryRuns, people, personAdd, personRemove, personSwitch } from "../ipc";
 import type { PeopleBook, RunRecord } from "../ipc";
 import { ask as askWho, need as needWho, after as afterWho } from "../lib/whoNow";
+import { edit as factEdit, editPreference, willDo as willDoEdit } from "../lib/factEdit";
+import type { Preference } from "../lib/preferences";
 import { absent as localAbsent, contents as localContents, worksOffline } from "../lib/localProfile";
 import { entry as journalEntry } from "../lib/whoAsked";
 import { may as personMay } from "../lib/personRights";
@@ -1000,6 +1002,46 @@ export function People() {
           {said}
         </Text>
       ) : null}
+
+      {/*
+        Шаг 147: факт можно поправить, а не только удалить. Экран памяти знал одну
+        кнопку — «удалить», и это честно только пока жизнь не меняется. Папка
+        переехала с D:\Отчёты на D:\Отчёты 2024, и единственным способом было
+        стереть привычку и ждать двух повторов заново. Обычная правка переносит
+        счётчик и причину; при слиянии остаётся причина существующего факта.
+      */}
+      <div className={styles.card}>
+        <Text weight="semibold" block>Пример: поправить факт, а не стереть его</Text>
+        <Text className={styles.muted} block>Это пример; факты в вашей памяти здесь не меняются.</Text>
+        {(() => {
+          const memory: readonly Preference[] = [
+            { kind: "folder", value: "D:\\Отчёты", times: 7, last: 1, why: "вы открывали её семь раз" },
+            { kind: "folder", value: "D:\\Отчёты 2024", times: 2, last: 2, why: "два раза подряд" },
+          ];
+          const before = willDoEdit({ label: "D:\\Отчёты", times: 7 }, "D:\\Отчёты 2024");
+          const empty = willDoEdit({ label: "D:\\Отчёты", times: 7 }, "  ");
+          const merged = editPreference({ id: "folder:D:\\Отчёты", value: "D:\\Отчёты 2024" }, memory);
+          // Регистр — не новый факт: «d:\отчёты» и «D:\Отчёты» одна папка, и
+          // правка регистра не должна стирать привычку.
+          const same = editPreference({ id: "folder:D:\\Отчёты", value: "d:\\отчёты" }, memory);
+          const missing = editPreference({ id: "folder:E:\\нет", value: "E:\\есть" }, memory);
+          // `edit` — та же правка, но по обоим спискам сразу: предпочтения и способы.
+          const both = factEdit({ id: "folder:D:\\Отчёты", value: "D:\\Отчёты 2024" }, memory, []);
+          return (
+            <>
+              <Text className={styles.muted} block>{`до правки: ${before}`}</Text>
+              <Text className={styles.muted} block>{`пустое значение: ${empty}`}</Text>
+              <Text className={styles.muted} block>{`после правки: ${merged.said}`}</Text>
+              <Text className={styles.muted} block>
+                {`два факта про одну папку — вопрос «чему верить» там, где его нет: объединено — ${merged.merged ? "да" : "нет"}; привычек осталось ${merged.preferences.length}`}
+              </Text>
+              <Text className={styles.muted} block>{`правка только регистра: ${same.said}`}</Text>
+              <Text className={styles.muted} block>{`правка того, чего нет: ${missing.said}`}</Text>
+              <Text className={styles.muted} block>{`та же правка по обоим спискам: ${both.ok ? "получилось" : "нет"} — ${both.said}`}</Text>
+            </>
+          );
+        })()}
+      </div>
     </div>
   );
 }
