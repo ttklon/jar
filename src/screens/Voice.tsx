@@ -72,6 +72,8 @@ import { needsDryFirst as dryNeedsFirst, report as dryReport, type Step as DrySt
 import { line as signatureLine } from "../lib/signature";
 import { items as undoItemsList, summary as undoItemsSummary } from "../lib/undoItems";
 import { executable as launchExecutable, line as launchLine, needsAsk as launchNeedsAsk, origin as launchOrigin } from "../lib/launchOrigin";
+import { fits as hintFits, hint as buildHint, MAX_TERMS, sayHint } from "../lib/dictHint";
+import { KNOWN } from "../lib/context";
 import { allow as netAllow, askBefore as netAskBefore, say as netSay } from "../lib/networkAllow";
 import {
   exits as outboundExits,
@@ -7424,6 +7426,48 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           </div>
         );
       })()}
+
+      {/*
+        Шаг 146: словарь реестра подсказывает распознавателю имена программ.
+        Человек произносит единственное важное слово фразы — имя программы, — и
+        именно его слышат неправильно: «эксель» → «и к сердцу», «блокнот» → «блок
+        нот». Но подсказка — не приказ: она небольшая и не засоряет фразу частыми
+        словами, иначе начнёт перетягивать на себя чужую речь.
+      */}
+      <div className={styles.section}>
+        <Text className={styles.title}>Подсказка распознавателю: имена программ, а не все слова</Text>
+        {(() => {
+          const fromWindow = buildHint(KNOWN, "excel.exe", ["гугл таблицы"]);
+          const fromAll = buildHint(KNOWN, null);
+          // Частые слова не должны попадать в подсказку: «файл» и «текст» и так
+          // знает любой распознаватель, а вес в подсказке они забирают.
+          const noisy = WORDS_TO_AVOID.filter((w) => fromAll.terms.some((t) => t.toLowerCase() === w));
+          return (
+            <>
+              <Text className={styles.note}>
+                {`программа перед человеком — слова её: ${sayHint(fromWindow) ?? "нечего подсказать"}`}
+              </Text>
+              <Text className={styles.note}>
+                {`программы не видно — берём знакомые имена: ${sayHint(fromAll) ?? "нечего подсказать"}`}
+              </Text>
+              <Text className={styles.note}>
+                {`сколько терминов: ${fromAll.terms.length} из ${MAX_TERMS} — ${hintFits(fromAll) ? "в пределах: длинный список заставляет распознаватель слышать то, чего нет" : "перебор"}`}
+              </Text>
+              <Text className={styles.note}>
+                {noisy.length === 0
+                  ? "частых слов в подсказке нет: «файл», «текст», «сообщени» отброшены — иначе они перетягивают чужую речь"
+                  : `в подсказку просочились частые слова: ${noisy.join(", ")}`}
+              </Text>
+              <Text className={styles.note}>
+                {`своё слово человек ставит первым: «${fromWindow.terms.at(0) ?? "—"}» — он добавил его, потому что его не слышат`}
+              </Text>
+            </>
+          );
+        })()}
+      </div>
     </div>
   );
 }
+
+/** Частые слова из словаря, которым не место в подсказке (шаг 146). */
+const WORDS_TO_AVOID: readonly string[] = ["файл", "текст", "сообщени"];
