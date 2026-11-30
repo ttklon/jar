@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { makeStyles, Text, tokens } from "@fluentui/react-components";
+import { atStart, auditSteps, backupName, migrations, tooNewText } from "../lib/schemaVersion";
 import { dataPlaces, dataTotals } from "../ipc";
 import type { DataPlace, DataTotals } from "../ipc";
 import { places } from "../i18n/ru";
@@ -152,6 +153,56 @@ export function DataPlaces() {
             ))}
           </>
         )}
+      </div>
+
+      {/*
+        Шаг 139: номер схемы в файле данных. Без него откат на старую версию —
+        тихая порча: программа открывается, **молча переписывает** файл и теряет
+        новые поля, а через неделю выясняется, что память повреждена. Поэтому
+        номер лежит в файле, а не угадывается по полям: файлы читают люди и
+        правят руками.
+      */}
+      <div className={styles.totals}>
+        <Text weight="semibold" block>
+          Схема данных: что будет при откате и обновлении
+        </Text>
+        {(() => {
+          const cases = [
+            { what: "файл той же версии", found: { schema: 3, supported: 3 } },
+            { what: "файл старее (после обновления)", found: { schema: 2, supported: 3 } },
+            { what: "файл новее (после отката)", found: { schema: 4, supported: 3 } },
+            { what: "номера нет (правка руками)", found: { schema: 0, supported: 3 } },
+          ];
+          const steps = migrations(2, 5);
+          return (
+            <>
+              {cases.map((one) => {
+                const got = atStart(one.found);
+                return (
+                  <Text key={one.what} className={styles.muted} block>
+                    {`${one.what}: ${got.said}`}
+                  </Text>
+                );
+              })}
+              <Text className={styles.muted} block>
+                {`миграция 2 → 5 идёт шагами: ${steps.map((from) => `${from}→${from + 1}`).join(", ")} — прыжок через версию теряет поле из промежуточной`}
+              </Text>
+              <Text className={styles.muted} block>
+                {`проверка шагов: ${
+                  auditSteps([...steps, 5]).length === 0
+                    ? "шаги по порядку, через версию не прыгают"
+                    : auditSteps([...steps, 5]).join("; ")
+                }`}
+              </Text>
+              <Text className={styles.muted} block>
+                {`копия перед миграцией: ${backupName("memory.json", 2)} — в имени видно, из какой схемы`}
+              </Text>
+              <Text className={styles.muted} block>
+                {`что сказать при откате: ${tooNewText({ schema: 4, supported: 3 })}`}
+              </Text>
+            </>
+          );
+        })()}
       </div>
     </div>
   );

@@ -73,7 +73,10 @@ export function backupName(file: string, schema: number): string {
   const dot = file.lastIndexOf(".");
   const base = dot === -1 ? file : file.slice(0, dot);
   const ext = dot === -1 ? "" : file.slice(dot);
-  return `${base}-схема-${schema}.bak${ext}`;
+  // Расширение остаётся последним: `memory-схема-2.bak.json` — это JSON, но
+  // `memory-схема-2.json.bak` открывается двойным щелчком, а `.bak.json` — нет,
+  // и копию, до которой не добраться, нельзя считать копией (D-030).
+  return `${base}-схема-${schema}${ext}.bak`;
 }
 
 /**
