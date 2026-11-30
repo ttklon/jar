@@ -145,15 +145,16 @@ function line(item: ScheduleRow): string {
 export function Schedule() {
   const styles = useStyles();
   const [items, setItems] = useState<ScheduleRow[] | null>(null);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const scheduleRequest = useRef(0);
   const [rules, setRules] = useState<WhenThenRow[] | null>(null);
   const [phraseWhen, setPhraseWhen] = useState("");
   /**
    * Условие «только если…» (шаг 87).
    *
    * Правило `plainCondition` разбирало фразу и умело проверять условие, но
-   * экран его не спрашивал: человек писал «отчёт каждый день в 9, только если
-   * места меньше 10 %», и условие молча пропадало — правило срабатывало
-   * всегда, хотя человек сказал «только если».
+   * поле показывает разбор, но ядро пока не хранит условие. Пока это не
+   * подключено, создание расписания с заполненным условием запрещено.
    */
   const [conditionText, setConditionText] = useState("");
   /** Что видно про условие: разобрано ли оно и что было бы сейчас. */
@@ -164,9 +165,26 @@ export function Schedule() {
   const [busy, setBusy] = useState(false);
   const tauri = isTauri();
 
-  const load = useCallback(() => {
-    scheduleList();
+  const reloadSchedules = useCallback(() => {
+    const request = ++scheduleRequest.current;
+    setItems(null);
+    setScheduleError(null);
+    schedules()
+      .then((got) => {
+        if (request === scheduleRequest.current) setItems(got);
+      })
+      .catch((reason: unknown) => {
+        if (request !== scheduleRequest.current) return;
+        setScheduleError(reason instanceof Error ? reason.message : String(reason));
+      });
   }, []);
+
+  const load = useCallback(() => {
+    whenThenRules()
+      .then((got) => setRules(got))
+      .catch(() => setRules([]));
+    reloadSchedules();
+  }, [reloadSchedules]);
 
   /**
    * Факты для проверки условия.
@@ -207,21 +225,33 @@ export function Schedule() {
     }`;
   }, []);
 
-  function scheduleList() {
-    whenThenRules()
-      .then((got) => setRules(got))
-      .catch(() => setRules([]));
-    schedules()
-      .then((got) => setItems(got))
-      .catch((reason: unknown) => {
-        setBad(true);
-        setSaid(reason instanceof Error ? reason.message : String(reason));
-      });
-  }
+  useEffect(() => {
+    load();
+    return () => { scheduleRequest.current += 1; };
+  }, [load]);
 
-  useEffect(load, [load]);
+  const scheduleMutationError = (reason: unknown) => {
+    const message = reason instanceof Error ? reason.message : String(reason);
+    if (message.startsWith("не удалось прочитать файл расписаний:") ||
+        message.startsWith("файл расписаний повреждён") ||
+        message.startsWith("список расписаний недоступен:")) {
+      scheduleRequest.current += 1;
+      setItems(null);
+      setScheduleError(message);
+    } else {
+      setBad(true);
+      setSaid(message);
+    }
+  };
 
   const add = () => {
+    // Не меняем неизвестный список, даже если действие вызвали до рендера кнопки.
+    if (busy || items === null || scheduleError !== null) return;
+    if (conditionText.trim() !== "") {
+      setBad(true);
+      setSaid("Условие пока не сохраняется: расписание не добавлено. Уберите условие, только если оно вам не нужно.");
+      return;
+    }
     // Разбор — правило. Непонятная фраза не превращается в «наверное, в 9».
     const parsed = parse(phrase);
     if (!parsed.ok) {
@@ -243,27 +273,17 @@ export function Schedule() {
         setItems(got);
         setPhrase("");
         const when = wanted.at === "hourly" ? "каждый час" : `каждый день в ${clockText(minute)}`;
-        // Условие не отправляем молча: если оно не понято, правило не должно
-        // срабатывать «всегда» — человек сказал «только если».
-        const condition = conditionText.trim();
-        const line = readCondition(condition);
         setSaid(
           [
             `добавлено: ${when} — ${wanted.what}`,
             night ?? "",
             confirm(wanted),
-            condition === ""
-              ? ""
-              : `условие: ${line ?? "не понято — правило не сработает, пока условие не названо понятно"}`,
           ]
             .filter((part) => part !== "")
             .join("\n"),
         );
       })
-      .catch((reason: unknown) => {
-        setBad(true);
-        setSaid(reason instanceof Error ? reason.message : String(reason));
-      })
+      .catch(scheduleMutationError)
       .finally(() => setBusy(false));
   };
 
@@ -327,6 +347,9 @@ export function Schedule() {
   };
 
   const toggle = (item: ScheduleRow) => {
+    if (busy || items === null || scheduleError !== null) return;
+    setBusy(true);
+    setBad(false);
     schedulePause(item.id, !item.paused)
       .then((got) => {
         setItems(got);
@@ -336,10 +359,8 @@ export function Schedule() {
             : `«${item.what}» на паузе: срабатывать не будет, история и доверие сохранятся`,
         );
       })
-      .catch((reason: unknown) => {
-        setBad(true);
-        setSaid(reason instanceof Error ? reason.message : String(reason));
-      });
+      .catch(scheduleMutationError)
+      .finally(() => setBusy(false));
   };
 
   /**
@@ -350,28 +371,30 @@ export function Schedule() {
    * частое — пропускать, опасное — спрашивать.
    */
   const setPolicy = (item: ScheduleRow, policy: Policy) => {
+    if (busy || items === null || scheduleError !== null) return;
+    setBusy(true);
+    setBad(false);
     schedulePolicy(item.id, policy)
       .then((got) => {
         setItems(got);
         // Слова — правила `catchUp`: экран не сочиняет своё объяснение.
         setSaid(missedLine({ what: item.what, policy, dangerous: false, missed: 1 }));
       })
-      .catch((reason: unknown) => {
-        setBad(true);
-        setSaid(reason instanceof Error ? reason.message : String(reason));
-      });
+      .catch(scheduleMutationError)
+      .finally(() => setBusy(false));
   };
 
   const cancel = (item: ScheduleRow) => {
+    if (busy || items === null || scheduleError !== null) return;
+    setBusy(true);
+    setBad(false);
     scheduleRemove(item.id)
       .then((got) => {
         setItems(got);
         setSaid(`отменено: «${item.what}» (${item.when})`);
       })
-      .catch((reason: unknown) => {
-        setBad(true);
-        setSaid(reason instanceof Error ? reason.message : String(reason));
-      });
+      .catch(scheduleMutationError)
+      .finally(() => setBusy(false));
   };
 
   return (
@@ -388,9 +411,12 @@ export function Schedule() {
         </Text>
       </div>
 
+      <Text className={styles.muted} block>
+        Расписания здесь сохраняются, но их автоматический запуск пока не подключён. Условия из поля ниже не сохраняются и не проверяются при запуске.
+      </Text>
       {!tauri ? (
         <Text className={styles.muted}>
-          в браузере расписаний нет: список и запуск ведёт приложение, здесь показывать нечего
+          в браузере расписаний нет: список ведёт приложение, здесь показывать нечего
         </Text>
       ) : null}
 
@@ -402,7 +428,7 @@ export function Schedule() {
           value={phrase}
           onChange={(_, data) => setPhrase(data.value)}
         />
-        <Button onClick={add} disabled={busy || !tauri}>
+        <Button onClick={add} disabled={busy || !tauri || items === null || scheduleError !== null}>
           добавить
         </Button>
       </div>
@@ -430,11 +456,16 @@ export function Schedule() {
       ) : null}
       {conditionText.trim() !== "" && conditionLine === null ? (
         <Text className={styles.muted}>
-          условие будет записано словами: пока оно не понято, правило не сработает молча
+          условие пока не сохраняется вместе с расписанием
         </Text>
       ) : null}
 
-      {items === null ? (
+      {scheduleError !== null ? (
+        <div role="alert">
+          <Text className={styles.muted} block>{`Не удалось прочитать расписания: ${scheduleError}. Изменение списка недоступно до повторного чтения.`}</Text>
+          <Button size="small" onClick={reloadSchedules}>Прочитать расписания снова</Button>
+        </div>
+      ) : items === null ? (
         <div role="status" aria-live="polite">
           <Spinner size="tiny" />
           <Text className={styles.muted}> читаю расписания…</Text>
@@ -465,19 +496,21 @@ export function Schedule() {
                     aria-label={`если компьютер спал: ${item.what}`}
                     className={styles.muted}
                     value={item.policy === "" ? "ask" : item.policy}
+                    disabled={busy}
                     onChange={(event) => setPolicy(item, event.target.value as Policy)}
                   >
                     <option value="ask">спрошу, когда включится</option>
                     <option value="catchUp">сделаю один раз, а не все пропущенные</option>
                     <option value="skip">пропущу до следующего раза</option>
                   </select>
-                  <Button size="small" appearance="subtle" onClick={() => toggle(item)}>
+                  <Button size="small" appearance="subtle" onClick={() => toggle(item)} disabled={busy}>
                     {item.paused ? "продолжить" : "пауза"}
                   </Button>
                   <Button
                     size="small"
                     appearance="subtle"
                     aria-label={`отменить: ${item.what}`}
+                    disabled={busy}
                     onClick={() => cancel(item)}
                   >
                     отменить

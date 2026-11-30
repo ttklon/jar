@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Schedule } from "./Schedule";
+import { schedules, scheduleAdd } from "../ipc";
 
 /**
  * Экран «Расписание» (шаги 321 и 327).
@@ -31,12 +32,12 @@ vi.mock("../ipc", () => ({
   // «Каждый день» ищет последнее выполненное дело — без дел кнопки нет, и это
   // правильное поведение, а не ошибка мока.
   memoryRuns: async () => [],
-  schedules: async () => rows,
-  scheduleAdd: async (what: string, cadence: string, minute: number) => {
+  schedules: vi.fn(async () => rows),
+  scheduleAdd: vi.fn(async (what: string, cadence: string, minute: number) => {
     const when = cadence === "hourly" ? "каждый час в :00" : `каждый день в ${String(Math.floor(minute / 60)).padStart(2, "0")}:00`;
     rows = [...rows, { id: `${cadence}:${minute}:${what}`, what, cadence, minute, paused: false, policy: "ask", when }];
     return rows;
-  },
+  }),
   whenThenRules: async () => rules,
   whenThenAdd: async (kind: string, when: string, then: string, risky: boolean) => {
     rules = [...rules, { id: `${kind}:${when}:${then}`, kind, when, then, risky, on: true, fired: 0 }];
@@ -68,6 +69,12 @@ beforeEach(() => {
   rows = [];
   rules = [];
   tauri.mockReturnValue(true);
+  vi.mocked(schedules).mockReset().mockImplementation(async () => rows);
+  vi.mocked(scheduleAdd).mockReset().mockImplementation(async (what, cadence, minute) => {
+    const when = cadence === "hourly" ? "каждый час в :00" : `каждый день в ${String(Math.floor(minute / 60)).padStart(2, "0")}:00`;
+    rows = [...rows, { id: `${cadence}:${minute}:${what}`, what, cadence, minute, paused: false, policy: "ask", when }];
+    return rows;
+  });
 });
 afterEach(() => {
   cleanup();
@@ -78,6 +85,41 @@ describe("экран расписания", () => {
   it("пустой список говорит об этом словами, а не пустым экраном", async () => {
     render(<Schedule />);
     expect(await screen.findByText(/расписаний нет: скажите «каждый день в 9/)).toBeTruthy();
+  });
+
+  /** D-039, шаг 155: отказ чтения не похож на пустой список и не разрешает запись. */
+  it("ошибка чтения не показывает пустоту, сохраняет ввод и разрешает повтор", async () => {
+    vi.mocked(schedules).mockRejectedValueOnce("файл расписаний повреждён или имеет неверный формат: ошибка")
+      .mockResolvedValueOnce([{ id: "old", what: "старое дело", cadence: "daily", minute: 540, paused: false, policy: "ask", when: "каждый день в 09:00" }]);
+    render(<Schedule />);
+    fireEvent.change(screen.getByLabelText("расписание фразой"), { target: { value: "каждый день в 9 — отчёт" } });
+    await screen.findByText(/Не удалось прочитать расписания/);
+    expect(screen.queryByText(/расписаний нет: скажите/)).toBeNull();
+    expect((screen.getByRole("button", { name: "добавить" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(scheduleAdd).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Прочитать расписания снова"));
+    await screen.findByText(/старое дело/);
+    expect((screen.getByLabelText("расписание фразой") as HTMLInputElement).value).toBe("каждый день в 9 — отчёт");
+    expect((screen.getByRole("button", { name: "добавить" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("отказ чтения во время записи скрывает устаревший список и не теряет фразу", async () => {
+    rows = [{ id: "old", what: "старое дело", cadence: "daily", minute: 540, paused: false, policy: "ask", when: "каждый день в 09:00" }];
+    vi.mocked(scheduleAdd).mockRejectedValueOnce("не удалось прочитать файл расписаний: доступ запрещён");
+    render(<Schedule />);
+    await screen.findByText(/старое дело/);
+    fireEvent.change(screen.getByLabelText("расписание фразой"), { target: { value: "каждый день в 10 — отчёт" } });
+    fireEvent.click(screen.getByRole("button", { name: "добавить" }));
+    await screen.findByText(/Не удалось прочитать расписания/);
+    expect(screen.queryByText(/старое дело/)).toBeNull();
+    expect((screen.getByLabelText("расписание фразой") as HTMLInputElement).value).toBe("каждый день в 10 — отчёт");
+    fireEvent.click(screen.getByText("Прочитать расписания снова"));
+    await screen.findByText(/старое дело/);
+  });
+
+  it("честно сообщает, что автоматический запуск расписаний ещё не подключён", () => {
+    render(<Schedule />);
+    expect(screen.getByText(/автоматический запуск пока не подключён/)).toBeTruthy();
   });
 
   it("фраза человека становится расписанием и подтверждается словами", async () => {
@@ -282,9 +324,7 @@ describe("условие «только если…» словами (шаг 87)
   });
 
   it("непонятое условие называется, а не проглатывается", async () => {
-    // Правило plainCondition умело разбирать условие, но экран его не
-    // спрашивал: человек писал «только если места меньше 10 %», а правило
-    // срабатывало всегда — «только если» молча пропадало.
+    // Здесь проверяется разбор, а не сохранение или исполнение условия.
     render(<Schedule />);
     // Поле условия появляется после загрузки списка — ждём его, а не «сразу».
     const field = await screen.findByLabelText("условие: только если");
@@ -304,22 +344,23 @@ describe("условие «только если…» словами (шаг 87)
     expect(note.textContent).toMatch(/проверить нечем|сейчас сработало бы|сейчас не сработало бы/);
   });
 
-  it("условие названо в подтверждении, а не потеряно при сохранении", async () => {
-    // Дефект шага 87 был именно такой: разбор есть, а условие не доезжает до
-    // человека — он думает, что сказал «только если», а правило срабатывает
-    // всегда. Проверяем то, что видно после нажатия «добавить».
+  /** D-040, шаг 155: условие не хранится, поэтому без него нельзя молча сохранить. */
+  it("не сохраняет расписание, если условие не может быть сохранено", async () => {
     render(<Schedule />);
-    fireEvent.change(await screen.findByLabelText("расписание фразой"), {
+    await screen.findByText(/расписаний нет: скажите/);
+    fireEvent.change(screen.getByLabelText("расписание фразой"), {
       target: { value: "каждый день в 9 — отчёт о диске" },
     });
     fireEvent.change(screen.getByLabelText("условие: только если"), {
       target: { value: "места меньше 10%" },
     });
-    fireEvent.click(screen.getByText("добавить"));
-
-    const said = await screen.findByText(/добавлено: каждый день в 09:00/);
-    expect(said.textContent).toContain("условие:");
-    expect(said.textContent).toContain("только если места меньше 10 %");
+    fireEvent.click(screen.getByRole("button", { name: "добавить" }));
+    expect(await screen.findByText(/Условие пока не сохраняется: расписание не добавлено/)).toBeTruthy();
+    expect(scheduleAdd).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText("условие: только если"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "добавить" }));
+    await screen.findByText(/добавлено: каждый день в 09:00/);
   });
 
   it("пустое условие — не показываем ничего, а не «не понял»", async () => {

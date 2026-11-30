@@ -600,9 +600,20 @@ pub fn autostart_status(state: State<'_, AppState>) -> autostart::Autostart {
 /// (шаги 388/397). Правило проверяется сторожем `diskOnUiThread.test.ts`;
 /// чтение спрятано в модуле, поэтому сторож его не видит — и это не повод
 /// оставлять команду синхронной.
+#[derive(Debug, Serialize)]
+pub struct ScheduleView {
+    #[serde(flatten)]
+    saved: schedule::store::Saved,
+    when: String,
+}
+
+pub(crate) fn schedule_views(items: Vec<schedule::store::Saved>) -> Vec<ScheduleView> {
+    items.into_iter().map(|saved| ScheduleView { when: saved.when(), saved }).collect()
+}
+
 #[tauri::command]
-pub async fn schedules() -> Vec<schedule::store::Saved> {
-    schedule::store::load()
+pub async fn schedules() -> Result<Vec<ScheduleView>, String> {
+    schedule::store::load().map(schedule_views)
 }
 
 /// Добавить расписание.
@@ -614,7 +625,7 @@ pub async fn schedule_add(
     what: String,
     cadence: String,
     minute: u32,
-) -> Result<Vec<schedule::store::Saved>, String> {
+) -> Result<Vec<ScheduleView>, String> {
     let what = what.trim();
     if what.is_empty() {
         return Err("не сказано, что делать: расписание из пустого дела не сработает".to_string());
@@ -632,7 +643,7 @@ pub async fn schedule_add(
         // Умолчание — «спрошу»: первый пропуск даёт вопрос, а не догадку о
         // том, чего человек хотел.
         policy: "ask".to_string(),
-    })
+    }).map(schedule_views)
 }
 
 /// Пауза: поставить или снять. Одно состояние на всё приложение.
@@ -895,8 +906,8 @@ pub async fn when_then_remove(id: String) -> Result<Vec<schedule::when_then::Sav
 pub async fn schedule_policy(
     id: String,
     policy: String,
-) -> Result<Vec<schedule::store::Saved>, String> {
-    schedule::store::set_policy(&id, &policy)
+) -> Result<Vec<ScheduleView>, String> {
+    schedule::store::set_policy(&id, &policy).map(schedule_views)
 }
 
 /// Пауза и продолжение.
@@ -904,15 +915,15 @@ pub async fn schedule_policy(
 pub async fn schedule_pause(
     id: String,
     paused: bool,
-) -> Result<Vec<schedule::store::Saved>, String> {
-    schedule::store::set_paused(&id, paused)
+) -> Result<Vec<ScheduleView>, String> {
+    schedule::store::set_paused(&id, paused).map(schedule_views)
 }
 
 /// Отменить расписание. Возвращается новый список: экран показывает его же, а не
 /// догадку о том, что получилось.
 #[tauri::command]
-pub async fn schedule_remove(id: String) -> Result<Vec<schedule::store::Saved>, String> {
-    schedule::store::remove(&id)
+pub async fn schedule_remove(id: String) -> Result<Vec<ScheduleView>, String> {
+    schedule::store::remove(&id).map(schedule_views)
 }
 
 /// Какая горячая клавиша действует.

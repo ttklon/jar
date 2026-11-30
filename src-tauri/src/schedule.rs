@@ -402,87 +402,192 @@ pub mod store {
         base.join("ZShelper").join("schedules.json")
     }
 
-    /// Прочитать список.
-    ///
-    /// Битые строки не чинятся и не мешают: они пропускаются, а остальные
-    /// остаются. Иначе одна испорченная запись стирала бы все расписания.
-    pub fn load() -> Vec<Saved> {
-        let Ok(text) = std::fs::read_to_string(file()) else {
-            return Vec::new();
+    // Внутри одного процесса чтение и изменение списка идут последовательно:
+    // иначе две команды могут прочитать одну версию и затереть работу друг друга.
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn load_from(path: &std::path::Path) -> Result<Vec<Saved>, String> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(format!("не удалось прочитать файл расписаний: {error}")),
         };
-        // Битый файл — пустой список, а не паника: расписание можно создать
-        // заново, а приложение без настроек запускается.
-        serde_json::from_str::<Vec<Saved>>(&text).unwrap_or_default()
+        serde_json::from_str::<Vec<Saved>>(&text)
+            .map_err(|error| format!("файл расписаний повреждён или имеет неверный формат: {error}"))
     }
 
-    /// Записать список. Доказательство — чтение обратно, как везде в этом проекте.
-    pub fn save(items: &[Saved]) -> Result<(), String> {
-        let path = file();
+    /// Отсутствующий файл — новый список; другие ошибки нельзя считать пустотой.
+    pub fn load() -> Result<Vec<Saved>, String> {
+        let _guard = LOCK.lock().map_err(|_| "список расписаний недоступен: перезапустите приложение".to_string())?;
+        load_from(&file())
+    }
+
+    fn save_to(path: &std::path::Path, items: &[Saved]) -> Result<(), String> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|error| format!("папка расписаний: {error}"))?;
         }
         let text = serde_json::to_string_pretty(items).map_err(|error| error.to_string())?;
-        std::fs::write(&path, format!("{text}\n"))
+        std::fs::write(path, format!("{text}\n"))
             .map_err(|error| format!("запись списка: {error}"))?;
-        let back =
-            std::fs::read_to_string(&path).map_err(|error| format!("чтение обратно: {error}"))?;
+        let back = std::fs::read_to_string(path).map_err(|error| format!("чтение обратно: {error}"))?;
         if back.trim() != text.trim() {
             return Err("в файле оказалось не то, что записали: список не сохранён".to_string());
         }
         Ok(())
     }
 
-    /// Добавить. Одинаковое дважды не добавляется: два одинаковых расписания —
-    /// это два отчёта и «почему приходит два?».
+    fn update_at<F>(path: &std::path::Path, change: F) -> Result<Vec<Saved>, String>
+    where
+        F: FnOnce(&mut Vec<Saved>) -> Result<(), String>,
+    {
+        let _guard = LOCK.lock().map_err(|_| "список расписаний недоступен: перезапустите приложение".to_string())?;
+        let mut items = load_from(path)?;
+        change(&mut items)?;
+        save_to(path, &items)?;
+        Ok(items)
+    }
+
+    fn add_at(path: &std::path::Path, item: Saved) -> Result<Vec<Saved>, String> {
+        update_at(path, |items| {
+            if items.iter().any(|have| {
+                have.what == item.what && have.minute == item.minute && have.cadence == item.cadence
+            }) {
+                return Err(format!("такое уже есть: {} — не добавляю второй раз", item.when()));
+            }
+            items.push(item);
+            Ok(())
+        })
+    }
+
+    /// Добавить без повторной одинаковой записи.
     pub fn add(item: Saved) -> Result<Vec<Saved>, String> {
-        let mut items = load();
-        if items.iter().any(|have| {
-            have.what == item.what && have.minute == item.minute && have.cadence == item.cadence
-        }) {
-            return Err(format!(
-                "такое уже есть: {} — не добавляю второй раз",
-                item.when()
-            ));
-        }
-        items.push(item);
-        save(&items)?;
-        Ok(items)
+        add_at(&file(), item)
     }
 
-    /// Выбор «что делать с пропуском» для одного правила.
-    pub fn set_policy(id: &str, policy: &str) -> Result<Vec<Saved>, String> {
+    fn set_policy_at(path: &std::path::Path, id: &str, policy: &str) -> Result<Vec<Saved>, String> {
         if !["catchUp", "skip", "ask"].contains(&policy) {
-            return Err(format!(
-                "{policy}: такого выбора нет — есть catchUp, skip, ask"
-            ));
+            return Err(format!("{policy}: такого выбора нет — есть catchUp, skip, ask"));
         }
-        let mut items = load();
-        let Some(found) = items.iter_mut().find(|item| item.id == id) else {
-            return Err("такого расписания нет: возможно, оно уже отменено".to_string());
-        };
-        found.policy = policy.to_string();
-        save(&items)?;
-        Ok(items)
+        update_at(path, |items| {
+            let Some(found) = items.iter_mut().find(|item| item.id == id) else {
+                return Err("такого расписания нет: возможно, оно уже отменено".to_string());
+            };
+            found.policy = policy.to_string();
+            Ok(())
+        })
     }
 
-    /// Пауза или продолжение по id. Возвращает новый список.
+    pub fn set_policy(id: &str, policy: &str) -> Result<Vec<Saved>, String> {
+        set_policy_at(&file(), id, policy)
+    }
+
+    fn set_paused_at(path: &std::path::Path, id: &str, paused: bool) -> Result<Vec<Saved>, String> {
+        update_at(path, |items| {
+            let Some(found) = items.iter_mut().find(|item| item.id == id) else {
+                return Err("такого расписания нет: возможно, оно уже отменено".to_string());
+            };
+            found.paused = paused;
+            Ok(())
+        })
+    }
+
     pub fn set_paused(id: &str, paused: bool) -> Result<Vec<Saved>, String> {
-        let mut items = load();
-        let Some(found) = items.iter_mut().find(|item| item.id == id) else {
-            return Err("такого расписания нет: возможно, оно уже отменено".to_string());
-        };
-        found.paused = paused;
-        save(&items)?;
-        Ok(items)
+        set_paused_at(&file(), id, paused)
     }
 
-    /// Убрать по id. Отсутствие — не ошибка: цель достигнута.
-    pub fn remove(id: &str) -> Result<Vec<Saved>, String> {
-        let mut items = load();
-        items.retain(|item| item.id != id);
-        save(&items)?;
-        Ok(items)
+    fn remove_at(path: &std::path::Path, id: &str) -> Result<Vec<Saved>, String> {
+        update_at(path, |items| {
+            items.retain(|item| item.id != id);
+            Ok(())
+        })
     }
+
+    /// Отсутствие ключа — не ошибка, но сначала список должен успешно прочитаться.
+    pub fn remove(id: &str) -> Result<Vec<Saved>, String> {
+        remove_at(&file(), id)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn sample(id: &str) -> Saved {
+            Saved { id: id.into(), what: id.into(), cadence: "daily".into(), minute: 540, paused: false, policy: "ask".into() }
+        }
+
+        fn directory(name: &str) -> std::path::PathBuf {
+            let dir = std::env::temp_dir().join(format!("zshelper-schedule-store-{name}-{}-{:?}", std::process::id(), std::thread::current().id()));
+            std::fs::create_dir_all(&dir).expect("папка теста");
+            dir
+        }
+
+        /// D-039, шаг 155: сбой чтения не превращается в пустой список и не затирает файл.
+        #[test]
+        fn corrupted_schedule_file_cannot_be_overwritten_by_mutations() {
+            let dir = directory("corrupt");
+            let path = dir.join("schedules.json");
+            let bytes = b"[{\"id\":\"old\"}, corrupted]";
+            std::fs::write(&path, bytes).unwrap();
+            assert!(load_from(&path).is_err());
+            assert!(add_at(&path, sample("new")).is_err());
+            assert!(remove_at(&path, "old").is_err());
+            assert!(set_paused_at(&path, "old", true).is_err());
+            assert!(set_policy_at(&path, "old", "skip").is_err());
+            assert_eq!(std::fs::read(&path).unwrap().as_slice(), bytes);
+            // Путь к каталогу вместо файла — ошибка чтения, не пустой список.
+            assert!(load_from(&dir).is_err());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// D-041, шаг 155: вид через IPC содержит время словами, файл не меняется.
+        #[test]
+        fn ipc_view_serializes_when_without_changing_storage_schema() {
+            let item = sample("one");
+            let stored = serde_json::to_value(&item).unwrap();
+            assert!(stored.get("when").is_none());
+            let views = crate::ipc::schedule_views(vec![item]);
+            let view = serde_json::to_value(&views[0]).unwrap();
+            assert_eq!(view["when"], "каждый день в 09:00");
+            assert_eq!(view["what"], "one");
+        }
+
+        #[test]
+        fn concurrent_additions_do_not_overwrite_each_other_in_one_process() {
+            let dir = directory("concurrent");
+            let path = std::sync::Arc::new(dir.join("schedules.json"));
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+            let tasks: Vec<_> = (0..8).map(|index| {
+                let path = path.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    add_at(&path, sample(&format!("запись {index}"))).expect("добавить");
+                })
+            }).collect();
+            for task in tasks { task.join().expect("поток"); }
+            assert_eq!(load_from(&path).unwrap().len(), 8);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn absent_file_is_empty_and_valid_mutations_remain_readable() {
+            let dir = directory("empty");
+            let path = dir.join("schedules.json");
+            assert!(load_from(&path).unwrap().is_empty());
+            add_at(&path, sample("one")).unwrap();
+            assert!(add_at(&path, sample("one")).is_err());
+            set_policy_at(&path, "one", "skip").unwrap();
+            set_paused_at(&path, "one", true).unwrap();
+            let items = load_from(&path).unwrap();
+            assert_eq!(items.len(), 1);
+            assert!(items[0].paused);
+            assert_eq!(items[0].policy, "skip");
+            remove_at(&path, "one").unwrap();
+            assert!(load_from(&path).unwrap().is_empty());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
 }
 
 /// Правила «когда …, тогда …» — отдельный файл: это не расписание по времени, а
