@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Schedule } from "./Schedule";
 import { schedules, scheduleAdd, whenThenRules, whenThenAdd, whenThenSetOn } from "../ipc";
+import type { RunRecord } from "../ipc";
 
 /**
  * Экран «Расписание» (шаги 321 и 327).
@@ -25,16 +26,17 @@ type RuleRow = { id: string; kind: string; when: string; then: string; risky: bo
 
 let rows: Row[] = [];
 let rules: RuleRow[] = [];
+let recentRuns: RunRecord[] = [];
 const tauri = vi.fn(() => true);
 
 vi.mock("../ipc", () => ({
   isTauri: () => tauri(),
   // «Каждый день» ищет последнее выполненное дело — без дел кнопки нет, и это
   // правильное поведение, а не ошибка мока.
-  memoryRuns: async () => [],
+  memoryRuns: async () => recentRuns,
   schedules: vi.fn(async () => rows),
   scheduleAdd: vi.fn(async (what: string, cadence: string, minute: number) => {
-    const when = cadence === "hourly" ? "каждый час в :00" : `каждый день в ${String(Math.floor(minute / 60)).padStart(2, "0")}:00`;
+    const when = cadence === "hourly" ? "каждый час в :00" : `каждый день в ${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
     rows = [...rows, { id: `${cadence}:${minute}:${what}`, what, cadence, minute, paused: false, policy: "ask", when }];
     return rows;
   }),
@@ -68,6 +70,7 @@ vi.mock("../ipc", () => ({
 beforeEach(() => {
   rows = [];
   rules = [];
+  recentRuns = [];
   tauri.mockReturnValue(true);
   vi.mocked(whenThenRules).mockReset().mockImplementation(async () => rules);
   vi.mocked(whenThenAdd).mockReset().mockImplementation(async (kind, when, then, risky) => {
@@ -80,7 +83,7 @@ beforeEach(() => {
   });
   vi.mocked(schedules).mockReset().mockImplementation(async () => rows);
   vi.mocked(scheduleAdd).mockReset().mockImplementation(async (what, cadence, minute) => {
-    const when = cadence === "hourly" ? "каждый час в :00" : `каждый день в ${String(Math.floor(minute / 60)).padStart(2, "0")}:00`;
+    const when = cadence === "hourly" ? "каждый час в :00" : `каждый день в ${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
     rows = [...rows, { id: `${cadence}:${minute}:${what}`, what, cadence, minute, paused: false, policy: "ask", when }];
     return rows;
   });
@@ -145,6 +148,24 @@ describe("экран расписания", () => {
   it("честно сообщает, что автоматический запуск расписаний ещё не подключён", () => {
     render(<Schedule />);
     expect(screen.getByText(/автоматический запуск пока не подключён/)).toBeTruthy();
+  });
+
+  /** D-045, шаг 158: настоящая карточка обновляет список тем, что сохранило ядро. */
+  it("карточка из прошлого дела сохраняет показанное время и обновляет список", async () => {
+    recentRuns = [{
+      id: 1, kind: "plan", subject: "уборка загрузок",
+      started_ms: new Date(2026, 10, 20, 9, 12).getTime(),
+      finished_ms: new Date(2026, 10, 20, 9, 13).getTime(), outcome: "ok", session: "",
+      steps: [{ position: 1, tool: "files|читать|папку", ok: true, reason: "", evidence: "filesystem" }],
+    }];
+    render(<Schedule />);
+    await screen.findByText(/расписаний нет: скажите/);
+    const action = await screen.findByRole("button", { name: "Каждый день в 09:12" });
+    fireEvent.click(action);
+    await waitFor(() => expect(scheduleAdd).toHaveBeenCalledWith("уборка загрузок", "daily", 552));
+    expect(await screen.findByText(/09:12 — уборка загрузок \[включено\]/)).toBeTruthy();
+    expect(rows[0]?.what).toBe("уборка загрузок");
+    expect(rows[0]?.minute).toBe(552);
   });
 
   it("фраза человека становится расписанием и подтверждается словами", async () => {

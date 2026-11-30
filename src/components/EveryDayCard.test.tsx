@@ -57,7 +57,7 @@ describe("карточка «Каждый день»", () => {
   it("без выполненного дела кнопки нет: пустой список — не место для формы", async () => {
     render(<EveryDayCard />);
     expect(
-      await screen.findByText(/кнопка появляется после первого дела, а не в пустом списке/),
+      await screen.findByText(/среди полученных записей нет успешно завершённого дела с шагами/),
     ).toBeTruthy();
   });
 
@@ -73,18 +73,20 @@ describe("карточка «Каждый день»", () => {
     runs = [run()];
     render(<EveryDayCard />);
     expect(
-      await screen.findByText(/если его не будет, дело пропустится с причиной, а не упадёт/),
+      await screen.findByText(/запись шага похожа на путь.*не сохраняется как параметр расписания/),
     ).toBeTruthy();
   });
 
-  it("нажатие создаёт расписание по-настоящему", async () => {
+  /** D-045, шаг 158: нажатие сохраняет именно показанные название и минуту. */
+  it("нажатие сохраняет показанное время и название, а не момент нажатия и подпись", async () => {
     runs = [run()];
     render(<EveryDayCard />);
     fireEvent.click(await screen.findByRole("button", { name: /Каждый день в/ }));
 
     await waitFor(() => expect(added.length).toBe(1));
-    expect(added[0]?.cadence).toBe("daily");
-    expect(await screen.findByText(/правило создано/)).toBeTruthy();
+    expect(added[0]).toEqual({ what: "уборка загрузок", cadence: "daily", minute: 9 * 60 + 12 });
+    expect(await screen.findByText(/описание расписания сохранено/)).toBeTruthy();
+    expect(screen.getAllByText(/Автоматический запуск пока не подключён/).length).toBeGreaterThan(0);
   });
 
   /** D-044, шаг 157: неоднозначная замена не провоцирует повтор без чтения. */
@@ -129,25 +131,38 @@ describe("карточка «Каждый день»", () => {
     expect(changed.mock.calls[0]?.[0]).toHaveLength(1);
   });
 
-  it("неподтверждённое дело не автоматизируется", () => {
-    // Никогда не подтверждали — значит повторять нечего.
-    expect(doneOf(run({ outcome: "denied" })).confirmed).toBe(false);
-    expect(doneOf(run()).confirmed).toBe(true);
+  /** D-046, шаг 158: успешный запуск не доказывает согласие человека. */
+  it("показывает успех записи, не выдавая его за подтверждение каждого шага", () => {
+    expect(doneOf(run({ outcome: "denied" })).completed).toBe(false);
+    expect(doneOf(run({ finished_ms: null })).completed).toBe(false);
+    expect(doneOf(run({ steps: [{ position: 1, tool: "x", ok: false, reason: "", evidence: "" }] })).completed).toBe(false);
+    expect(doneOf(run()).completed).toBe(true);
+    expect(doneOf(run())).not.toHaveProperty("confirmed");
   });
 
-  it("первый месяц правило показывает себя, а не спрашивает", async () => {
+  it("цифры доверия явно названы примером, а не данными расписания", async () => {
     runs = [run()];
     render(<EveryDayCard />);
-    expect(
-      await screen.findByText(/в первый месяц автоматизация показывает себя, а не спрашивает разрешения/),
-    ).toBeTruthy();
+    const summary = await screen.findByText("Пример правил доверия — не сведения об этом расписании");
+    fireEvent.click(summary);
+    expect(screen.getByText(/пример первого месяца:/)).toBeTruthy();
+    expect(screen.getByText(/пример: показано 5 раз/)).toBeTruthy();
   });
 
-  it("месяц без показов — не зрелость", async () => {
-    runs = [run()];
+  it("отказывает при неизвестном времени, не создавая безымянную кнопку", async () => {
+    runs = [run({ started_ms: NaN })];
     render(<EveryDayCard />);
-    expect(
-      await screen.findByText(/срабатывало 1 раз: нужен 5 показов — месяц прошёл, а опыта почти нет/),
-    ).toBeTruthy();
+    await screen.findByText(/время начала дела неизвестно/);
+    expect(screen.queryByRole("button", { name: /Каждый день в/ })).toBeNull();
+    expect(scheduleAdd).not.toHaveBeenCalled();
   });
+
+  it("пропускает незавершённый или частично неудачный запуск", async () => {
+    runs = [run({ id: 2, finished_ms: null }), run()];
+    render(<EveryDayCard />);
+    await screen.findByText(/каждый день в 09:12: уборка загрузок/);
+    fireEvent.click(screen.getByRole("button", { name: "Каждый день в 09:12" }));
+    await waitFor(() => expect(scheduleAdd).toHaveBeenCalledOnce());
+  });
+
 });

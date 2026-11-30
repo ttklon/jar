@@ -5,18 +5,7 @@ import type { RunRecord, ScheduleRow } from "../ipc";
 import { fromDeed, preview, whereButton, type Done } from "../lib/fromOneDeed";
 import { duringFirstMonth, grewUp, SHOWS_NEEDED, type Rule } from "../lib/firstMonth";
 
-/**
- * «Каждый день в это время» (шаги 332, 329).
- *
- * Человек не программирует расписание: он **только что сделал дело руками** и
- * нажимает одну кнопку. Формы нет — время берётся из дела (если оно было в
- * 09:12, правило будет «в 09:12», а не «в 09:00»: человек делал в это время не
- * случайно).
- *
- * И правило не начинает работать молча: первый месяц оно **делает и говорит**,
- * а не спрашивает каждый раз. Доверие зарабатывается показами, а не возрастом:
- * «месяц прошёл, а опыта почти нет» — это отказ, а не успех.
- */
+/** Карточка сохраняет описание из журнала, но ещё не запускает дела автоматически. */
 
 const useStyles = makeStyles({
   card: {
@@ -40,9 +29,8 @@ export function doneOf(run: RunRecord): Done {
     what: run.subject,
     at: run.started_ms,
     steps: run.steps.map((step) => ({ kind: step.tool, target: step.evidence })),
-    // Подтверждённым считаем только успешный и законченный прогон: автоматизировать
-    // то, чего человек не сделал сам, нельзя.
-    confirmed: run.outcome === "ok" && run.finished_ms !== null,
+    // Запись об успехе не доказывает, что человек подтверждал каждый шаг.
+    completed: run.outcome === "ok" && run.finished_ms !== null && run.steps.every((step) => step.ok),
   };
 }
 
@@ -75,7 +63,7 @@ export function EveryDayCard({ canEdit = true, onSchedulesChanged, onScheduleErr
       .catch(() => setRuns([]));
   }, []);
 
-  const last = runs?.find((run) => run.steps.length > 0 && run.outcome === "ok") ?? null;
+  const last = runs?.find((run) => run.steps.length > 0 && doneOf(run).completed) ?? null;
   const plan = last === null ? null : fromDeed(doneOf(last));
 
   // Молодое правило: месяц и пять показов. Оба условия, а не одно.
@@ -101,8 +89,7 @@ export function EveryDayCard({ canEdit = true, onSchedulesChanged, onScheduleErr
         </div>
       ) : plan === null ? (
         <Text className={styles.muted}>
-          пока нет выполненного дела с шагами: кнопка появляется после первого дела, а не в пустом
-          списке
+          среди полученных записей нет успешно завершённого дела с шагами; состояние журнала этим экраном не подтверждено
         </Text>
       ) : (
         <>
@@ -115,20 +102,20 @@ export function EveryDayCard({ canEdit = true, onSchedulesChanged, onScheduleErr
                 </li>
               ))}
           </ul>
-          <div className={styles.row}>
+          {plan.ok ? (
+            <div className={styles.row}>
             <Button
               disabled={!plan.ok || busy || uncertain || !canEdit}
               onClick={() => {
-                const at = new Date(Date.now());
-                const minute = at.getHours() * 60 + at.getMinutes();
+                if (!plan.ok) return;
                 setBusy(true);
                 setMade(null);
                 setSaid(null);
-                scheduleAdd(plan.said, "daily", minute)
+                scheduleAdd(plan.what, "daily", plan.minute)
                   .then((rows) => {
                     setBusy(false);
                     setMade(plan.label);
-                    setSaid(`правило создано: ${plan.said}. Всего правил: ${rows.length}`);
+                    setSaid(`описание расписания сохранено: ${plan.said}. Всего расписаний: ${rows.length}. Автоматический запуск пока не подключён.`);
                     onSchedulesChanged?.(rows);
                   })
                   .catch((reason: unknown) => {
@@ -146,7 +133,8 @@ export function EveryDayCard({ canEdit = true, onSchedulesChanged, onScheduleErr
             >
               {plan.label}
             </Button>
-          </div>
+            </div>
+          ) : null}
         </>
       )}
 
@@ -172,19 +160,15 @@ export function EveryDayCard({ canEdit = true, onSchedulesChanged, onScheduleErr
         </Text>
       ) : null}
 
-      <Text className={styles.muted} block>
-        {`первый месяц: ${duringFirstMonth(young, Date.now()).said}`}
-      </Text>
-      <Text className={styles.muted} block>
-        {grewUp(grown, Date.now()).said}
-      </Text>
-      {/* Месяц без показов — не зрелость: правило не сработало ни разу, опыта нет. */}
-      <Text className={styles.muted} block>
-        {grewUp(monthOnly, Date.now()).said}
-      </Text>
-      <Text className={styles.muted} block>
-        {`показов нужно: ${SHOWS_NEEDED}, и месяц — вместе, а не вместо`}
-      </Text>
+      <details>
+        <summary className={styles.muted}>Пример правил доверия — не сведения об этом расписании</summary>
+        <Text className={styles.muted} block>
+          {`пример первого месяца: ${duringFirstMonth(young, Date.now()).said}`}
+        </Text>
+        <Text className={styles.muted} block>{`пример: ${grewUp(grown, Date.now()).said}`}</Text>
+        <Text className={styles.muted} block>{`пример: ${grewUp(monthOnly, Date.now()).said}`}</Text>
+        <Text className={styles.muted} block>{`в примере нужно показов: ${SHOWS_NEEDED}`}</Text>
+      </details>
 
       {said !== null ? (
         <Text className={styles.muted} role="status" aria-live="polite">
