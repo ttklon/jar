@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, makeStyles, Spinner, Switch, Text, tokens } from "@fluentui/react-components";
 import { autostartDisable, autostartEnable, autostartStatus, isTauri } from "../ipc";
+import { HINT_MS, cases as trayCases, hintText, notDo as trayNotDo, start as trayStart, type How } from "../lib/trayStart";
 import type { Autostart } from "../ipc";
 import { t } from "../i18n/ru";
 import type { ThemeChoice } from "../lib/theme";
@@ -365,6 +366,48 @@ export function Settings({
         <Text weight="semibold">{t.settingsData}</Text>
         <Text className={styles.muted}>{t.settingsDataLead}</Text>
       </div>
+
+      {/*
+        Шаг 142: тихий старт бывает двух видов, и путать их нельзя. Тихо при
+        входе в Windows — правильно: человек просил программу под рукой, а не
+        окно. Тихо при двойном клике по ярлыку — неправильно: он нажал, чтобы
+        увидеть окно, и ничего не произошло. Решение зависит **от способа
+        запуска**, а не от настройки вообще.
+      */}
+      {(() => {
+        const hows: readonly How[] = ["autostart", "shortcut", "secondRun", "update"];
+        return (
+          <div className={styles.card}>
+            <Text weight="semibold" block>
+              Тихий старт: окно или трей — по способу запуска
+            </Text>
+            {hows.map((how) => {
+              const got = trayStart(how, true);
+              return (
+                <Text key={`tray-${how}`} className={styles.muted} block>
+                  {`${how === "autostart" ? "вход в Windows" : how === "shortcut" ? "ярлык" : how === "secondRun" ? "второй запуск" : "после обновления"}: окно ${got.window ? "показываю" : "не показываю"} — ${got.said}`}
+                </Text>
+              );
+            })}
+            {/* Первый запуск показывается всегда: иначе непонятно, что установилось. */}
+            <Text className={styles.muted} block>
+              {`первый запуск: ${trayStart("autostart", true, true).said}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`если тихий старт выключен: ${trayStart("autostart", false).said}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`подсказка при тихом старте (сама закрывается через ${Math.round(HINT_MS / 1000)} с): ${hintText()}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`четыре способа запуска проверены: ${trayCases().length} случая — и у каждого своё решение`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`чего тихий старт не делает: ${trayNotDo().join("; ")}`}
+            </Text>
+          </div>
+        );
+      })()}
     </div>
   );
 }

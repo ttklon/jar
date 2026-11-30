@@ -41,7 +41,7 @@
 * `src/screens/People.tsx:109` — useEffect(load, [load]);
 * `src/screens/People.tsx:122` — useEffect(() => {
 * `src/screens/Schedule.tsx:213` — useEffect(load, [load]);
-* `src/screens/Settings.tsx:91` — useEffect(() => {
+* `src/screens/Settings.tsx:92` — useEffect(() => {
 * `src/screens/StateRoute.tsx:37` — useEffect(() => {
 * `src/screens/StateRoute.tsx:78` — useEffect(() => {
 * `src/screens/Undo.tsx:68` — useEffect(load, [load]);
