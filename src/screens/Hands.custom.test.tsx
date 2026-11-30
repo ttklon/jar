@@ -170,6 +170,31 @@ describe("привнесённые руки", () => {
     localStorage.removeItem("jar.folders");
   });
 
+  /** D-035, шаг 151: ошибка чтения — не отсутствие добавленных рук. */
+  it("называет ошибку своих рук и позволяет повторить, не скрывая встроенные", async () => {
+    const { customHands, listTools } = await import("../ipc");
+    vi.mocked(customHands).mockRejectedValueOnce(new Error("ошибка базы"));
+    vi.mocked(customHands).mockResolvedValueOnce([]);
+    render(<Hands />);
+    expect(await screen.findByText(/Не удалось прочитать свои руки/)).toBeTruthy();
+    expect(screen.queryByText("привнесённых рук нет")).toBeNull();
+    expect(vi.mocked(listTools)).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "прочитать свои руки снова" }));
+    expect(await screen.findByText("привнесённых рук нет")).toBeTruthy();
+    expect(screen.queryByText(/Не удалось прочитать свои руки/)).toBeNull();
+  });
+
+  it("во время чтения не выдаёт ещё не пришедшие руки за пустой список", async () => {
+    const { customHands } = await import("../ipc");
+    let finish: ((value: never[]) => void) | undefined;
+    vi.mocked(customHands).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    render(<Hands />);
+    expect(screen.getByText("читаю свои руки…")).toBeTruthy();
+    expect(screen.queryByText("привнесённых рук нет")).toBeNull();
+    finish?.([]);
+    expect(await screen.findByText("привнесённых рук нет")).toBeTruthy();
+  });
+
   it("пустой список говорит, что своих рук нет", async () => {
     const { customHands } = await import("../ipc");
     vi.mocked(customHands).mockResolvedValueOnce([]);

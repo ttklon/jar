@@ -1128,7 +1128,7 @@ pub fn adopt_hand(
 
 /// Привнесённые руки: добавленные человеком на его машине, отдельно от встроенных.
 #[tauri::command]
-pub fn custom_hands(state: State<'_, AppState>) -> Vec<custom::CustomHand> {
+pub fn custom_hands(state: State<'_, AppState>) -> Result<Vec<custom::CustomHand>, String> {
     custom::all(&state.inner.memory)
 }
 

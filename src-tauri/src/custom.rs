@@ -55,13 +55,18 @@ pub fn fact_key(key: &str) -> String {
     format!("custom:{key}")
 }
 
-/// Все привнесённые руки, свежие сверху.
-pub fn all(memory: &Memory) -> Vec<CustomHand> {
-    let mut hands: Vec<CustomHand> = memory
-        .facts_with_prefix("custom:")
+/// Все привнесённые руки, свежие сверху. Ошибка не скрывает часть списка.
+pub fn all(memory: &Memory) -> Result<Vec<CustomHand>, String> {
+    let rows = memory
+        .checked_facts_with_prefix("custom:")
+        .map_err(|error| format!("не удалось прочитать свои руки: {error}"))?;
+    let mut hands: Vec<CustomHand> = rows
         .into_iter()
-        .filter_map(|(_, value)| serde_json::from_str::<CustomHand>(&value).ok())
-        .collect();
+        .map(|(_, value)| {
+            serde_json::from_str::<CustomHand>(&value)
+                .map_err(|_| "сохранённая рука повреждена: список прочитан не полностью".to_string())
+        })
+        .collect::<Result<_, _>>()?;
 
     hands.sort_by(|left, right| {
         right
@@ -69,7 +74,7 @@ pub fn all(memory: &Memory) -> Vec<CustomHand> {
             .cmp(&left.created_ms)
             .then(left.key.cmp(&right.key))
     });
-    hands
+    Ok(hands)
 }
 
 /// Одна рука по ключу. Битый JSON — «руки нет».
@@ -385,7 +390,7 @@ mod tests {
             "без названия берём слова черновика"
         );
         assert!(hand.source.contains("проверен в клетке"), "{}", hand.source);
-        assert_eq!(all(&memory), vec![hand.clone()]);
+        assert_eq!(all(&memory).expect("список"), vec![hand.clone()]);
         assert_eq!(
             get(&memory, "storage-backup|проверить|свободное место"),
             Some(hand.clone())
@@ -393,10 +398,21 @@ mod tests {
 
         forget(&memory, "storage-backup|проверить|свободное место").expect("удалена");
         assert!(
-            all(&memory).is_empty(),
+            all(&memory).expect("список").is_empty(),
             "человек имеет право убрать добавленное"
         );
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-035, шаг 151: повреждённую руку нельзя молча убрать из списка.
+    #[test]
+    fn invalid_custom_hand_is_a_read_error() {
+        let (memory, dir) = memory("broken-list");
+        memory.remember("custom:broken", "not json").expect("запись");
+        let error = all(&memory).expect_err("некорректная запись не должна пропасть");
+        assert!(error.contains("повреждена"));
+        drop(memory);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

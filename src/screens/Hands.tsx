@@ -29,7 +29,9 @@ export function Hands() {
   const [tools, setTools] = useState<ToolView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Привнесённые руки: отдельный список, потому что они не часть сборки. */
-  const [own, setOwn] = useState<CustomHand[]>([]);
+  const [own, setOwn] = useState<CustomHand[] | null>(null);
+  const [ownError, setOwnError] = useState(false);
+  const [ownRetry, setOwnRetry] = useState(0);
   /** Отчёт последнего запуска своей руки: по строке на каждую руку. */
   const [reports, setReports] = useState<Record<string, string>>({});
   const [refusals, setRefusals] = useState<Record<string, string>>({});
@@ -62,17 +64,26 @@ export function Hands() {
       .catch((reason: unknown) => {
         if (alive) setError(reason instanceof Error ? reason.message : String(reason));
       });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    setOwn(null);
+    setOwnError(false);
     customHands()
       .then((list) => {
         if (alive) setOwn(list);
       })
       .catch(() => {
-        // Список своих рук не должен ронять экран: встроенные важнее.
+        if (alive) setOwnError(true);
       });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [ownRetry]);
 
   const counters = useMemo(() => {
     const list = tools ?? [];
@@ -116,7 +127,18 @@ export function Hands() {
         <Text className={styles.note} block>
           {voice.customNote}
         </Text>
-        {own.length === 0 ? (
+        {ownError ? (
+          <div>
+            <Text className={styles.error} role="alert" block>
+              Не удалось прочитать свои руки. Список может быть неполным; встроенные руки доступны отдельно.
+            </Text>
+            <button type="button" onClick={() => setOwnRetry((count) => count + 1)}>
+              прочитать свои руки снова
+            </button>
+          </div>
+        ) : own === null ? (
+          <Text className={styles.note} role="status" block>читаю свои руки…</Text>
+        ) : own.length === 0 ? (
           <Text className={styles.note} block>
             {voice.customNone}
           </Text>
@@ -186,7 +208,7 @@ export function Hands() {
                   type="button"
                   onClick={() =>
                     removeCustomHand(hand.key)
-                      .then(() => setOwn((current) => current.filter((item) => item.key !== hand.key)))
+                      .then(() => setOwn((current) => current?.filter((item) => item.key !== hand.key) ?? null))
                       .catch((reason: unknown) =>
                         setError(reason instanceof Error ? reason.message : String(reason)),
                       )

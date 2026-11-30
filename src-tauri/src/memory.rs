@@ -209,6 +209,22 @@ impl Memory {
             .map_err(MemoryError::from)
     }
 
+    /// Проверенное чтение по буквальному префиксу: ошибки не становятся пустым списком.
+    pub fn checked_facts_with_prefix(
+        &self,
+        prefix: &str,
+    ) -> Result<Vec<(String, String)>, MemoryError> {
+        let conn = self.lock();
+        let mut statement = conn.prepare(
+            "SELECT key, value FROM facts WHERE substr(key, 1, length(?1)) = ?1 ORDER BY key",
+        )?;
+        let rows = statement.query_map(params![prefix], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(MemoryError::from)
+    }
+
     /// Все факты с заданным началом ключа: так читаются списки («чему учиться»),
     /// не заводя под них отдельной таблицы.
     pub fn facts_with_prefix(&self, prefix: &str) -> Vec<(String, String)> {
@@ -902,6 +918,35 @@ mod tests {
             memory.facts().is_err(),
             "ошибка запроса не должна выглядеть пустой памятью"
         );
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-035, шаг 151: чтение своих рук не прячет ошибки и уважает буквальный префикс.
+    #[test]
+    fn checked_prefix_read_distinguishes_errors_and_literal_prefixes() {
+        let (memory, dir) = temp_memory("prefix-errors");
+        memory.remember("custom_:one", "one").expect("запись");
+        memory.remember("customX:other", "other").expect("запись");
+        let rows = memory.checked_facts_with_prefix("custom_:").expect("чтение");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, "custom_:one");
+        assert!(memory.checked_facts_with_prefix("none:").expect("чтение").is_empty());
+        {
+            let conn = memory.lock();
+            conn.execute(
+                "INSERT INTO facts (key, value, updated_ms) VALUES ('custom_:bad', x'ff', 0)",
+                [],
+            )
+            .expect("испорченная строка для проверки");
+        }
+        assert!(memory.checked_facts_with_prefix("custom_:").is_err());
+        {
+            let conn = memory.lock();
+            conn.execute("DROP TABLE facts", [])
+                .expect("удалить таблицу для проверки");
+        }
+        assert!(memory.checked_facts_with_prefix("custom_:").is_err());
         drop(memory);
         let _ = std::fs::remove_dir_all(&dir);
     }
