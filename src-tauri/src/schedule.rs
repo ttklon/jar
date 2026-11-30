@@ -334,6 +334,141 @@ mod tests {
     }
 }
 
+/// Запись через соседний временный файл: прежний файл не открывается на запись.
+/// Синхронизация файла не гарантирует сохранность при отключении питания на всех ФС.
+mod atomic_file {
+    use std::io::{self, Write};
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    struct Temp {
+        path: PathBuf,
+        cleanup: bool,
+    }
+
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            if self.cleanup {
+                let _ = std::fs::remove_file(&self.path);
+            }
+        }
+    }
+
+    fn new_temp(path: &Path) -> io::Result<(Temp, std::fs::File)> {
+        let parent = path.parent().ok_or_else(|| io::Error::other("нет папки файла"))?;
+        let name = path.file_name().ok_or_else(|| io::Error::other("нет имени файла"))?;
+        for _ in 0..128 {
+            let count = NEXT.fetch_add(1, Ordering::Relaxed);
+            let mut temp_name = std::ffi::OsString::from(".");
+            temp_name.push(name);
+            temp_name.push(format!(".{}.{}.tmp", std::process::id(), count));
+            let candidate = parent.join(temp_name);
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
+                Ok(file) => return Ok((Temp { path: candidate, cleanup: true }, file)),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::Error::new(io::ErrorKind::AlreadyExists, "не удалось выбрать имя временного файла"))
+    }
+
+    fn save_with<W, R>(path: &Path, data: &[u8], write: W, replace: R) -> Result<(), String>
+    where
+        W: FnOnce(&mut std::fs::File, &[u8]) -> io::Result<()>,
+        R: FnOnce(&Path, &Path) -> io::Result<()>,
+    {
+        let (mut temp, mut file) = new_temp(path).map_err(|error| format!("временный файл: {error}"))?;
+        let written = write(&mut file, data).and_then(|()| file.sync_all());
+        // Windows не позволяет перенести открытый файл без разрешения на удаление.
+        drop(file);
+        written.map_err(|error| format!("запись временного файла: {error}"))?;
+        let back = std::fs::read(&temp.path).map_err(|error| format!("проверка временного файла: {error}"))?;
+        if back != data {
+            return Err("проверка временного файла: содержимое отличается".to_string());
+        }
+        replace(&temp.path, path).map_err(|error| format!(
+            "не удалось подтвердить замену файла: {error}; изменение могло сохраниться, перечитайте список перед повтором"
+        ))?;
+        temp.cleanup = false;
+        // После замены уже нельзя обещать, что изменение не произошло.
+        let back = std::fs::read(path).map_err(|error| format!(
+            "не удалось проверить файл после замены: {error}; изменение могло сохраниться, перечитайте список перед повтором"
+        ))?;
+        if back != data {
+            return Err("не удалось проверить файл после замены: содержимое отличается; изменение могло сохраниться, перечитайте список перед повтором".to_string());
+        }
+        Ok(())
+    }
+
+    pub(super) fn save(path: &Path, data: &[u8]) -> Result<(), String> {
+        save_with(path, data, |file, bytes| file.write_all(bytes), |from, to| std::fs::rename(from, to))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn directory(name: &str) -> PathBuf {
+            let dir = std::env::temp_dir().join(format!("zshelper-atomic-{name}-{}-{:?}", std::process::id(), std::thread::current().id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            dir
+        }
+
+        /// D-044, шаг 157: обрыв частичной записи и отказ замены сохраняют старый файл.
+        #[test]
+        fn interrupted_write_and_failed_replace_leave_old_content() {
+            let dir = directory("failure");
+            let path = dir.join("list.json");
+            std::fs::write(&path, b"old").unwrap();
+            let failure = save_with(&path, b"new content", |file, bytes| {
+                file.write_all(&bytes[..3])?;
+                Err(io::Error::other("сбой записи"))
+            }, |from, to| std::fs::rename(from, to));
+            assert!(failure.is_err());
+            assert_eq!(std::fs::read(&path).unwrap().as_slice(), b"old");
+            let failure = save_with(&path, b"new content", |file, _| file.write_all(b"wrong"), |_, _| {
+                panic!("при ошибке проверки замена не должна вызываться")
+            });
+            assert!(failure.is_err());
+            assert_eq!(std::fs::read(&path).unwrap().as_slice(), b"old");
+            let failure = save_with(&path, b"new content", |file, bytes| file.write_all(bytes), |_, _| Err(io::Error::other("сбой замены")));
+            assert!(failure.is_err());
+            assert_eq!(std::fs::read(&path).unwrap().as_slice(), b"old");
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "временный файл очищен");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn successful_write_can_create_and_replace_file() {
+            let dir = directory("success");
+            let path = dir.join("list.json");
+            save(&path, b"first").unwrap();
+            assert_eq!(std::fs::read(&path).unwrap().as_slice(), b"first");
+            save(&path, b"second").unwrap();
+            assert_eq!(std::fs::read(&path).unwrap().as_slice(), b"second");
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn failed_verification_after_replace_reports_uncertain_outcome() {
+            let dir = directory("post-replace");
+            let path = dir.join("list.json");
+            std::fs::write(&path, b"old").unwrap();
+            let error = save_with(&path, b"new", |file, bytes| file.write_all(bytes), |temp, target| {
+                std::fs::rename(temp, target)?;
+                std::fs::write(target, b"changed")
+            }).unwrap_err();
+            assert!(error.starts_with("не удалось проверить файл после замены:"));
+            assert!(error.contains("могло сохраниться"));
+            assert_eq!(std::fs::read(&path).unwrap().as_slice(), b"changed");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
 /// Хранение расписаний: где лежит список и как он переживает перезапуск.
 ///
 /// Список — файл рядом с журналом и логами, в `%LOCALAPPDATA%\ZShelper`. Не в
@@ -430,14 +565,7 @@ pub mod store {
             std::fs::create_dir_all(dir).map_err(|error| format!("папка расписаний: {error}"))?;
         }
         let text = serde_json::to_string_pretty(items).map_err(|error| error.to_string())?;
-        std::fs::write(path, format!("{text}\n"))
-            .map_err(|error| format!("запись списка: {error}"))?;
-        let back =
-            std::fs::read_to_string(path).map_err(|error| format!("чтение обратно: {error}"))?;
-        if back.trim() != text.trim() {
-            return Err("в файле оказалось не то, что записали: список не сохранён".to_string());
-        }
-        Ok(())
+        super::atomic_file::save(path, format!("{text}\n").as_bytes())
     }
 
     fn update_at<F>(path: &std::path::Path, change: F) -> Result<Vec<Saved>, String>
@@ -673,14 +801,7 @@ pub mod when_then {
             std::fs::create_dir_all(dir).map_err(|error| format!("папка правил: {error}"))?;
         }
         let text = serde_json::to_string_pretty(items).map_err(|error| error.to_string())?;
-        std::fs::write(path, format!("{text}\n"))
-            .map_err(|error| format!("запись правил: {error}"))?;
-        let back =
-            std::fs::read_to_string(path).map_err(|error| format!("чтение обратно: {error}"))?;
-        if back.trim() != text.trim() {
-            return Err("в файле оказалось не то, что записали: правило не сохранено".to_string());
-        }
-        Ok(())
+        super::atomic_file::save(path, format!("{text}\n").as_bytes())
     }
 
     fn update_at<F>(path: &std::path::Path, change: F) -> Result<Vec<Saved>, String>

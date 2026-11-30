@@ -78,7 +78,8 @@
 * `src/screens/Welcome.tsx:161` — useEffect(() => {
 * `src/components/DownloadBar.tsx:73` — useEffect(() => {
 * `src/components/DownloadBar.tsx:80` — useEffect(() => {
-* `src/components/EveryDayCard.tsx:56` — useEffect(() => {
+* `src/components/EveryDayCard.tsx:63` — useEffect(() => {
+* `src/components/EveryDayCard.tsx:68` — useEffect(() => {
 * `src/components/HotkeyCard.tsx:89` — useEffect(() => {
 * `src/components/MemoryBackups.tsx:87` — useEffect(() => {
 * `src/components/MemoryFacts.tsx:149` — useEffect(load, [load]);

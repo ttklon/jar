@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Spinner, makeStyles, Text, tokens } from "@fluentui/react-components";
-import { isTauri, memoryRuns, scheduleAdd } from "../ipc";
-import type { RunRecord } from "../ipc";
+import { isTauri, memoryRuns, scheduleAdd, schedules } from "../ipc";
+import type { RunRecord, ScheduleRow } from "../ipc";
 import { fromDeed, preview, whereButton, type Done } from "../lib/fromOneDeed";
 import { duringFirstMonth, grewUp, SHOWS_NEEDED, type Rule } from "../lib/firstMonth";
 
@@ -46,12 +46,24 @@ export function doneOf(run: RunRecord): Done {
   };
 }
 
-export function EveryDayCard() {
+export function EveryDayCard({ canEdit = true, onSchedulesChanged, onScheduleError }: {
+  canEdit?: boolean;
+  onSchedulesChanged?: (rows: ScheduleRow[]) => void;
+  onScheduleError?: (message: string) => void;
+} = {}) {
   const styles = useStyles();
   const [runs, setRuns] = useState<RunRecord[] | null>(null);
   const [made, setMade] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+
+  // Родитель перечитал список после неопределённого исхода.
+  const wasEditable = useRef(canEdit);
+  useEffect(() => {
+    if (canEdit && !wasEditable.current && onScheduleError) setUncertain(false);
+    wasEditable.current = canEdit;
+  }, [canEdit, onScheduleError]);
 
   useEffect(() => {
     if (!isTauri()) {
@@ -105,20 +117,30 @@ export function EveryDayCard() {
           </ul>
           <div className={styles.row}>
             <Button
-              disabled={!plan.ok || busy}
+              disabled={!plan.ok || busy || uncertain || !canEdit}
               onClick={() => {
                 const at = new Date(Date.now());
                 const minute = at.getHours() * 60 + at.getMinutes();
                 setBusy(true);
+                setMade(null);
+                setSaid(null);
                 scheduleAdd(plan.said, "daily", minute)
                   .then((rows) => {
                     setBusy(false);
                     setMade(plan.label);
                     setSaid(`правило создано: ${plan.said}. Всего правил: ${rows.length}`);
+                    onSchedulesChanged?.(rows);
                   })
                   .catch((reason: unknown) => {
                     setBusy(false);
-                    setSaid(reason instanceof Error ? reason.message : String(reason));
+                    const message = reason instanceof Error ? reason.message : String(reason);
+                    if (message.startsWith("не удалось проверить файл после замены:") ||
+                        message.startsWith("не удалось подтвердить замену файла:")) {
+                      setUncertain(true);
+                      setMade(null);
+                    }
+                    setSaid(message);
+                    onScheduleError?.(message);
                   });
               }}
             >
@@ -127,6 +149,22 @@ export function EveryDayCard() {
           </div>
         </>
       )}
+
+      {uncertain && !onScheduleError ? (
+        <Button disabled={busy} onClick={() => {
+          setBusy(true);
+          schedules()
+            .then((rows) => {
+              setUncertain(false);
+              setSaid("Список расписаний перечитан; проверьте его перед повтором.");
+              onSchedulesChanged?.(rows);
+            })
+            .catch((reason: unknown) => setSaid(reason instanceof Error ? reason.message : String(reason)))
+            .finally(() => setBusy(false));
+        }}>
+          Прочитать список расписаний
+        </Button>
+      ) : null}
 
       {made !== null ? (
         <Text className={styles.mono} role="status" aria-live="polite">

@@ -126,6 +126,22 @@ describe("экран расписания", () => {
     await screen.findByText(/старое дело/);
   });
 
+  /** D-044, шаг 157: после неподтверждённой замены нельзя считать старый список актуальным. */
+  it("неподтверждённая замена расписаний требует перечитать список перед повтором", async () => {
+    rows = [{ id: "old", what: "старое дело", cadence: "daily", minute: 540, paused: false, policy: "ask", when: "каждый день в 09:00" }];
+    vi.mocked(scheduleAdd).mockRejectedValueOnce("не удалось проверить файл после замены: ошибка; изменение могло сохраниться, перечитайте список перед повтором");
+    render(<Schedule />);
+    await screen.findByText(/старое дело/);
+    fireEvent.change(screen.getByLabelText("расписание фразой"), { target: { value: "каждый день в 10 — отчёт" } });
+    fireEvent.click(screen.getByRole("button", { name: "добавить" }));
+    await screen.findByText(/Итог изменения расписаний неизвестен/);
+    expect(screen.queryByText(/старое дело/)).toBeNull();
+    expect((screen.getByRole("button", { name: "добавить" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText("расписание фразой") as HTMLInputElement).value).toBe("каждый день в 10 — отчёт");
+    fireEvent.click(screen.getByText("Прочитать расписания снова"));
+    await screen.findByText(/старое дело/);
+  });
+
   it("честно сообщает, что автоматический запуск расписаний ещё не подключён", () => {
     render(<Schedule />);
     expect(screen.getByText(/автоматический запуск пока не подключён/)).toBeTruthy();
@@ -223,6 +239,19 @@ describe("правила «когда …, тогда …»", () => {
     fireEvent.click(screen.getByText("выключить"));
     await screen.findByText(/Не удалось прочитать правила/);
     expect(screen.queryByText(/включено — старая задача/)).toBeNull();
+    fireEvent.click(screen.getByText("Прочитать правила снова"));
+    await screen.findByText(/включено — старая задача/);
+  });
+
+  it("неподтверждённая замена правил требует перечитать список", async () => {
+    rules = [{ id: "old", kind: "app", when: "откроется chrome", then: "старая задача", risky: false, on: true, fired: 0 }];
+    vi.mocked(whenThenSetOn).mockRejectedValueOnce("не удалось подтвердить замену файла: ошибка; изменение могло сохраниться, перечитайте список перед повтором");
+    render(<Schedule />);
+    await screen.findByText(/включено — старая задача/);
+    fireEvent.click(screen.getByText("выключить"));
+    await screen.findByText(/Итог изменения правил неизвестен/);
+    expect(screen.queryByText(/включено — старая задача/)).toBeNull();
+    expect((screen.getByRole("button", { name: "добавить правило" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByText("Прочитать правила снова"));
     await screen.findByText(/включено — старая задача/);
   });

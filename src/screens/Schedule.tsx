@@ -251,7 +251,9 @@ export function Schedule() {
     const message = reason instanceof Error ? reason.message : String(reason);
     if (message.startsWith("не удалось прочитать файл расписаний:") ||
         message.startsWith("файл расписаний повреждён") ||
-        message.startsWith("список расписаний недоступен:")) {
+        message.startsWith("список расписаний недоступен:") ||
+        message.startsWith("не удалось проверить файл после замены:") ||
+        message.startsWith("не удалось подтвердить замену файла:")) {
       scheduleRequest.current += 1;
       setItems(null);
       setScheduleError(message);
@@ -315,7 +317,9 @@ export function Schedule() {
     const message = reason instanceof Error ? reason.message : String(reason);
     if (message.startsWith("не удалось прочитать файл правил:") ||
         message.startsWith("файл правил повреждён") ||
-        message.startsWith("список правил недоступен:")) {
+        message.startsWith("список правил недоступен:") ||
+        message.startsWith("не удалось проверить файл после замены:") ||
+        message.startsWith("не удалось подтвердить замену файла:")) {
       rulesRequest.current += 1;
       setRules(null);
       setSaid(null);
@@ -495,7 +499,7 @@ export function Schedule() {
 
       {scheduleError !== null ? (
         <div role="alert">
-          <Text className={styles.muted} block>{`Не удалось прочитать расписания: ${scheduleError}. Изменение списка недоступно до повторного чтения.`}</Text>
+          <Text className={styles.muted} block>{`${scheduleError.startsWith("не удалось проверить файл после замены:") || scheduleError.startsWith("не удалось подтвердить замену файла:") ? "Итог изменения расписаний неизвестен" : "Не удалось прочитать расписания"}: ${scheduleError}. Изменение списка недоступно до повторного чтения.`}</Text>
           <Button size="small" onClick={reloadSchedules}>Прочитать расписания снова</Button>
         </div>
       ) : items === null ? (
@@ -595,7 +599,7 @@ export function Schedule() {
 
       {rulesError !== null ? (
         <div role="alert">
-          <Text className={styles.muted} block>{`Не удалось прочитать правила: ${rulesError}. Изменение списка недоступно до повторного чтения.`}</Text>
+          <Text className={styles.muted} block>{`${rulesError.startsWith("не удалось проверить файл после замены:") || rulesError.startsWith("не удалось подтвердить замену файла:") ? "Итог изменения правил неизвестен" : "Не удалось прочитать правила"}: ${rulesError}. Изменение списка недоступно до повторного чтения.`}</Text>
           <Button size="small" onClick={reloadRules}>Прочитать правила снова</Button>
         </div>
       ) : rules === null ? (
@@ -652,7 +656,15 @@ export function Schedule() {
 
 
       {/* Правило из уже сделанного дела: одна кнопка, без формы (шаги 332/329). */}
-      <EveryDayCard />
+      <EveryDayCard
+        canEdit={items !== null && scheduleError === null && !busy}
+        onSchedulesChanged={(got) => {
+          scheduleRequest.current += 1;
+          setItems(got);
+          setScheduleError(null);
+        }}
+        onScheduleError={scheduleMutationError}
+      />
 
       {/* Где живёт расписание и что будет после сна. Это не украшение: раньше
           расписание жило в памяти процесса и исчезало вместе с ним — человек

@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EveryDayCard, doneOf } from "./EveryDayCard";
+import { scheduleAdd, schedules } from "../ipc";
 import type { RunRecord } from "../ipc";
 
 /**
@@ -24,16 +25,19 @@ let added: { what: string; cadence: string; minute: number }[] = [];
 vi.mock("../ipc", () => ({
   isTauri: () => true,
   memoryRuns: async () => runs,
-  scheduleAdd: async (what: string, cadence: string, minute: number) => {
+  schedules: vi.fn(async () => []),
+  scheduleAdd: vi.fn(async (what: string, cadence: string, minute: number) => {
     added.push({ what, cadence, minute });
     return [{ id: "1", what, cadence, minute, paused: false, policy: "ask", when: "каждый день" }];
-  },
+  }),
 }));
 
 afterEach(() => {
   cleanup();
   runs = [];
   added = [];
+  vi.mocked(scheduleAdd).mockClear();
+  vi.mocked(schedules).mockReset().mockResolvedValue([]);
 });
 
 function run(patch: Partial<RunRecord> = {}): RunRecord {
@@ -81,6 +85,48 @@ describe("карточка «Каждый день»", () => {
     await waitFor(() => expect(added.length).toBe(1));
     expect(added[0]?.cadence).toBe("daily");
     expect(await screen.findByText(/правило создано/)).toBeTruthy();
+  });
+
+  /** D-044, шаг 157: неоднозначная замена не провоцирует повтор без чтения. */
+  it("после неподтверждённой записи не повторяет её до чтения списка", async () => {
+    runs = [run()];
+    vi.mocked(scheduleAdd).mockRejectedValueOnce("не удалось проверить файл после замены: ошибка; изменение могло сохраниться, перечитайте список перед повтором");
+    vi.mocked(schedules).mockRejectedValueOnce("ошибка чтения").mockResolvedValueOnce([]);
+    render(<EveryDayCard />);
+    const action = await screen.findByRole("button", { name: /Каждый день в/ }) as HTMLButtonElement;
+    fireEvent.click(action);
+    await screen.findByText(/изменение могло сохраниться/);
+    expect(action.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Прочитать список расписаний" }));
+    await screen.findByText("ошибка чтения");
+    expect(action.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Прочитать список расписаний" }));
+    await screen.findByText(/Список расписаний перечитан/);
+    expect(action.disabled).toBe(false);
+    expect(scheduleAdd).toHaveBeenCalledTimes(1);
+  });
+
+  it("родитель блокирует повтор до своего успешного перечитывания", async () => {
+    runs = [run()];
+    vi.mocked(scheduleAdd).mockRejectedValueOnce("не удалось подтвердить замену файла: ошибка; изменение могло сохраниться, перечитайте список перед повтором");
+    const report = vi.fn();
+    const { rerender } = render(<EveryDayCard canEdit onScheduleError={report} />);
+    const action = await screen.findByRole("button", { name: /Каждый день в/ }) as HTMLButtonElement;
+    fireEvent.click(action);
+    await waitFor(() => expect(report).toHaveBeenCalledOnce());
+    rerender(<EveryDayCard canEdit={false} onScheduleError={report} />);
+    expect(action.disabled).toBe(true);
+    rerender(<EveryDayCard canEdit onScheduleError={report} />);
+    await waitFor(() => expect(action.disabled).toBe(false));
+  });
+
+  it("передаёт сохранённый список родительскому экрану", async () => {
+    runs = [run()];
+    const changed = vi.fn();
+    render(<EveryDayCard onSchedulesChanged={changed} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Каждый день в/ }));
+    await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+    expect(changed.mock.calls[0]?.[0]).toHaveLength(1);
   });
 
   it("неподтверждённое дело не автоматизируется", () => {
