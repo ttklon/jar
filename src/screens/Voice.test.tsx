@@ -44,6 +44,13 @@ describe("голосовой экран", () => {
     expect(screen.getAllByText(/уже умею/i).length).toBeGreaterThan(0);
   });
 
+  it("на голосовом экране доверие не обещает автоматическое исполнение", () => {
+    render(<Voice />);
+    expect(screen.getByText(/Журнал запусков не хранит подтверждения человеком/)).toBeTruthy();
+    expect(screen.getByText(/Учёт доверия и автоматический запуск по расписанию пока не подключены/)).toBeTruthy();
+    expect(screen.queryByText(/правило создано: сработает само/)).toBeNull();
+  });
+
   it("без локального движка не запускает системный микрофон без согласия", () => {
     render(<Voice />);
 

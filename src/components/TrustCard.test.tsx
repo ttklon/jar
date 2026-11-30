@@ -1,15 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { TrustCard, trustFrom } from "./TrustCard";
-import { mayRunQuietly } from "../lib/earnedTrust";
+import { memoryRuns } from "../ipc";
+import { TrustCard } from "./TrustCard";
 
-/**
- * Шаг 50: доверие зарабатывается делом, и это видно словами.
- *
- * Правило earnedTrust существовало и не было подключено: человек после недели
- * работы не знал, спросят его завтра или сделают молча.
- */
+vi.mock("../ipc", () => ({ memoryRuns: vi.fn() }));
 
 class ResizeObserverStub {
   observe() {}
@@ -18,57 +13,31 @@ class ResizeObserverStub {
 }
 vi.stubGlobal("ResizeObserver", ResizeObserverStub);
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.mocked(memoryRuns).mockReset();
+});
 
-const DAY = 86_400_000;
-const now = new Date(2026, 10, 20, 12).getTime();
-
-describe("доверие из дел", () => {
-  it("два удачных дела одного вида — уже привычка", () => {
-    const got = trustFrom([
-      { subject: "почистить загрузки", outcome: "ok", started_ms: now - DAY },
-      { subject: "почистить загрузки", outcome: "ok", started_ms: now - 2 * DAY },
+describe("карточка доверия", () => {
+  /** D-049, шаг 160: успешные запуски не доказывают ручное подтверждение. */
+  it("не выводит разрешение из успешных запусков и не обещает работающего правила", () => {
+    vi.mocked(memoryRuns).mockResolvedValue([
+      { id: 1, kind: "plan", subject: "удалить файлы", started_ms: 1, finished_ms: 2, outcome: "ok", steps: [] },
+      { id: 2, kind: "plan", subject: "удалить файлы", started_ms: 3, finished_ms: 4, outcome: "ok", steps: [] },
     ]);
-    expect(mayRunQuietly(got.get("почистить загрузки") ?? null, now).ok).toBe(true);
+    render(<TrustCard />);
+    expect(screen.getByText(/Журнал запусков не хранит подтверждения человеком/)).toBeTruthy();
+    expect(screen.getByText(/Учёт доверия и автоматический запуск по расписанию пока не подключены/)).toBeTruthy();
+    expect(screen.queryByText(/правило создано|сработает само|каждое дело спросит подтверждение/)).toBeNull();
+    expect(screen.queryByText(/удалить файлы/)).toBeNull();
+    expect(memoryRuns).not.toHaveBeenCalled();
   });
 
-  it("одно дело — случайность, и это сказано числом", () => {
-    const got = trustFrom([{ subject: "почистить загрузки", outcome: "ok", started_ms: now - DAY }]);
-    const verdict = mayRunQuietly(got.get("почистить загрузки") ?? null, now);
-    expect(verdict.ok).toBe(false);
-    expect(verdict.said).toMatch(/подтверждали 1 раз — нужно 2/);
-  });
-
-  it("отмена после подтверждений обнуляет счёт", () => {
-    // Отмена — не наказание, а сигнал: человек не хотел, чтобы это делалось само.
-    const got = trustFrom([
-      { subject: "чистить", outcome: "ok", started_ms: now - 3 * DAY },
-      { subject: "чистить", outcome: "ok", started_ms: now - 2 * DAY },
-      { subject: "чистить", outcome: "cancelled", started_ms: now - DAY },
-      { subject: "чистить", outcome: "ok", started_ms: now - 1000 },
-    ]);
-    const entry = got.get("чистить");
-    expect(entry?.cancelledAt).toBe(now - DAY);
-    expect(mayRunQuietly(entry ?? null, now).ok).toBe(false);
-  });
-
-  it("провал не считается подтверждением", () => {
-    const got = trustFrom([
-      { subject: "чистить", outcome: "failed", started_ms: now - DAY },
-      { subject: "чистить", outcome: "failed", started_ms: now - 2 * DAY },
-    ]);
-    expect(mayRunQuietly(got.get("чистить") ?? null, now).ok).toBe(false);
-  });
-
-  it("пустая история — «спросит подтверждение», а не молчание", () => {
-    render(<TrustCard history={new Map()} />);
-    expect(screen.getByText(/каждое дело спросит подтверждение/)).toBeTruthy();
-  });
-
-  it("карточка называет правило и почему", () => {
-    const entry = { kind: "чистить", confirmed: 1, lastAt: now - DAY, cancelledAt: 0 };
-    render(<TrustCard history={new Map([["чистить", entry]])} />);
-    expect(screen.getByText(/«чистить»/)).toBeTruthy();
-    expect(screen.getAllByText(/один раз это случайность/).length).toBeGreaterThan(0);
+  it("не зависит от доступности истории и не называет её пустой", () => {
+    vi.mocked(memoryRuns).mockImplementation(() => Promise.reject(new Error("база недоступна")));
+    render(<TrustCard />);
+    expect(screen.getByText(/по успешным делам нельзя определить/)).toBeTruthy();
+    expect(screen.queryByText(/пока ничего|считаю/)).toBeNull();
+    expect(memoryRuns).not.toHaveBeenCalled();
   });
 });

@@ -101,7 +101,6 @@
 * `src/components/RightNowCard.tsx:40` — useEffect(() => {
 * `src/components/SleepCard.tsx:44` — useEffect(() => {
 * `src/components/StartupCard.tsx:35` — useEffect(() => {
-* `src/components/TrustCard.tsx:72` — useEffect(() => {
 * `src/components/UpdateCard.tsx:72` — useEffect(() => {
 * `src/components/WeekStatsCard.tsx:59` — useEffect(() => {
 * `src/lib/useVoice.ts:672` — useEffect(() => {
