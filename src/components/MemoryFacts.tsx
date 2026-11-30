@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Input, makeStyles, Spinner, Text, tokens } from "@fluentui/react-components";
 import { facts as readFacts, forgetFact, isTauri, rememberFact } from "../ipc";
-import { factsFromStored, summary as memorySummary, willDo, type Fact } from "../lib/memoryView";
+import { factsFromStored, summary as memorySummary, type Fact } from "../lib/memoryView";
 import { accept, fileText } from "../lib/plainMemoryBridge";
 import { search as searchMeaning } from "../lib/meaning";
 import { fromFacts as memoryPage } from "../lib/memoryReport";
@@ -108,6 +108,8 @@ export function MemoryFacts() {
   const [fileSaid, setFileSaid] = useState<string | null>(null);
   const [savingFile, setSavingFile] = useState(false);
   const savingFileRef = useRef(false);
+  const [forgetting, setForgetting] = useState(false);
+  const forgettingRef = useRef(false);
   const [stored, setStored] = useState<{ key: string; value: string }[]>([]);
   /**
    * Что человек ищет в памяти — и что правило нашло.
@@ -135,12 +137,35 @@ export function MemoryFacts() {
 
   useEffect(load, [load]);
 
-  const forget = (fact: Fact) => {
-    // Кнопка сначала говорит, что исчезнет: «удалить факт» — не объяснение.
-    setDone(willDo(fact));
-    void forgetFact(fact.id)
-      .then(() => load())
-      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)));
+  const forget = async (fact: Fact) => {
+    if (forgettingRef.current || savingFileRef.current) return;
+    forgettingRef.current = true;
+    setForgetting(true);
+    setDone(null);
+    setError(null);
+    try {
+      await forgetFact(fact.id);
+    } catch {
+      setError("не удалось удалить факт; проверьте память и повторите");
+      forgettingRef.current = false;
+      setForgetting(false);
+      return;
+    }
+    try {
+      const got = await readFacts();
+      setStored(got);
+      setItems(factsFromStored(got));
+      if (got.some((item) => item.key === fact.id)) {
+        setError("факт остался в памяти после запроса на удаление; попробуйте ещё раз");
+      } else {
+        setDone(`после запроса факт не найден в списке: ${fact.label}. Если сказать это снова, факт может появиться заново`);
+      }
+    } catch {
+      setError("запрос на удаление отправлен, но проверить память не удалось; откройте её снова");
+    } finally {
+      forgettingRef.current = false;
+      setForgetting(false);
+    }
   };
 
   /**
@@ -159,7 +184,7 @@ export function MemoryFacts() {
   /** Записываем последовательно: одинаковые ключи не должны гоняться друг с другом.
    * Ошибка одной записи не отменяет уже сохранённые и не скрывает остальные. */
   const acceptFile = async () => {
-    if (fileTextShown === null || savingFileRef.current) return;
+    if (fileTextShown === null || savingFileRef.current || forgettingRef.current) return;
     savingFileRef.current = true;
     setSavingFile(true);
     setFileSaid("записываю факты…");
@@ -199,7 +224,7 @@ export function MemoryFacts() {
           Что я о вас помню
         </Text>
         <Text className={styles.muted} block>
-          Каждый факт удаляется одной кнопкой. Удалённое не вернётся.
+          Каждый факт удаляется одной кнопкой. Если сказать его снова, он может появиться заново.
         </Text>
       </div>
 
@@ -263,7 +288,7 @@ export function MemoryFacts() {
                         (fact.why === "" ? "запомнено по вашим делам" : fact.why)}
                   </Text>
                 </span>
-                <Button size="small" appearance="subtle" aria-label={`забыть: ${fact.label}`} onClick={() => forget(fact)}>
+                <Button size="small" appearance="subtle" aria-label={`забыть: ${fact.label}`} disabled={forgetting || savingFile} onClick={() => void forget(fact)}>
                   забыть
                 </Button>
               </li>
@@ -281,7 +306,7 @@ export function MemoryFacts() {
 
       {/* Файл памяти: тот же список, но глазами человека и в блокноте. */}
       {fileTextShown === null ? (
-        <Button size="small" appearance="secondary" onClick={showFile} disabled={!isTauri()}>
+        <Button size="small" appearance="secondary" onClick={showFile} disabled={!isTauri() || forgetting || savingFile}>
           показать файлом
         </Button>
       ) : (
@@ -294,14 +319,14 @@ export function MemoryFacts() {
             aria-label="файл памяти"
             className={styles.file}
             value={fileTextShown}
-            disabled={savingFile}
+            disabled={savingFile || forgetting}
             onChange={(event) => setFileTextShown(event.target.value)}
           />
           <div className={styles.row}>
-            <Button size="small" appearance="primary" onClick={() => void acceptFile()} disabled={savingFile}>
+            <Button size="small" appearance="primary" onClick={() => void acceptFile()} disabled={savingFile || forgetting}>
               принять правку
             </Button>
-            <Button size="small" appearance="subtle" onClick={() => setFileTextShown(null)} disabled={savingFile}>
+            <Button size="small" appearance="subtle" onClick={() => setFileTextShown(null)} disabled={savingFile || forgetting}>
               закрыть
             </Button>
           </div>

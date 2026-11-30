@@ -28,9 +28,11 @@ const rememberFact = vi.fn(async (key: string, value: string) => {
   stored[key] = value;
 });
 
+const readFacts = vi.fn(async () => Object.entries(stored).map(([key, value]) => ({ key, value })));
+
 vi.mock("../ipc", () => ({
   isTauri: () => true,
-  facts: async () => Object.entries(stored).map(([key, value]) => ({ key, value })),
+  facts: () => readFacts(),
   forgetFact: (id: string) => forgetFact(id),
   rememberFact: (key: string, value: string) => rememberFact(key, value),
 }));
@@ -58,14 +60,14 @@ describe("экран памяти", () => {
     expect(screen.getAllByRole("button", { name: /^забыть: / })).toHaveLength(2);
   });
 
-  it("забытое обещает не возвращаться и исчезает из списка", async () => {
+  it("удалённый факт исчезает из списка, но может появиться снова", async () => {
     stored = { "voice:Алла": "Алла" };
     render(<MemoryFacts />);
 
     fireEvent.click(await screen.findByRole("button", { name: /забыть/ }));
 
-    expect(await screen.findByText(/больше не будет предлагаться/)).toBeTruthy();
-    expect(screen.getByText(/Вернуть нельзя/)).toBeTruthy();
+    expect(await screen.findByText(/после запроса факт не найден в списке: голос Алла/)).toBeTruthy();
+    expect(screen.getByText(/Если сказать это снова, факт может появиться заново/)).toBeTruthy();
     await waitFor(() => expect(screen.queryByText("голос Алла")).toBeNull());
   });
 
@@ -157,6 +159,55 @@ describe("экран памяти", () => {
     // можно посмотреть и дописать в него факт руками.
     expect(screen.queryAllByRole("button", { name: /^забыть: / })).toHaveLength(0);
     expect(screen.getByRole("button", { name: /показать файлом/ })).toBeTruthy();
+  });
+});
+
+/** D-033, шаг 149: удаление нельзя объявлять до ответа и повторного чтения. */
+describe("проверка удаления факта", () => {
+  it("отказ памяти не выдаётся за удаление", async () => {
+    stored = { "voice:Алла": "Алла" };
+    forgetFact.mockRejectedValueOnce(new Error("ошибка"));
+    render(<MemoryFacts />);
+    fireEvent.click(await screen.findByRole("button", { name: "забыть: голос Алла" }));
+    expect(await screen.findByText(/не удалось удалить факт/)).toBeTruthy();
+    expect(screen.getByText("голос Алла")).toBeTruthy();
+    expect(screen.queryByText(/после запроса факт не найден в списке: голос Алла/)).toBeNull();
+  });
+
+  it("успешный ответ без удаления не выдаётся за удаление", async () => {
+    stored = { "voice:Алла": "Алла" };
+    forgetFact.mockResolvedValueOnce("voice:Алла");
+    render(<MemoryFacts />);
+    fireEvent.click(await screen.findByRole("button", { name: "забыть: голос Алла" }));
+    expect(await screen.findByText(/факт остался в памяти/)).toBeTruthy();
+    expect(screen.queryByText(/после запроса факт не найден в списке: голос Алла/)).toBeNull();
+  });
+
+  it("ошибка повторного чтения не считается доказанным удалением", async () => {
+    stored = { "voice:Алла": "Алла" };
+    render(<MemoryFacts />);
+    const button = await screen.findByRole("button", { name: "забыть: голос Алла" });
+    readFacts.mockRejectedValueOnce(new Error("не читается"));
+    fireEvent.click(button);
+    expect(await screen.findByText(/проверить память не удалось/)).toBeTruthy();
+    expect(screen.queryByText(/после запроса факт не найден в списке: голос Алла/)).toBeNull();
+  });
+
+  it("ожидает ответа и блокирует повторное нажатие", async () => {
+    stored = { "voice:Алла": "Алла" };
+    let finish: (() => void) | undefined;
+    forgetFact.mockImplementationOnce((id) => new Promise<string>((resolve) => {
+      finish = () => { delete stored[id]; resolve(id); };
+    }));
+    render(<MemoryFacts />);
+    const button = await screen.findByRole("button", { name: "забыть: голос Алла" }) as HTMLButtonElement;
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(button.disabled).toBe(true);
+    expect(forgetFact).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/после запроса факт не найден в списке: голос Алла/)).toBeNull();
+    finish?.();
+    expect(await screen.findByText(/после запроса факт не найден в списке: голос Алла/)).toBeTruthy();
   });
 });
 
