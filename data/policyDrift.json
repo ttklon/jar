@@ -1,0 +1,57 @@
+{
+  "source": "src-tauri/src/policy.rs",
+  "risks": 6,
+  "rows": [
+    {
+      "risk": "read",
+      "was": "allow",
+      "now": "allow",
+      "meaning": "прочитать можно сразу, спроса нет",
+      "wider": false,
+      "narrower": false
+    },
+    {
+      "risk": "write-local",
+      "was": "confirm",
+      "now": "confirm",
+      "meaning": "изменение в своей папке — только с подтверждением",
+      "wider": false,
+      "narrower": false
+    },
+    {
+      "risk": "external",
+      "was": "confirm",
+      "now": "confirm",
+      "meaning": "уходит наружу — только с подтверждением",
+      "wider": false,
+      "narrower": false
+    },
+    {
+      "risk": "destructive",
+      "was": "confirm",
+      "now": "confirm",
+      "meaning": "удаление — только с подтверждением",
+      "wider": false,
+      "narrower": false
+    },
+    {
+      "risk": "identity",
+      "was": "deny",
+      "now": "deny",
+      "meaning": "учётные данные и подпись — только человек, система не может",
+      "wider": false,
+      "narrower": false
+    },
+    {
+      "risk": "money",
+      "was": "deny",
+      "now": "deny",
+      "meaning": "деньги система не двигает никогда",
+      "wider": false,
+      "narrower": false
+    }
+  ],
+  "drifted": [],
+  "ok": true,
+  "said": "политика не расширилась: 6 рисков сверены с policy.rs"
+}

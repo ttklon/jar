@@ -131,6 +131,7 @@
 | `one_door.py` | — |
 | `plan_progress.py` | — |
 | `policy_drift.py` | — |
+| `policy_screen.py` | — |
 | `profiles.py` | валидатор профилей → docs/PROFILES.md |
 | `report_snapshot.py` | — |
 | `run_evals.py` | — |

@@ -9,6 +9,8 @@ import { checks as docChecks, notDo as docNotDo, phantom, summary as docSummary,
 import { both as recipeSets, check as checkRecipes, NEEDED as RECIPES_NEEDED } from "../lib/recipes20";
 import { all as faqAll, awkward as faqAwkward, check as checkFaq, checks as faqChecks, NEEDED as FAQ_NEEDED } from "../lib/faqTen";
 import { check as checkLatency, own, report as latencyReport, type Scenario } from "../lib/latencyProof";
+import policyData from "../../data/policyDrift.json";
+import { DECLARED, drift, read, verdict, type Found } from "../lib/policyDrift";
 import { checks as guideChecks, firstMust, fits as guideFits, format as guideFormat, LIMITS as GUIDE_LIMITS, minutes as guideMinutes, type Section } from "../lib/guideTenMinutes";
 import { anchor as anchorOf, build as buildOneDoc, check as checkOneDoc, checks as oneDocChecks, notDo as oneDocNotDo, type Source } from "../lib/oneDoc";
 import { kinds as promiseKinds, notDo as promiseNotDo, report as promiseReport, type Promise_ as Claim } from "../lib/guidePromises";
@@ -583,6 +585,85 @@ export function Build() {
                 ))}
               </ul>
             </details>
+          </div>
+        );
+      })()}
+
+      {/*
+        Шаг 137: политика не расширяется молча — и это видно, а не обещано.
+        Проверка уже стоит в CI (`tools/policy_drift.py`), но человек её не
+        видит: он видит экран «Сборка и проверки» и слово «безопасно» без
+        доказательства. Здесь та же таблица приходит на экран **из policy.rs**
+        через `data/policyDrift.json`, и рядом — то, что случится, если строка
+        поедет: одна ветка с `Deny` на `Confirm`, и система, которая «не
+        подписывает за человека», начинает подписывать.
+      */}
+      {(() => {
+        const source = policyData as unknown as {
+          readonly source: string;
+          readonly risks: number;
+          readonly rows: readonly { risk: string; was: string; now: string; meaning: string }[];
+          readonly ok: boolean;
+          readonly said: string;
+        };
+        // Имена в Rust — `Risk::WriteLocal`, а не `write-local`: таблица на экране
+        // наша, а разбор ждёт код. Обратный перевод — часть честности: экран
+        // показывает то же, что прочитает проверка, а не похожее.
+        const rustName = (risk: string) =>
+          risk
+            .split("-")
+            .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+            .join("");
+        const asPolicy = (rows: readonly { risk: string; now: string }[], soften?: string) =>
+          rows
+            .map((row) =>
+              `Risk::${rustName(row.risk)} => Decision::${
+                row.risk === soften ? "Confirm" : row.now.charAt(0).toUpperCase() + row.now.slice(1)
+              }`,
+            )
+            .join("\n");
+        const found: Found = read(asPolicy(source.rows));
+        // Что было бы, если бы политика стала мягче ровно в одном месте: не
+        // гипотеза «может случиться», а прогон на настоящем правиле.
+        const widened = drift(read(asPolicy(source.rows, "identity")));
+        return (
+          <div className={styles.card}>
+            <Text weight="semibold" block>
+              Политика: та же таблица, что в policy.rs
+            </Text>
+            <Text className={styles.muted} block>
+              {`источник: ${source.source} — рисков ${source.risks}; ${source.said}`}
+            </Text>
+            <ul className={styles.list}>
+              {source.rows.map((row) => (
+                <li key={`policy-${row.risk}`}>
+                  <Text className={styles.muted}>
+                    {`${row.risk}: было «${row.was}», сейчас «${row.now}» — ${row.meaning}`}
+                  </Text>
+                </li>
+              ))}
+            </ul>
+            <Text className={styles.muted} block>
+              {`объявленная граница на экране: ${Object.keys(DECLARED).length} рисков — ${Object.entries(DECLARED)
+                .map(([risk, was]) => `${risk} ${was}`)
+                .join(", ")}`}
+            </Text>
+            {/* Прогон: подменяем одну строку на мягкую и смотрим, поймает ли проверка. */}
+            {/* Не `role="status"`: экран «Сборка» держит правило «статус — только
+                по замеру», и прогон политики — не замер прогона. */}
+            <Text className={styles.muted} block>
+              {`если бы identity стал «confirm»: ${
+                widened.length === 0
+                  ? "проверка бы промолчала — это дефект проверки, а не политики"
+                  : widened.map((item) => item.said).join("; ")
+              }`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`проверка нынешней таблицы: ${verdict(found).said}`}
+            </Text>
+            <Text className={styles.muted} block>
+              сужение не падает никогда: закрывать дыры должно быть легко, иначе их не закроют
+            </Text>
           </div>
         );
       })()}
