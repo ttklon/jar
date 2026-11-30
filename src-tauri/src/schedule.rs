@@ -662,7 +662,9 @@ pub mod when_then {
     }
 
     pub fn load() -> Result<Vec<Saved>, String> {
-        let _guard = LOCK.lock().map_err(|_| "список правил недоступен: перезапустите приложение".to_string())?;
+        let _guard = LOCK
+            .lock()
+            .map_err(|_| "список правил недоступен: перезапустите приложение".to_string())?;
         load_from(&file())
     }
 
@@ -673,7 +675,8 @@ pub mod when_then {
         let text = serde_json::to_string_pretty(items).map_err(|error| error.to_string())?;
         std::fs::write(path, format!("{text}\n"))
             .map_err(|error| format!("запись правил: {error}"))?;
-        let back = std::fs::read_to_string(path).map_err(|error| format!("чтение обратно: {error}"))?;
+        let back =
+            std::fs::read_to_string(path).map_err(|error| format!("чтение обратно: {error}"))?;
         if back.trim() != text.trim() {
             return Err("в файле оказалось не то, что записали: правило не сохранено".to_string());
         }
@@ -684,7 +687,9 @@ pub mod when_then {
     where
         F: FnOnce(&mut Vec<Saved>) -> Result<(), String>,
     {
-        let _guard = LOCK.lock().map_err(|_| "список правил недоступен: перезапустите приложение".to_string())?;
+        let _guard = LOCK
+            .lock()
+            .map_err(|_| "список правил недоступен: перезапустите приложение".to_string())?;
         let mut items = load_from(path)?;
         change(&mut items)?;
         save_to(path, &items)?;
@@ -693,8 +698,14 @@ pub mod when_then {
 
     fn add_at(path: &std::path::Path, item: Saved) -> Result<Vec<Saved>, String> {
         update_at(path, |items| {
-            if items.iter().any(|have| have.when == item.when && have.then == item.then) {
-                return Err(format!("такое правило уже есть: {} — {}", item.when, item.then));
+            if items
+                .iter()
+                .any(|have| have.when == item.when && have.then == item.then)
+            {
+                return Err(format!(
+                    "такое правило уже есть: {} — {}",
+                    item.when, item.then
+                ));
             }
             items.push(item);
             Ok(())
@@ -735,11 +746,23 @@ pub mod when_then {
         use super::*;
 
         fn sample(id: &str) -> Saved {
-            Saved { id: id.into(), kind: "app".into(), when: format!("откроется {id}"), then: "напомни".into(), risky: false, on: true, fired: 0 }
+            Saved {
+                id: id.into(),
+                kind: "app".into(),
+                when: format!("откроется {id}"),
+                then: "напомни".into(),
+                risky: false,
+                on: true,
+                fired: 0,
+            }
         }
 
         fn directory(name: &str) -> std::path::PathBuf {
-            let dir = std::env::temp_dir().join(format!("zshelper-when-then-{name}-{}-{:?}", std::process::id(), std::thread::current().id()));
+            let dir = std::env::temp_dir().join(format!(
+                "zshelper-when-then-{name}-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            ));
             std::fs::create_dir_all(&dir).expect("папка теста");
             dir
         }
@@ -782,15 +805,19 @@ pub mod when_then {
             let dir = directory("concurrent");
             let path = std::sync::Arc::new(dir.join("when_then.json"));
             let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
-            let tasks: Vec<_> = (0..8).map(|index| {
-                let path = path.clone();
-                let barrier = barrier.clone();
-                std::thread::spawn(move || {
-                    barrier.wait();
-                    add_at(&path, sample(&format!("программа {index}"))).expect("добавить");
+            let tasks: Vec<_> = (0..8)
+                .map(|index| {
+                    let path = path.clone();
+                    let barrier = barrier.clone();
+                    std::thread::spawn(move || {
+                        barrier.wait();
+                        add_at(&path, sample(&format!("программа {index}"))).expect("добавить");
+                    })
                 })
-            }).collect();
-            for task in tasks { task.join().expect("поток"); }
+                .collect();
+            for task in tasks {
+                task.join().expect("поток");
+            }
             assert_eq!(load_from(&path).unwrap().len(), 8);
             let _ = std::fs::remove_dir_all(&dir);
         }
