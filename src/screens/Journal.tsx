@@ -328,6 +328,8 @@ export function Journal({
    */
   const faults = journalSaid(groups);
   const [runs, setRuns] = useState<RunRecord[] | null>(null);
+  const [runsError, setRunsError] = useState(false);
+  const lastRunsLoad = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [episodes, setEpisodes] = useState<Episode[] | null>(null);
@@ -419,13 +421,19 @@ export function Journal({
       .catch((reason: unknown) =>
         setError(reason instanceof Error ? reason.message : String(reason)),
       );
-    // Память читается отдельно: сломанная память не должна скрывать журнал, и наоборот.
+    // Память читается отдельно; старый ответ не заменяет результат обновления.
+    const request = ++lastRunsLoad.current;
+    setRuns(null);
+    setRunsError(false);
     memoryRuns(20)
-      .then(setRuns)
-      .catch(() => setRuns([]));
+      .then((result) => { if (request === lastRunsLoad.current) setRuns(result); })
+      .catch(() => { if (request === lastRunsLoad.current) setRunsError(true); });
   }, []);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    load();
+    return () => { lastRunsLoad.current++; };
+  }, [load]);
 
   const find = useCallback(() => {
     const text = query.trim();
@@ -528,6 +536,7 @@ export function Journal({
         </Text>
         <Text className={styles.note}>{journal.runsLead}</Text>
         {!isTauri() ? <Text className={styles.note}>{journal.runsBrowserNote}</Text> : null}
+        {runsError ? <Text role="alert" className={styles.note}>Не удалось прочитать историю запусков. Обновите журнал, чтобы попробовать снова.</Text> : null}
         {runs !== null && runs.length === 0 ? (
           <div className={styles.empty}>
             <Text weight="semibold">{journal.runsEmpty}</Text>
@@ -601,7 +610,7 @@ export function Journal({
             </Button>
           ))}
           <Text className={styles.note} role="status" aria-live="polite">
-            {filterCaption(shownCount, filterRows.length, filter)}
+            {filterCaption(shownCount, filterRows.length, filter)}{runs === null ? " Запуски не учтены: история ещё не прочитана." : ""}
           </Text>
         </div>
       ) : null}

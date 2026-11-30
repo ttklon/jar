@@ -37,7 +37,7 @@
 * `src/screens/Hands.tsx:58` — useEffect(() => {
 * `src/screens/Hands.tsx:72` — useEffect(() => {
 * `src/screens/Journal.tsx:229` — useEffect(() => {
-* `src/screens/Journal.tsx:428` — useEffect(load, [load]);
+* `src/screens/Journal.tsx:433` — useEffect(() => {
 * `src/screens/Models.tsx:221` — useEffect(load, [load]);
 * `src/screens/People.tsx:119` — useEffect(load, [load]);
 * `src/screens/People.tsx:132` — useEffect(() => {
@@ -78,8 +78,8 @@
 * `src/screens/Welcome.tsx:161` — useEffect(() => {
 * `src/components/DownloadBar.tsx:73` — useEffect(() => {
 * `src/components/DownloadBar.tsx:80` — useEffect(() => {
-* `src/components/EveryDayCard.tsx:51` — useEffect(() => {
-* `src/components/EveryDayCard.tsx:56` — useEffect(() => {
+* `src/components/EveryDayCard.tsx:53` — useEffect(() => {
+* `src/components/EveryDayCard.tsx:58` — useEffect(() => {
 * `src/components/HotkeyCard.tsx:89` — useEffect(() => {
 * `src/components/MemoryBackups.tsx:87` — useEffect(() => {
 * `src/components/MemoryFacts.tsx:149` — useEffect(load, [load]);
@@ -103,7 +103,7 @@
 * `src/components/StartupCard.tsx:35` — useEffect(() => {
 * `src/components/TrustCard.tsx:72` — useEffect(() => {
 * `src/components/UpdateCard.tsx:72` — useEffect(() => {
-* `src/components/WeekStatsCard.tsx:57` — useEffect(() => {
+* `src/components/WeekStatsCard.tsx:59` — useEffect(() => {
 * `src/lib/useVoice.ts:672` — useEffect(() => {
 * `src/lib/useVoice.ts:709` — useEffect(
 * `src/lib/useVoice.ts:722` — useEffect(() => {

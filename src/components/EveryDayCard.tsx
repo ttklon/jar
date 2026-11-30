@@ -41,6 +41,8 @@ export function EveryDayCard({ canEdit = true, onSchedulesChanged, onScheduleErr
 } = {}) {
   const styles = useStyles();
   const [runs, setRuns] = useState<RunRecord[] | null>(null);
+  const [runsError, setRunsError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [made, setMade] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,10 +60,14 @@ export function EveryDayCard({ canEdit = true, onSchedulesChanged, onScheduleErr
       setRuns([]);
       return;
     }
+    let alive = true;
+    setRuns(null);
+    setRunsError(false);
     memoryRuns(20)
-      .then((got) => setRuns(got))
-      .catch(() => setRuns([]));
-  }, []);
+      .then((got) => { if (alive) setRuns(got); })
+      .catch(() => { if (alive) setRunsError(true); });
+    return () => { alive = false; };
+  }, [retry]);
 
   const last = runs?.find((run) => run.steps.length > 0 && doneOf(run).completed) ?? null;
   const plan = last === null ? null : fromDeed(doneOf(last));
@@ -82,7 +88,12 @@ export function EveryDayCard({ canEdit = true, onSchedulesChanged, onScheduleErr
         </Text>
       </div>
 
-      {runs === null ? (
+      {runsError ? (
+        <div role="alert">
+          <Text>Не удалось прочитать историю запусков; выбрать дело для расписания пока нельзя.</Text>
+          <Button onClick={() => setRetry((n) => n + 1)}>Попробовать снова</Button>
+        </div>
+      ) : runs === null ? (
         <div role="status" aria-live="polite">
           <Spinner size="tiny" />
           <Text className={styles.muted}> смотрю последние дела…</Text>

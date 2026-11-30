@@ -2739,10 +2739,11 @@ pub async fn memory_runs(
     let inner = state.inner.clone();
     let limit = limit.clamp(1, 200);
     tauri::async_runtime::spawn_blocking(move || {
-        inner.memory.recent_runs(limit).unwrap_or_default()
+        inner.memory.recent_runs(limit)
+            .map_err(|error| format!("память запусков не прочиталась: {error}"))
     })
     .await
-    .map_err(|error| format!("память запусков не прочиталась: {error}"))
+    .map_err(|error| format!("память запусков не прочиталась: {error}"))?
 }
 
 /// Поиск по памяти: «что я делал с этой папкой?». Каждое слово запроса обязано

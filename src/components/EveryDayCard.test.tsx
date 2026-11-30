@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EveryDayCard, doneOf } from "./EveryDayCard";
-import { scheduleAdd, schedules } from "../ipc";
+import { memoryRuns, scheduleAdd, schedules } from "../ipc";
 import type { RunRecord } from "../ipc";
 
 /**
@@ -24,7 +24,7 @@ let added: { what: string; cadence: string; minute: number }[] = [];
 
 vi.mock("../ipc", () => ({
   isTauri: () => true,
-  memoryRuns: async () => runs,
+  memoryRuns: vi.fn(async () => runs),
   schedules: vi.fn(async () => []),
   scheduleAdd: vi.fn(async (what: string, cadence: string, minute: number) => {
     added.push({ what, cadence, minute });
@@ -36,6 +36,7 @@ afterEach(() => {
   cleanup();
   runs = [];
   added = [];
+  vi.mocked(memoryRuns).mockReset().mockImplementation(async () => runs);
   vi.mocked(scheduleAdd).mockClear();
   vi.mocked(schedules).mockReset().mockResolvedValue([]);
 });
@@ -59,6 +60,16 @@ describe("карточка «Каждый день»", () => {
     expect(
       await screen.findByText(/среди полученных записей нет успешно завершённого дела с шагами/),
     ).toBeTruthy();
+  });
+
+  it("ошибка истории не выдаётся за пустую; повтор читает заново", async () => {
+    vi.mocked(memoryRuns).mockRejectedValueOnce(new Error("база занята"));
+    render(<EveryDayCard />);
+    expect(await screen.findByText(/Не удалось прочитать историю запусков/)).toBeTruthy();
+    expect(screen.queryByText(/среди полученных записей нет/)).toBeNull();
+    runs = [run()];
+    fireEvent.click(screen.getByRole("button", { name: "Попробовать снова" }));
+    expect(await screen.findByRole("button", { name: /Каждый день в/ })).toBeTruthy();
   });
 
   it("время берётся из дела, а не из «круглого» часа", async () => {

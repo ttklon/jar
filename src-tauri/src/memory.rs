@@ -285,7 +285,7 @@ impl Memory {
                     steps: Vec::new(),
                 })
             })?;
-            rows.filter_map(Result::ok).collect()
+            rows.collect::<Result<Vec<_>, _>>()?
         };
 
         for run in &mut runs {
@@ -454,7 +454,7 @@ fn steps_for(conn: &Connection, run_id: i64) -> Result<Vec<RunStep>, MemoryError
             evidence: row.get(4)?,
         })
     })?;
-    Ok(rows.filter_map(Result::ok).collect())
+    rows.collect::<Result<Vec<_>, _>>().map_err(MemoryError::from)
 }
 
 /// Сколько запусков помнить. Дальше — уборка (шаг 386).
@@ -1007,6 +1007,34 @@ mod tests {
         let facts = crate::ipc::model_memory_facts(&memory).expect("чтение");
         assert_eq!(facts.len(), crate::intent::MAX_FACTS);
         assert_eq!(facts[0].0, "вопрос:0000");
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-047, шаг 159: ошибки запросов и строк истории не становятся пустым списком.
+    #[test]
+    fn recent_runs_rejects_corrupt_runs_steps_and_missing_table() {
+        let (memory, dir) = temp_memory("run-read-errors");
+        assert!(memory.recent_runs(10).expect("пустая база").is_empty());
+        let id = memory.start_run("plan", "дело").expect("запуск");
+        memory.add_step(id, 1, "tool", true, "ok", "evidence").expect("шаг");
+        assert_eq!(memory.recent_runs(10).expect("записи")[0].steps.len(), 1);
+        {
+            let conn = memory.lock();
+            conn.execute("UPDATE runs SET subject = x'ff' WHERE id = ?1", [id]).unwrap();
+        }
+        assert!(memory.recent_runs(10).is_err());
+        {
+            let conn = memory.lock();
+            conn.execute("UPDATE runs SET subject = 'дело' WHERE id = ?1", [id]).unwrap();
+            conn.execute("UPDATE steps SET tool = x'ff' WHERE run_id = ?1", [id]).unwrap();
+        }
+        assert!(memory.recent_runs(10).is_err());
+        {
+            let conn = memory.lock();
+            conn.execute("DROP TABLE steps", []).unwrap();
+        }
+        assert!(memory.recent_runs(10).is_err());
         drop(memory);
         let _ = std::fs::remove_dir_all(&dir);
     }

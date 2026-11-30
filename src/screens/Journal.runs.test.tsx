@@ -136,14 +136,32 @@ describe("экран «История»: запуски из памяти", () =
     expect(screen.getByRole("button", { name: /Собрать отчёт за неделю/ })).toBeTruthy();
   });
 
+  /** D-048, шаг 159: отказ памяти отличим от пустого списка и повторяем. */
   it("сломанная память не скрывает журнал", async () => {
     vi.mocked(auditTail).mockResolvedValue([]);
     vi.mocked(memoryRuns).mockRejectedValue(new Error("база занята"));
 
     render(<Journal />);
 
-    await waitFor(() => {
-      expect(screen.getByText(/Пока пусто — запусков ещё не было/)).toBeTruthy();
-    });
+    expect(await screen.findByText(/Не удалось прочитать историю запусков/)).toBeTruthy();
+    expect(screen.queryByText(/Пока пусто — запусков ещё не было/)).toBeNull();
+    expect(screen.getByText(/Пока пусто — журнал появится после первого действия/)).toBeTruthy();
+    vi.mocked(memoryRuns).mockResolvedValueOnce([run()]);
+    fireEvent.click(screen.getByRole("button", { name: /обновить/i }));
+    expect(await screen.findByText("files|создать|папку")).toBeTruthy();
+    expect(screen.queryByText(/Не удалось прочитать историю запусков/)).toBeNull();
+  });
+
+  it("старый ответ памяти не перезаписывает обновлённую историю", async () => {
+    vi.mocked(auditTail).mockResolvedValue([]);
+    let finish!: (runs: RunRecord[]) => void;
+    vi.mocked(memoryRuns).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    vi.mocked(memoryRuns).mockRejectedValueOnce(new Error("база занята"));
+    render(<Journal />);
+    fireEvent.click(screen.getByRole("button", { name: /обновить/i }));
+    await screen.findByText(/Не удалось прочитать историю запусков/);
+    finish([run()]);
+    await waitFor(() => expect(screen.queryByText("files|создать|папку")).toBeNull());
+    expect(screen.getByText(/Не удалось прочитать историю запусков/)).toBeTruthy();
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { makeStyles, Spinner, Text, tokens } from "@fluentui/react-components";
+import { Button, makeStyles, Spinner, Text, tokens } from "@fluentui/react-components";
 import { memoryRuns } from "../ipc";
 import { compare, count, week, type Deed, type Stats } from "../lib/myStats";
 
@@ -53,9 +53,13 @@ export function toDeeds(runs: readonly { started_ms: number; outcome: string; fi
 export function WeekStatsCard() {
   const styles = useStyles();
   const [got, setGot] = useState<{ now: Stats; said: string } | null>(null);
+  const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let alive = true;
+    setError(false);
+    setGot(null);
     memoryRuns(100)
       .then((runs) => {
         if (!alive) return;
@@ -67,13 +71,22 @@ export function WeekStatsCard() {
         });
       })
       .catch(() => {
-        // Молчать лучше, чем показать ноль: ноль читается как «всё плохо».
-        if (alive) setGot(null);
+        if (alive) setError(true);
       });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [retry]);
+
+  if (error) {
+    return (
+      <div className={styles.card} role="alert">
+        <Text weight="semibold">Как у меня дела</Text>
+        <Text>Не удалось прочитать историю запусков и посчитать неделю.</Text>
+        <Button onClick={() => setRetry((n) => n + 1)}>Попробовать снова</Button>
+      </div>
+    );
+  }
 
   if (got === null) {
     return (

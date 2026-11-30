@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { memoryRuns } from "../ipc";
 import { WeekStatsCard, summaryOf, toDeeds } from "./WeekStatsCard";
 
 /**
@@ -53,6 +54,15 @@ describe("как у меня дела", () => {
   it("пустая неделя — «нечего считать», а не аккуратный ноль", () => {
     const got = summaryOf([], now);
     expect(got.now.said).toBe("пока нечего считать: дел за неделю не было");
+  });
+
+  it("ошибка чтения завершает ожидание, повтор получает данные", async () => {
+    vi.mocked(memoryRuns).mockRejectedValueOnce(new Error("база занята")).mockResolvedValueOnce([]);
+    render(<WeekStatsCard />);
+    expect(await screen.findByText(/Не удалось прочитать историю запусков/)).toBeTruthy();
+    expect(screen.queryByText(/считаю за неделю/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Попробовать снова" }));
+    expect(await screen.findByText(/пока нечего считать/)).toBeTruthy();
   });
 
   it("карточка называет себя и не показывает процентов", () => {
