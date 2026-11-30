@@ -63,8 +63,9 @@ pub fn all(memory: &Memory) -> Result<Vec<CustomHand>, String> {
     let mut hands: Vec<CustomHand> = rows
         .into_iter()
         .map(|(_, value)| {
-            serde_json::from_str::<CustomHand>(&value)
-                .map_err(|_| "сохранённая рука повреждена: список прочитан не полностью".to_string())
+            serde_json::from_str::<CustomHand>(&value).map_err(|_| {
+                "сохранённая рука повреждена: список прочитан не полностью".to_string()
+            })
         })
         .collect::<Result<_, _>>()?;
 
@@ -409,7 +410,9 @@ mod tests {
     #[test]
     fn invalid_custom_hand_is_a_read_error() {
         let (memory, dir) = memory("broken-list");
-        memory.remember("custom:broken", "not json").expect("запись");
+        memory
+            .remember("custom:broken", "not json")
+            .expect("запись");
         let error = all(&memory).expect_err("некорректная запись не должна пропасть");
         assert!(error.contains("повреждена"));
         drop(memory);

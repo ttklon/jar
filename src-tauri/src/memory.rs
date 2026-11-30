@@ -928,10 +928,15 @@ mod tests {
         let (memory, dir) = temp_memory("prefix-errors");
         memory.remember("custom_:one", "one").expect("запись");
         memory.remember("customX:other", "other").expect("запись");
-        let rows = memory.checked_facts_with_prefix("custom_:").expect("чтение");
+        let rows = memory
+            .checked_facts_with_prefix("custom_:")
+            .expect("чтение");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].0, "custom_:one");
-        assert!(memory.checked_facts_with_prefix("none:").expect("чтение").is_empty());
+        assert!(memory
+            .checked_facts_with_prefix("none:")
+            .expect("чтение")
+            .is_empty());
         {
             let conn = memory.lock();
             conn.execute(
