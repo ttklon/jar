@@ -608,7 +608,13 @@ pub struct ScheduleView {
 }
 
 pub(crate) fn schedule_views(items: Vec<schedule::store::Saved>) -> Vec<ScheduleView> {
-    items.into_iter().map(|saved| ScheduleView { when: saved.when(), saved }).collect()
+    items
+        .into_iter()
+        .map(|saved| ScheduleView {
+            when: saved.when(),
+            saved,
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -643,7 +649,8 @@ pub async fn schedule_add(
         // Умолчание — «спрошу»: первый пропуск даёт вопрос, а не догадку о
         // том, чего человек хотел.
         policy: "ask".to_string(),
-    }).map(schedule_views)
+    })
+    .map(schedule_views)
 }
 
 /// Пауза: поставить или снять. Одно состояние на всё приложение.
@@ -903,19 +910,13 @@ pub async fn when_then_remove(id: String) -> Result<Vec<schedule::when_then::Sav
 
 /// Что делать с пропущенным запуском — выбор у конкретного правила.
 #[tauri::command]
-pub async fn schedule_policy(
-    id: String,
-    policy: String,
-) -> Result<Vec<ScheduleView>, String> {
+pub async fn schedule_policy(id: String, policy: String) -> Result<Vec<ScheduleView>, String> {
     schedule::store::set_policy(&id, &policy).map(schedule_views)
 }
 
 /// Пауза и продолжение.
 #[tauri::command]
-pub async fn schedule_pause(
-    id: String,
-    paused: bool,
-) -> Result<Vec<ScheduleView>, String> {
+pub async fn schedule_pause(id: String, paused: bool) -> Result<Vec<ScheduleView>, String> {
     schedule::store::set_paused(&id, paused).map(schedule_views)
 }
 

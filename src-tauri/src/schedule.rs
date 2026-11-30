@@ -412,13 +412,16 @@ pub mod store {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(format!("не удалось прочитать файл расписаний: {error}")),
         };
-        serde_json::from_str::<Vec<Saved>>(&text)
-            .map_err(|error| format!("файл расписаний повреждён или имеет неверный формат: {error}"))
+        serde_json::from_str::<Vec<Saved>>(&text).map_err(|error| {
+            format!("файл расписаний повреждён или имеет неверный формат: {error}")
+        })
     }
 
     /// Отсутствующий файл — новый список; другие ошибки нельзя считать пустотой.
     pub fn load() -> Result<Vec<Saved>, String> {
-        let _guard = LOCK.lock().map_err(|_| "список расписаний недоступен: перезапустите приложение".to_string())?;
+        let _guard = LOCK
+            .lock()
+            .map_err(|_| "список расписаний недоступен: перезапустите приложение".to_string())?;
         load_from(&file())
     }
 
@@ -429,7 +432,8 @@ pub mod store {
         let text = serde_json::to_string_pretty(items).map_err(|error| error.to_string())?;
         std::fs::write(path, format!("{text}\n"))
             .map_err(|error| format!("запись списка: {error}"))?;
-        let back = std::fs::read_to_string(path).map_err(|error| format!("чтение обратно: {error}"))?;
+        let back =
+            std::fs::read_to_string(path).map_err(|error| format!("чтение обратно: {error}"))?;
         if back.trim() != text.trim() {
             return Err("в файле оказалось не то, что записали: список не сохранён".to_string());
         }
@@ -440,7 +444,9 @@ pub mod store {
     where
         F: FnOnce(&mut Vec<Saved>) -> Result<(), String>,
     {
-        let _guard = LOCK.lock().map_err(|_| "список расписаний недоступен: перезапустите приложение".to_string())?;
+        let _guard = LOCK
+            .lock()
+            .map_err(|_| "список расписаний недоступен: перезапустите приложение".to_string())?;
         let mut items = load_from(path)?;
         change(&mut items)?;
         save_to(path, &items)?;
@@ -452,7 +458,10 @@ pub mod store {
             if items.iter().any(|have| {
                 have.what == item.what && have.minute == item.minute && have.cadence == item.cadence
             }) {
-                return Err(format!("такое уже есть: {} — не добавляю второй раз", item.when()));
+                return Err(format!(
+                    "такое уже есть: {} — не добавляю второй раз",
+                    item.when()
+                ));
             }
             items.push(item);
             Ok(())
@@ -466,7 +475,9 @@ pub mod store {
 
     fn set_policy_at(path: &std::path::Path, id: &str, policy: &str) -> Result<Vec<Saved>, String> {
         if !["catchUp", "skip", "ask"].contains(&policy) {
-            return Err(format!("{policy}: такого выбора нет — есть catchUp, skip, ask"));
+            return Err(format!(
+                "{policy}: такого выбора нет — есть catchUp, skip, ask"
+            ));
         }
         update_at(path, |items| {
             let Some(found) = items.iter_mut().find(|item| item.id == id) else {
@@ -512,11 +523,22 @@ pub mod store {
         use super::*;
 
         fn sample(id: &str) -> Saved {
-            Saved { id: id.into(), what: id.into(), cadence: "daily".into(), minute: 540, paused: false, policy: "ask".into() }
+            Saved {
+                id: id.into(),
+                what: id.into(),
+                cadence: "daily".into(),
+                minute: 540,
+                paused: false,
+                policy: "ask".into(),
+            }
         }
 
         fn directory(name: &str) -> std::path::PathBuf {
-            let dir = std::env::temp_dir().join(format!("zshelper-schedule-store-{name}-{}-{:?}", std::process::id(), std::thread::current().id()));
+            let dir = std::env::temp_dir().join(format!(
+                "zshelper-schedule-store-{name}-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            ));
             std::fs::create_dir_all(&dir).expect("папка теста");
             dir
         }
@@ -556,15 +578,19 @@ pub mod store {
             let dir = directory("concurrent");
             let path = std::sync::Arc::new(dir.join("schedules.json"));
             let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
-            let tasks: Vec<_> = (0..8).map(|index| {
-                let path = path.clone();
-                let barrier = barrier.clone();
-                std::thread::spawn(move || {
-                    barrier.wait();
-                    add_at(&path, sample(&format!("запись {index}"))).expect("добавить");
+            let tasks: Vec<_> = (0..8)
+                .map(|index| {
+                    let path = path.clone();
+                    let barrier = barrier.clone();
+                    std::thread::spawn(move || {
+                        barrier.wait();
+                        add_at(&path, sample(&format!("запись {index}"))).expect("добавить");
+                    })
                 })
-            }).collect();
-            for task in tasks { task.join().expect("поток"); }
+                .collect();
+            for task in tasks {
+                task.join().expect("поток");
+            }
             assert_eq!(load_from(&path).unwrap().len(), 8);
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -587,7 +613,6 @@ pub mod store {
             let _ = std::fs::remove_dir_all(&dir);
         }
     }
-
 }
 
 /// Правила «когда …, тогда …» — отдельный файл: это не расписание по времени, а
