@@ -8,6 +8,7 @@ import { checkFirstRun, summarizeFirstRun } from "../lib/firstRunCheck";
 import { groups as starterGroups, phrases as starterPhrases, NEEDED } from "../lib/starterPage";
 import { check as checkExamples, fix as fixExamples, notDo as exampleNotDo, MIN_CONFIDENCE, type Example, type Parse } from "../lib/examplePhrases";
 import { check as checkLimits, limits, notDo as limitsNotDo, visibleAt } from "../lib/whatItDoesnt";
+import { check as resultCheck, checks as resultChecks, noStepNumbers, page as resultPage, type Doesnt, type Works } from "../lib/resultPage";
 import { audit as auditNotTaken, reply as notTakenReply, vagueShare, type NotTaken } from "../lib/betterButNo";
 import { planFor } from "../ipc";
 import { StrengthsCard } from "../components/StrengthsCard";
@@ -29,6 +30,28 @@ import { StrengthsCard } from "../components/StrengthsCard";
  * и что у нас вместо. «Лучше в целом» — не аргумент: такой строкой можно
  * оправдать что угодно и никогда не пересмотреть.
  */
+/**
+ * Шаг 145: две половины страницы результата — что человек может сделать и чего
+ * он не сможет. «Что нет» — такой же раздел, а не сноска: без него страница
+ * превращается в рекламу.
+ */
+const WORKS_NOW: readonly Works[] = [
+  { can: "сказать фразу и получить план", sees: "пять шагов с ожидаемым риском — до всякого действия" },
+  { can: "посмотреть журнал дел", sees: "что было, чем кончилось и кто попросил" },
+  { can: "убрать загрузки", sees: "список файлов до удаления и кнопка «вернуть» после" },
+];
+
+const DOESNT_NOW: readonly Doesnt[] = [
+  {
+    cant: "самостоятельно платить и подписывать",
+    why: "деньги и учётные данные необратимы: решение остаётся за человеком, и это не настройка, а устройство",
+  },
+  {
+    cant: "работать без интернета на первой загрузке модели",
+    why: "модель весит гигабайты и скачивается один раз; дальше всё локально и сеть не нужна",
+  },
+];
+
 const NOT_TAKEN: readonly NotTaken[] = [
   {
     what: "облачная память между устройствами",
@@ -416,6 +439,56 @@ export function Welcome({
         <Text className={styles.note}>
           {`строк «лучше для всех»: ${Math.round(vagueShare(NOT_TAKEN) * 100)}% — «для всех» значит «ни для кого конкретно»`}
         </Text>
+      </div>
+
+      {/*
+        Шаг 145: одна страница результата — и на ней две половины, обе
+        обязательные. «Что работает» без «чего нет» — реклама, и человек узнаёт
+        правду сам, когда упрётся. Проверка идёт по тем же правилам, что и у
+        страницы: описание реализации вместо видимого результата и оправдание
+        вместо причины называются проблемой, а не стилем.
+      */}
+      <div className={styles.card}>
+        <Text className={styles.wantTitle}>что теперь работает — и чего нет</Text>
+        {(() => {
+          const problems = resultCheck(WORKS_NOW, DOESNT_NOW);
+          // Прогон на плохой странице: иначе не видно, что проверка ловит.
+          const bad = resultCheck(
+            [{ can: "уборка", sees: "вызов clean()" }],
+            [{ cant: "автоплатежи", why: "не поддерживается" }],
+          );
+          return (
+            <>
+              <Text className={styles.note}>
+                {`работает ${WORKS_NOW.length}, не работает ${DOESNT_NOW.length} — и у каждого «не работает» причина, а не «не поддерживается»`}
+              </Text>
+              <ul className={styles.rules}>
+                {WORKS_NOW.map((item) => (
+                  <li key={`works-${item.can}`}>
+                    <Text className={styles.note}>{`${item.can} — ${item.sees}`}</Text>
+                  </li>
+                ))}
+                {DOESNT_NOW.map((item) => (
+                  <li key={`cant-${item.cant}`}>
+                    <Text className={styles.note}>{`не работает: ${item.cant} — ${item.why}`}</Text>
+                  </li>
+                ))}
+              </ul>
+              <Text className={styles.note}>
+                {problems.length === 0
+                  ? `проверка страницы: ${resultChecks().join("; ")} — нарушений нет`
+                  : `проверка страницы нашла: ${problems.join("; ")}`}
+              </Text>
+              {/* Плохая страница не проходит молча — иначе проверка декоративная. */}
+              <Text className={styles.note}>{`плохая страница: ${bad.join("; ")}`}</Text>
+              <Text className={styles.note}>{noStepNumbers()}</Text>
+              <details>
+                <summary className={styles.note}>страница целиком, как её увидит человек</summary>
+                <pre className={styles.note}>{resultPage(WORKS_NOW, DOESNT_NOW)}</pre>
+              </details>
+            </>
+          );
+        })()}
       </div>
     </div>
   );
