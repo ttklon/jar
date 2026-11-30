@@ -160,6 +160,79 @@ describe("экран памяти", () => {
   });
 });
 
+/** D-032, шаг 148: прочитать файл не значит записать его в память. */
+describe("результат записи файла памяти", () => {
+  it("частичный отказ не скрывается и успешные факты остаются видимыми", async () => {
+    rememberFact.mockImplementationOnce(async (key, value) => { stored[key] = value; });
+    rememberFact.mockImplementationOnce(async () => { throw new Error("личная ошибка"); });
+    render(<MemoryFacts />);
+    await screen.findByText(/в памяти ничего нет/);
+    fireEvent.click(screen.getByRole("button", { name: /показать файлом/ }));
+    fireEvent.change(screen.getByLabelText("файл памяти"), { target: { value: "folder: D:\\Архив — вы сказали\nvoice: Алла — вы сказали\n" } });
+    fireEvent.click(screen.getByRole("button", { name: /принять правку/ }));
+    expect(await screen.findByText(/прочитано 2; записано 1 из 2; не записаны факты по порядку чтения: 2/)).toBeTruthy();
+    expect(await screen.findByText("папка D:\\Архив")).toBeTruthy();
+    expect(screen.queryByText("голос Алла")).toBeNull();
+    expect(screen.queryByText(/личная ошибка/)).toBeNull();
+  });
+
+  it("пока запись не завершена, нельзя отправить её повторно или изменить текст", async () => {
+    let finish: (() => void) | undefined;
+    rememberFact.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    render(<MemoryFacts />);
+    await screen.findByText(/в памяти ничего нет/);
+    fireEvent.click(screen.getByRole("button", { name: /показать файлом/ }));
+    fireEvent.change(screen.getByLabelText("файл памяти"), { target: { value: "voice: Алла — вы сказали\n" } });
+    const button = screen.getByRole("button", { name: /принять правку/ }) as HTMLButtonElement;
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(button.disabled).toBe(true);
+    expect((screen.getByLabelText("файл памяти") as HTMLTextAreaElement).disabled).toBe(true);
+    expect(rememberFact).toHaveBeenCalledTimes(1);
+    finish?.();
+    expect(await screen.findByText(/записано 1 из 1/)).toBeTruthy();
+    expect(button.disabled).toBe(false);
+  });
+
+  it("полный отказ и повторная попытка показывают разные исходы", async () => {
+    rememberFact.mockImplementationOnce(async () => { throw new Error("отказ"); });
+    render(<MemoryFacts />);
+    await screen.findByText(/в памяти ничего нет/);
+    fireEvent.click(screen.getByRole("button", { name: /показать файлом/ }));
+    fireEvent.change(screen.getByLabelText("файл памяти"), { target: { value: "voice: Алла — вы сказали\nнепонятная строка\n" } });
+    fireEvent.click(screen.getByRole("button", { name: /принять правку/ }));
+    expect(await screen.findByText(/пропущено 1: непонятная строка; записано 0 из 1; не записаны факты по порядку чтения: 1/)).toBeTruthy();
+    expect(screen.queryByText("голос Алла")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /принять правку/ }));
+    expect(await screen.findByText(/записано 1 из 1/)).toBeTruthy();
+    expect(await screen.findByText("голос Алла")).toBeTruthy();
+  });
+
+  it("следующая запись начинается после завершения предыдущей", async () => {
+    let finish: (() => void) | undefined;
+    rememberFact.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    render(<MemoryFacts />);
+    await screen.findByText(/в памяти ничего нет/);
+    fireEvent.click(screen.getByRole("button", { name: /показать файлом/ }));
+    fireEvent.change(screen.getByLabelText("файл памяти"), { target: { value: "voice: Алла — вы сказали\nvoice: Алла — вы сказали\n" } });
+    fireEvent.click(screen.getByRole("button", { name: /принять правку/ }));
+    expect(rememberFact).toHaveBeenCalledTimes(1);
+    finish?.();
+    expect(await screen.findByText(/записано 2 из 2/)).toBeTruthy();
+    expect(rememberFact).toHaveBeenCalledTimes(2);
+  });
+
+  it("старые ключи ответов не выдаются за заменённые", async () => {
+    stored = { "вопрос:путь": "D:\\Отчёты" };
+    render(<MemoryFacts />);
+    await screen.findByText("путь: D:\\Отчёты");
+    fireEvent.click(screen.getByRole("button", { name: /показать файлом/ }));
+    fireEvent.click(screen.getByRole("button", { name: /принять правку/ }));
+    expect(await screen.findByText(/записано 1 из 1; ответы на вопросы могут остаться под прежними ключами/)).toBeTruthy();
+    expect(stored["вопрос:путь"]).toBe("D:\\Отчёты");
+  });
+});
+
 describe("поиск в памяти по смыслу", () => {
   it("синоним находит факт и говорит, почему нашёл", async () => {
     stored = { "folder:D:\\Отчёты": "отчёты", "voice:Алла": "Алла" };

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Input, makeStyles, Spinner, Text, tokens } from "@fluentui/react-components";
 import { facts as readFacts, forgetFact, isTauri, rememberFact } from "../ipc";
 import { factsFromStored, summary as memorySummary, willDo, type Fact } from "../lib/memoryView";
@@ -106,6 +106,8 @@ export function MemoryFacts() {
   /** Текст файла памяти: `null` — не просили, строка — показан/правится. */
   const [fileTextShown, setFileTextShown] = useState<string | null>(null);
   const [fileSaid, setFileSaid] = useState<string | null>(null);
+  const [savingFile, setSavingFile] = useState(false);
+  const savingFileRef = useRef(false);
   const [stored, setStored] = useState<{ key: string; value: string }[]>([]);
   /**
    * Что человек ищет в памяти — и что правило нашло.
@@ -154,21 +156,40 @@ export function MemoryFacts() {
     setFileSaid(got.said);
   };
 
-  /**
-   * Принять поправленный текст.
-   *
-   * Ничего не пишем молча: правило `accept` говорит, сколько строк понято и
-   * сколько пропущено. Запись — по одной паре за раз, как `rememberFact`.
-   */
-  const acceptFile = () => {
-    if (fileTextShown === null) return;
+  /** Записываем последовательно: одинаковые ключи не должны гоняться друг с другом.
+   * Ошибка одной записи не отменяет уже сохранённые и не скрывает остальные. */
+  const acceptFile = async () => {
+    if (fileTextShown === null || savingFileRef.current) return;
+    savingFileRef.current = true;
+    setSavingFile(true);
+    setFileSaid("записываю факты…");
     const got = accept(fileTextShown);
-    void Promise.all(got.pairs.map((pair) => rememberFact(pair.key, pair.value).catch(() => undefined)))
-      .then(() => {
-        setFileSaid(got.said);
-        load();
-      })
-      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)));
+    let saved = 0;
+    const failed: number[] = [];
+    try {
+      for (const [index, pair] of got.pairs.entries()) {
+        try {
+          await rememberFact(pair.key, pair.value);
+          saved += 1;
+        } catch {
+          // Не повторяем содержимое факта или текст ошибки: в них могут быть
+          // личные данные. Номер относится к прочитанным фактам, не к строкам.
+          failed.push(index + 1);
+        }
+      }
+      const result = [got.said, `записано ${saved} из ${got.pairs.length}`];
+      if (failed.length > 0) {
+        result.push(`не записаны факты по порядку чтения: ${failed.join(", ")}; проверьте память и повторите`);
+      }
+      if (got.carried > 0) {
+        result.push("ответы на вопросы могут остаться под прежними ключами; проверьте список памяти");
+      }
+      setFileSaid(result.join("; "));
+      load();
+    } finally {
+      savingFileRef.current = false;
+      setSavingFile(false);
+    }
   };
 
   return (
@@ -273,13 +294,14 @@ export function MemoryFacts() {
             aria-label="файл памяти"
             className={styles.file}
             value={fileTextShown}
+            disabled={savingFile}
             onChange={(event) => setFileTextShown(event.target.value)}
           />
           <div className={styles.row}>
-            <Button size="small" appearance="primary" onClick={acceptFile}>
+            <Button size="small" appearance="primary" onClick={() => void acceptFile()} disabled={savingFile}>
               принять правку
             </Button>
-            <Button size="small" appearance="subtle" onClick={() => setFileTextShown(null)}>
+            <Button size="small" appearance="subtle" onClick={() => setFileTextShown(null)} disabled={savingFile}>
               закрыть
             </Button>
           </div>
