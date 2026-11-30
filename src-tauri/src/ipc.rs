@@ -1601,7 +1601,12 @@ pub fn model_prompt(
     let found = planner::plan(&inner.registry, &query, intent::MAX_CANDIDATES);
     let facts = model_memory_facts(&inner.memory)?;
 
-    Ok(intent::prompt(&query, around.as_ref(), &facts, &intent::candidates(&found)))
+    Ok(intent::prompt(
+        &query,
+        around.as_ref(),
+        &facts,
+        &intent::candidates(&found),
+    ))
 }
 
 /// Что лежит в папке моделей.

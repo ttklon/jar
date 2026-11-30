@@ -960,22 +960,35 @@ mod tests {
     #[test]
     fn model_context_refuses_missing_or_corrupt_memory_without_exposing_values() {
         let (memory, dir) = temp_memory("model-context-errors");
-        assert!(crate::ipc::model_memory_facts(&memory).expect("пустая память").is_empty());
-        memory.remember("вопрос:папка", "личное значение").expect("запись");
-        memory.remember("другое:ключ", "не контекст").expect("запись");
-        assert_eq!(crate::ipc::model_memory_facts(&memory).expect("чтение"),
-            vec![("вопрос:папка".to_string(), "личное значение".to_string())]);
+        assert!(crate::ipc::model_memory_facts(&memory)
+            .expect("пустая память")
+            .is_empty());
+        memory
+            .remember("вопрос:папка", "личное значение")
+            .expect("запись");
+        memory
+            .remember("другое:ключ", "не контекст")
+            .expect("запись");
+        assert_eq!(
+            crate::ipc::model_memory_facts(&memory).expect("чтение"),
+            vec![("вопрос:папка".to_string(), "личное значение".to_string())]
+        );
         {
             let conn = memory.lock();
-            conn.execute("INSERT INTO facts (key, value, updated_ms) VALUES ('вопрос:битая', x'ff', 0)", [])
-                .expect("испорченная строка");
+            conn.execute(
+                "INSERT INTO facts (key, value, updated_ms) VALUES ('вопрос:битая', x'ff', 0)",
+                [],
+            )
+            .expect("испорченная строка");
         }
-        let error = crate::ipc::model_memory_facts(&memory).expect_err("не принимать неполный контекст");
+        let error =
+            crate::ipc::model_memory_facts(&memory).expect_err("не принимать неполный контекст");
         assert!(error.starts_with("не удалось прочитать ответы из памяти для модели;"));
         assert!(!error.contains("личное значение"));
         {
             let conn = memory.lock();
-            conn.execute("DROP TABLE facts", []).expect("удалить таблицу");
+            conn.execute("DROP TABLE facts", [])
+                .expect("удалить таблицу");
         }
         assert!(crate::ipc::model_memory_facts(&memory).is_err());
         drop(memory);
@@ -987,7 +1000,9 @@ mod tests {
     fn model_context_is_limited_after_checked_read() {
         let (memory, dir) = temp_memory("model-context-limit");
         for index in 0..(crate::intent::MAX_FACTS + 2) {
-            memory.remember(&format!("вопрос:{index:04}"), "ответ").expect("запись");
+            memory
+                .remember(&format!("вопрос:{index:04}"), "ответ")
+                .expect("запись");
         }
         let facts = crate::ipc::model_memory_facts(&memory).expect("чтение");
         assert_eq!(facts.len(), crate::intent::MAX_FACTS);
