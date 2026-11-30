@@ -87,7 +87,7 @@ pub fn median_time<T>(work: impl Fn() -> T) -> (T, Duration) {
     let mut times: Vec<Duration> = Vec::with_capacity(3);
     let mut last: Option<T> = None;
     for _ in 0..3 {
-        let (result, elapsed) = time(|| work());
+        let (result, elapsed) = time(&work);
         last = Some(result);
         times.push(elapsed);
     }
