@@ -2,6 +2,16 @@ import { useMemo, useState } from "react";
 import { Button, makeStyles, Text, tokens } from "@fluentui/react-components";
 import { describe as economyDescribe, look, parse as parseMode, work } from "../lib/economy";
 import { report as batteryReport, hours } from "../lib/battery";
+import {
+  PORTABLE_DIFF,
+  SAME_ALWAYS,
+  audit as portableAudit,
+  before as portableBefore,
+  dataPath as portableDataPath,
+  tagline as portableTagline,
+  update as portableUpdate,
+  type Flavor,
+} from "../lib/portableParity";
 import { delay, payload, waiting } from "../lib/harshEnv";
 import { checkMachines, whyThree, type Machine } from "../lib/threeMachines";
 import { audit as auditHelp, diagnosis, firstAnswer, notAdvise, oneStep, STEPS } from "../lib/wontStart";
@@ -336,6 +346,56 @@ export function Requirements() {
           </ul>
         </details>
       </div>
+
+      {/*
+        Шаг 140: портативная сборка — те же проверки, а не «та же программа» на
+        слово. Портативная выпадает из всех проверок, привязанных к установщику,
+        и первым делом теряет подпись, обновления и журнал — а человеку это
+        выглядит как обычная программа. Правило: портативность меняет **место**,
+        а не поведение, и список изменённого назван.
+      */}
+      {(() => {
+        const flavors: readonly Flavor[] = ["installer", "portable"];
+        const full = [...SAME_ALWAYS];
+        // Прогон, а не обещание: из портативной сборки убираем одну проверку и
+        // смотрим, поймает ли правило.
+        const broken = full.filter((check) => check !== "журнал первого запуска пишется");
+        return (
+          <div className={styles.card}>
+            <Text weight="semibold" block>
+              Установщик и портативная: одно поведение, два места
+            </Text>
+            {flavors.map((flavor) => (
+              <Text key={`tag-${flavor}`} className={styles.muted} block>
+                {`${portableTagline(flavor)} — ${portableBefore(flavor)}`}
+              </Text>
+            ))}
+            <Text className={styles.muted} block>
+              {`где данные: установщик — ${portableDataPath("installer", "C:\\Program Files\\ZShelper")}; портативная — ${portableDataPath("portable", "E:\\ZShelper")}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`что меняет портативность: ${PORTABLE_DIFF.join("; ")}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`чего не меняет никогда: ${SAME_ALWAYS.join("; ")}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`обновление: установщик — ${portableUpdate("installer")}; портативная — ${portableUpdate("portable")}`}
+            </Text>
+            <Text className={styles.muted} block role="alert">
+              {(() => {
+                const found = portableAudit("portable", broken);
+                return found.length === 0
+                  ? "проверка портативной сборки промолчала о потерянной проверке — это дефект проверки"
+                  : `если портативная потеряет журнал первого запуска: ${found.join("; ")}`;
+              })()}
+            </Text>
+            <Text className={styles.muted} block>
+              {`полный набор проверок: ${portableAudit("portable", full).length === 0 ? "нарушений нет — портативная не хитрит" : portableAudit("portable", full).join("; ")}`}
+            </Text>
+          </div>
+        );
+      })()}
     </div>
   );
 }
