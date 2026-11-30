@@ -165,6 +165,7 @@ afterEach(() => {
     declared: null, weak: false,
   });
   vi.mocked(requestLearning).mockReset().mockResolvedValue(null);
+  vi.mocked(facts).mockReset().mockResolvedValue([]);
   vi.mocked(declarePresence).mockReset();
   vi.mocked(planFor).mockClear();
   vi.mocked(transcribeLocal).mockReset();
@@ -1192,6 +1193,46 @@ describe("локальное распознавание на экране", () =
       expect(subtitles.compareDocumentPosition(music) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
     expect(screen.getByText(/подсказки про это: Видео — браузер — chrome\.exe/)).toBeTruthy();
+  });
+
+  /** D-036, шаг 152: ошибка чтения ответов — не пустая память. */
+  it("сообщает об ошибке памяти и после повтора подставляет сохранённый ответ", async () => {
+    vi.mocked(facts).mockRejectedValueOnce(new Error("база недоступна"));
+    vi.mocked(facts).mockResolvedValueOnce([{ key: "вопрос:path", value: "D:\\Отчёты" }]);
+    vi.mocked(draftPlan).mockResolvedValueOnce({
+      plan: { goal: "собери отчёт", steps: [] },
+      problems: [], gates: [],
+      questions: [{ position: 1, name: "path", label: "Куда сохранить", hint: "" }],
+    });
+    render(<Voice onOpen={() => {}} />);
+    expect(await screen.findByText(/Не удалось прочитать память: раньше сказанные ответы сейчас не подставляются/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "собери отчёт" } });
+    fireEvent.click(screen.getByText("Найти"));
+    const field = await screen.findByLabelText("Куда сохранить") as HTMLInputElement;
+    expect(field.value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Прочитать память снова" }));
+    await waitFor(() => expect(field.value).toBe("D:\\Отчёты"));
+    expect(screen.queryByText(/Не удалось прочитать память/)).toBeNull();
+  });
+
+  it("повторное чтение памяти не заменяет уже введённый ответ", async () => {
+    vi.mocked(facts).mockRejectedValueOnce(new Error("база недоступна"));
+    vi.mocked(facts).mockResolvedValueOnce([{ key: "вопрос:path", value: "D:\\Старое" }]);
+    vi.mocked(draftPlan).mockResolvedValueOnce({
+      plan: { goal: "собери отчёт", steps: [] },
+      problems: [], gates: [],
+      questions: [{ position: 1, name: "path", label: "Куда сохранить", hint: "" }],
+    });
+    render(<Voice onOpen={() => {}} />);
+    await screen.findByText(/Не удалось прочитать память/);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "собери отчёт" } });
+    fireEvent.click(screen.getByText("Найти"));
+    const field = await screen.findByLabelText("Куда сохранить") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "E:\\Новое" } });
+    fireEvent.click(screen.getByRole("button", { name: "Прочитать память снова" }));
+    await waitFor(() => expect(screen.queryByText(/Не удалось прочитать память/)).toBeNull());
+    expect(field.value).toBe("E:\\Новое");
+    expect(screen.queryByText("из памяти — поправьте, если не так")).toBeNull();
   });
 
   it("не спрашивает второй раз то, что человек уже говорил", async () => {

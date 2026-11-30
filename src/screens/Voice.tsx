@@ -771,6 +771,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   const [micIntro, setMicIntro] = useState(false);
   const [speech, setSpeech] = useState<SpeechStatus | null>(null);
   const speechRequest = useRef(0);
+  const memoryRequest = useRef(0);
   const aliveRef = useRef(true);
   /**
    * Шаги 168–169: согласия по каналам, отдельно и с датой. Книга читается при
@@ -1111,8 +1112,10 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   /** Что именно уйдёт модели — по кнопке и честно, без «доверьтесь нам». */
   const [promptText, setPromptText] = useState<string | null>(null);
   const [promptError, setPromptError] = useState<string | null>(null);
-  /** Что приложение уже знает: сказанное раньше человеку не задают второй раз. */
-  const [knownFacts, setKnownFacts] = useState<Fact[]>([]);
+  /** null — чтение не завершено или не удалось; это не пустая память. */
+  const [knownFacts, setKnownFacts] = useState<Fact[] | null>(null);
+  const knownFactsRef = useRef<Fact[] | null>(null);
+  const [memoryReadError, setMemoryReadError] = useState(false);
   /** Поля, заполненные из памяти, — экран говорит, откуда значение. */
   const [remembered, setRemembered] = useState<string[]>([]);
   const [learning, setLearning] = useState<Learning | null>(null);
@@ -2428,8 +2431,9 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
 
         // Данных не хватает — спрашиваем вслух, а не показываем красную строку.
         // Спрашиваем только то, чего не знаем: вопрос о забытом — это не забота.
-        const first = proposal?.questions.find(
-          (question) => !knownFacts.some((fact) => fact.key === factKey(question)),
+        const currentFacts = knownFactsRef.current;
+        const first = currentFacts === null ? undefined : proposal?.questions.find(
+          (question) => !currentFacts.some((fact) => fact.key === factKey(question)),
         );
         if (first) speak(voice.askSpoken(first.label));
         // Отвечаем вслух: человек, который говорит, не смотрит в экран.
@@ -2454,7 +2458,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       .finally(() => {
         if (request === searchRequestRef.current) setBusy(false);
       });
-  }, [knownFacts, wakeEngine, halt]);
+  }, [wakeEngine, halt]);
 
   // Свой движок есть — пишем звук и отдаём ему: это единственный путь, где звук не
   // покидает компьютер. Нет — слушаем тем, что даёт система, и говорим об этом выше.
@@ -2994,7 +2998,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   // эффектом, потому что факты и план приходят в любом порядке; сработав в поиске, мы бы
   // один из двух порядков пропустили и спросили бы то, что уже сказано.
   useEffect(() => {
-    if (!draft || knownFacts.length === 0) return;
+    if (!draft || knownFacts === null || knownFacts.length === 0) return;
 
     const seeded = seedAnswers(draft.questions, knownFacts, answers);
     if (seeded.remembered.length === 0) return;
@@ -3094,6 +3098,25 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     };
   }, []);
 
+  // Не превращаем отказ в «память пуста». Номер чтения не даёт старому
+  // ответу перезаписать результат более новой попытки после сохранения.
+  const reloadKnownFacts = useCallback(() => {
+    const request = ++memoryRequest.current;
+    knownFactsRef.current = null;
+    setKnownFacts(null);
+    setMemoryReadError(false);
+    facts()
+      .then((value) => {
+        if (!aliveRef.current || request !== memoryRequest.current) return;
+        knownFactsRef.current = value;
+        setKnownFacts(value);
+      })
+      .catch(() => {
+        if (!aliveRef.current || request !== memoryRequest.current) return;
+        setMemoryReadError(true);
+      });
+  }, []);
+
   // Чем распознаём — видно сразу и после установки на карточке: экран остаётся
   // смонтированным, поэтому одного чтения при первом показе мало. Поздний ответ
   // не затирает более новый статус.
@@ -3124,10 +3147,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       .catch(() => setIsolation(null));
 
     // Память фактов: то, что человек уже говорил, спрашивать второй раз незачем.
-    facts()
-      .then(setKnownFacts)
-      .catch(() => setKnownFacts([]));
-  }, [reloadSpeech]);
+    reloadKnownFacts();
+  }, [reloadSpeech, reloadKnownFacts]);
 
   useEffect(() => {
     if (!mic.listening) {
@@ -3249,7 +3270,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     const toRemember = factsToRemember(draft.questions, usedAnswers);
     if (toRemember.length > 0) {
       void Promise.all(toRemember.map((fact) => rememberFact(fact.key, fact.value).catch(() => undefined)))
-        .then(() => facts().then(setKnownFacts).catch(() => undefined));
+        .then(() => reloadKnownFacts());
     }
 
     setRunning(true);
@@ -3329,7 +3350,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         // чужую надпись дольше, чем живёт её поле.
         if (request === planRunRef.current) setRunning(false);
       });
-  }, [draft, approved, answers]);
+  }, [draft, approved, answers, reloadKnownFacts]);
   executeRef.current = execute;
 
   /**
@@ -6367,6 +6388,16 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         <Text className={styles.error} role="alert" aria-live="polite">{voice.presenceError(presenceError)}</Text>
       ) : null}
 
+      {memoryReadError ? (
+        <div>
+          <Text className={styles.error} role="alert" block>
+            Не удалось прочитать память: раньше сказанные ответы сейчас не подставляются.
+          </Text>
+          <Button size="small" appearance="secondary" onClick={reloadKnownFacts}>
+            Прочитать память снова
+          </Button>
+        </div>
+      ) : null}
       <form
         className={styles.bar}
         onSubmit={(event) => {
