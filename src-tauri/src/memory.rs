@@ -454,7 +454,8 @@ fn steps_for(conn: &Connection, run_id: i64) -> Result<Vec<RunStep>, MemoryError
             evidence: row.get(4)?,
         })
     })?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(MemoryError::from)
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(MemoryError::from)
 }
 
 /// Сколько запусков помнить. Дальше — уборка (шаг 386).
@@ -1017,17 +1018,22 @@ mod tests {
         let (memory, dir) = temp_memory("run-read-errors");
         assert!(memory.recent_runs(10).expect("пустая база").is_empty());
         let id = memory.start_run("plan", "дело").expect("запуск");
-        memory.add_step(id, 1, "tool", true, "ok", "evidence").expect("шаг");
+        memory
+            .add_step(id, 1, "tool", true, "ok", "evidence")
+            .expect("шаг");
         assert_eq!(memory.recent_runs(10).expect("записи")[0].steps.len(), 1);
         {
             let conn = memory.lock();
-            conn.execute("UPDATE runs SET subject = x'ff' WHERE id = ?1", [id]).unwrap();
+            conn.execute("UPDATE runs SET subject = x'ff' WHERE id = ?1", [id])
+                .unwrap();
         }
         assert!(memory.recent_runs(10).is_err());
         {
             let conn = memory.lock();
-            conn.execute("UPDATE runs SET subject = 'дело' WHERE id = ?1", [id]).unwrap();
-            conn.execute("UPDATE steps SET tool = x'ff' WHERE run_id = ?1", [id]).unwrap();
+            conn.execute("UPDATE runs SET subject = 'дело' WHERE id = ?1", [id])
+                .unwrap();
+            conn.execute("UPDATE steps SET tool = x'ff' WHERE run_id = ?1", [id])
+                .unwrap();
         }
         assert!(memory.recent_runs(10).is_err());
         {
