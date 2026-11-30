@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button, makeStyles, Text, tokens } from "@fluentui/react-components";
+import { caption as shotCaption, checks as shotChecks, decide, notDo as shotNotDo, unmarked, type Shot } from "../lib/shotsFresh";
 import { accepted, diff, empty, report, type Element, type Snapshot } from "../lib/visualSnap";
 
 /**
@@ -135,6 +136,46 @@ export function ScreenSnapshots() {
       <Text className={styles.muted} block role="status" aria-live="polite">
         {said}
       </Text>
+
+      {/*
+        Шаг 141: скриншот в документации — самый быстрый способ соврать. Кнопка
+        переехала, надпись изменилась, а снимок остался — и человек ищет на
+        экране то, чего нет, и решает, что у него старая версия. Поэтому снимок
+        живёт по **отпечатку разметки**, а не по дате, и устаревший без пометки —
+        ошибка, а не «мелочь документации».
+      */}
+      {(() => {
+        // Четыре исхода правила на четырёх снимках — и все четыре видны.
+        const shots: readonly Shot[] = [
+          { screen: "Просьба", fingerprint: "a1b2", now: "a1b2", exists: true, marked: false },
+          { screen: "Журнал", fingerprint: "c3d4", now: "e5f6", exists: true, marked: false },
+          { screen: "Настройки", fingerprint: "g7h8", now: "i9j0", exists: true, marked: true },
+          { screen: "Старый экран", fingerprint: "k1l2", now: "m3n4", exists: false, marked: false },
+        ];
+        return (
+          <>
+            {shots.map((shot) => (
+              <Text key={`shot-${shot.screen}`} className={styles.muted} block>
+                {`${decide(shot)}: ${shotCaption(shot, "0.2.0")}`}
+              </Text>
+            ))}
+            <Text className={styles.muted} block role="alert">
+              {(() => {
+                const bad = unmarked(shots);
+                return bad.length === 0
+                  ? "устаревших снимков без пометки нет"
+                  : `устарели без пометки: ${bad.join(", ")} — по такому снимку ищут кнопку, которой нет`;
+              })()}
+            </Text>
+            <Text className={styles.muted} block>
+              {`что проверяет тест: ${shotChecks().join("; ")}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`чего нельзя: ${shotNotDo().join("; ")}`}
+            </Text>
+          </>
+        );
+      })()}
     </div>
   );
 }
