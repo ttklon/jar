@@ -197,23 +197,16 @@ impl Memory {
         Ok(())
     }
 
-    /// Все факты, по ключу. Нужно интерфейсу, чтобы не спрашивать одно и то же дважды.
-    /// Пустая память — пустой список, а не ошибка.
-    pub fn facts(&self) -> Vec<(String, String)> {
+    /// Все факты, по ключу. Пустой список означает успешное чтение пустой базы.
+    /// Ошибка запроса или отдельной строки не превращается в пустоту или неполный список.
+    pub fn facts(&self) -> Result<Vec<(String, String)>, MemoryError> {
         let conn = self.lock();
-        let mut statement = match conn.prepare("SELECT key, value FROM facts ORDER BY key") {
-            Ok(statement) => statement,
-            Err(_) => return Vec::new(),
-        };
-
+        let mut statement = conn.prepare("SELECT key, value FROM facts ORDER BY key")?;
         let rows = statement.query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        });
-
-        match rows {
-            Ok(rows) => rows.filter_map(Result::ok).collect(),
-            Err(_) => Vec::new(),
-        }
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(MemoryError::from)
     }
 
     /// Все факты с заданным началом ключа: так читаются списки («чему учиться»),
@@ -853,14 +846,17 @@ mod tests {
     fn facts_are_read_back_and_forgotten() {
         let (memory, dir) = temp_memory("facts");
 
-        assert!(memory.facts().is_empty(), "пустая память — пустой список");
+        assert!(
+            memory.facts().expect("чтение").is_empty(),
+            "пустая память — пустой список"
+        );
 
         memory
             .remember("вопрос:путь", "D:\\Отчёты")
             .expect("запись");
         memory.remember("вопрос:браузер", "Chrome").expect("запись");
 
-        let facts = memory.facts();
+        let facts = memory.facts().expect("чтение фактов");
         assert_eq!(
             facts,
             vec![
@@ -877,6 +873,36 @@ mod tests {
             "забытый факт не подставляется второй раз"
         );
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-034, шаг 150: ошибка SQL и ошибка одной строки не являются пустой памятью.
+    #[test]
+    fn facts_fail_instead_of_hiding_database_errors() {
+        let (memory, dir) = temp_memory("facts-errors");
+        memory.remember("good", "value").expect("запись");
+        {
+            let conn = memory.lock();
+            conn.execute(
+                "INSERT INTO facts (key, value, updated_ms) VALUES ('bad', x'ff', 0)",
+                [],
+            )
+            .expect("испорченная строка для проверки");
+        }
+        assert!(
+            memory.facts().is_err(),
+            "битая строка не должна пропадать из списка"
+        );
+        {
+            let conn = memory.lock();
+            conn.execute("DROP TABLE facts", [])
+                .expect("удалить таблицу для проверки");
+        }
+        assert!(
+            memory.facts().is_err(),
+            "ошибка запроса не должна выглядеть пустой памятью"
+        );
+        drop(memory);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

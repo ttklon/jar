@@ -211,6 +211,36 @@ describe("проверка удаления факта", () => {
   });
 });
 
+/** D-034, шаг 150: ошибка чтения — не пустая память. */
+describe("недоступная память", () => {
+  it("показывает ошибку вместо пустого списка и позволяет перечитать", async () => {
+    stored = { "voice:Алла": "Алла" };
+    readFacts.mockRejectedValueOnce(new Error("база недоступна"));
+    render(<MemoryFacts />);
+    expect(await screen.findByText(/память не ответила: база недоступна/)).toBeTruthy();
+    expect(screen.queryByText(/в памяти ничего нет/)).toBeNull();
+    expect((screen.getByRole("button", { name: /показать файлом/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /прочитать память снова/ }));
+    expect(await screen.findByText("голос Алла")).toBeTruthy();
+    expect(screen.queryByText(/память не ответила/)).toBeNull();
+    expect((screen.getByRole("button", { name: /показать файлом/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("ошибка проверки удаления скрывает устаревший список, пока память не прочитают снова", async () => {
+    stored = { "voice:Алла": "Алла" };
+    render(<MemoryFacts />);
+    const button = await screen.findByRole("button", { name: "забыть: голос Алла" });
+    readFacts.mockRejectedValueOnce(new Error("база недоступна"));
+    fireEvent.click(button);
+    expect(await screen.findByText(/проверить память не удалось/)).toBeTruthy();
+    expect(screen.queryByText("голос Алла")).toBeNull();
+    expect(screen.queryByText(/в памяти ничего нет/)).toBeNull();
+    expect((screen.getByRole("button", { name: /показать файлом/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /прочитать память снова/ }));
+    expect(await screen.findByText(/в памяти ничего нет/)).toBeTruthy();
+  });
+});
+
 /** D-032, шаг 148: прочитать файл не значит записать его в память. */
 describe("результат записи файла памяти", () => {
   it("частичный отказ не скрывается и успешные факты остаются видимыми", async () => {

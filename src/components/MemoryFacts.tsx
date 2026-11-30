@@ -111,6 +111,8 @@ export function MemoryFacts() {
   const [forgetting, setForgetting] = useState(false);
   const forgettingRef = useRef(false);
   const [stored, setStored] = useState<{ key: string; value: string }[]>([]);
+  const [loading, setLoading] = useState(false);
+  const loadingRef = useRef(false);
   /**
    * Что человек ищет в памяти — и что правило нашло.
    *
@@ -122,7 +124,12 @@ export function MemoryFacts() {
   const found = items === null || query.trim() === "" ? null : searchMeaning(items, query);
 
   const load = useCallback(() => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
+    setLoading(true);
     setError(null);
+    setItems(null);
+    setStored([]);
     readFacts()
       .then((got) => {
         setStored(got);
@@ -132,7 +139,11 @@ export function MemoryFacts() {
         // «забыть» удаляла то, чего нет — «удалено», а факт на месте.
         setItems(factsFromStored(got));
       })
-      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)));
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
+      .finally(() => {
+        loadingRef.current = false;
+        setLoading(false);
+      });
   }, []);
 
   useEffect(load, [load]);
@@ -161,7 +172,9 @@ export function MemoryFacts() {
         setDone(`после запроса факт не найден в списке: ${fact.label}. Если сказать это снова, факт может появиться заново`);
       }
     } catch {
-      setError("запрос на удаление отправлен, но проверить память не удалось; откройте её снова");
+      setItems(null);
+      setStored([]);
+      setError("запрос на удаление отправлен, но проверить память не удалось; прочитайте её снова");
     } finally {
       forgettingRef.current = false;
       setForgetting(false);
@@ -184,7 +197,7 @@ export function MemoryFacts() {
   /** Записываем последовательно: одинаковые ключи не должны гоняться друг с другом.
    * Ошибка одной записи не отменяет уже сохранённые и не скрывает остальные. */
   const acceptFile = async () => {
-    if (fileTextShown === null || savingFileRef.current || forgettingRef.current) return;
+    if (fileTextShown === null || items === null || loadingRef.current || savingFileRef.current || forgettingRef.current) return;
     savingFileRef.current = true;
     setSavingFile(true);
     setFileSaid("записываю факты…");
@@ -243,6 +256,12 @@ export function MemoryFacts() {
         <Text role="alert" className={styles.muted}>
           {`память не ответила: ${error}`}
         </Text>
+      ) : null}
+
+      {error !== null && isTauri() ? (
+        <Button size="small" appearance="secondary" onClick={load} disabled={loading || forgetting || savingFile}>
+          прочитать память снова
+        </Button>
       ) : null}
 
       {items !== null ? (
@@ -306,7 +325,7 @@ export function MemoryFacts() {
 
       {/* Файл памяти: тот же список, но глазами человека и в блокноте. */}
       {fileTextShown === null ? (
-        <Button size="small" appearance="secondary" onClick={showFile} disabled={!isTauri() || forgetting || savingFile}>
+        <Button size="small" appearance="secondary" onClick={showFile} disabled={!isTauri() || items === null || loading || forgetting || savingFile}>
           показать файлом
         </Button>
       ) : (
@@ -323,7 +342,7 @@ export function MemoryFacts() {
             onChange={(event) => setFileTextShown(event.target.value)}
           />
           <div className={styles.row}>
-            <Button size="small" appearance="primary" onClick={() => void acceptFile()} disabled={savingFile || forgetting}>
+            <Button size="small" appearance="primary" onClick={() => void acceptFile()} disabled={items === null || loading || savingFile || forgetting}>
               принять правку
             </Button>
             <Button size="small" appearance="subtle" onClick={() => setFileTextShown(null)} disabled={savingFile || forgetting}>

@@ -2811,16 +2811,18 @@ pub struct Fact {
     pub value: String,
 }
 
-/// Что приложение уже знает. Пустая память — пустой список, а не ошибка.
+/// Что приложение уже знает. Пустая память — пустой список, ошибка чтения — отказ.
 #[tauri::command]
-pub fn facts(state: State<'_, AppState>) -> Vec<Fact> {
-    state
+pub fn facts(state: State<'_, AppState>) -> Result<Vec<Fact>, String> {
+    let facts = state
         .inner
         .memory
         .facts()
+        .map_err(|error| error.to_string())?;
+    Ok(facts
         .into_iter()
         .map(|(key, value)| Fact { key, value })
-        .collect()
+        .collect())
 }
 
 /// Запомнить сказанное, чтобы не спрашивать второй раз.

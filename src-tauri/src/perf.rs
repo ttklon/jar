@@ -140,7 +140,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("zshelper-perf-{stamp}"));
         let _ = std::fs::create_dir_all(&dir);
         let memory = crate::memory::Memory::open(dir.join("perf.db")).expect("память");
-        let facts = memory.facts().len();
+        let facts = memory.facts().expect("чтение памяти").len();
         let _ = std::fs::remove_dir_all(&dir);
         (tools, facts)
     }
