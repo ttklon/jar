@@ -13,6 +13,14 @@ import {
   type Book as GrantBook,
 } from "../lib/grants";
 import {
+  adminNeeded,
+  checks as windowsChecks,
+  forSecondUser,
+  notDo as windowsNotDo,
+  place as dataPlace,
+  type Data as WinData,
+} from "../lib/windowsUsers";
+import {
   ENOUGH,
   afterImport,
   decides as memoryDecides,
@@ -940,6 +948,48 @@ export function People() {
             </ul>
             <Text className={styles.muted} block>
               {`каналы с согласием сейчас: ${CHANNELS.filter((channel) => channelAllows(opened, channel)).join(", ")}`}
+            </Text>
+          </div>
+        );
+      })()}
+
+      {/* Шаг 143: пользователь Windows — не то же, что профиль программы. У
+          Windows несколько учётных записей на одной машине, и они **не видят
+          файлов друг друга**; у программы несколько человек в одной папке с
+          общим диском. Путать их значит либо показать чужие дела, либо
+          сломать запуск второму пользователю. */}
+      {(() => {
+        const kinds: readonly WinData[] = ["память", "журнал", "настройки", "модель", "автозапуск"];
+        const actions = ["install", "autostart", "memory", "model", "update"] as const;
+        return (
+          <div className={styles.card}>
+            <Text weight="semibold" block>
+              Несколько учётных записей Windows — это не профили программы
+            </Text>
+            {kinds.map((kind) => {
+              const got = dataPlace(kind);
+              return (
+                <Text key={`place-${kind}`} className={styles.muted} block>
+                  {`${kind}: ${got.where === "appdata" ? "папка пользователя (%APPDATA%)" : got.where === "shared" ? "общая на машину" : "Program Files"} — ${got.why}`}
+                </Text>
+              );
+            })}
+            <Text className={styles.muted} block>
+              {`что увидит второй пользователь Windows: ${forSecondUser().join("; ")}`}
+            </Text>
+            {actions.map((what) => {
+              const got = adminNeeded(what);
+              return (
+                <Text key={`admin-${what}`} className={styles.muted} block>
+                  {`администратор для «${what === "install" ? "установки" : what === "autostart" ? "автозапуска" : what === "memory" ? "памяти" : what === "model" ? "модели" : "обновления"}»: ${got.needed ? "нужен" : "не нужен"} — ${got.said}`}
+                </Text>
+              );
+            })}
+            <Text className={styles.muted} block>
+              {`что проверяется: ${windowsChecks().join("; ")}`}
+            </Text>
+            <Text className={styles.muted} block>
+              {`чего нельзя: ${windowsNotDo().join("; ")}`}
             </Text>
           </div>
         );
