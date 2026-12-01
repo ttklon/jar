@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { RunRecord } from "./ipc/types";
 import { GONE_MS, KEY } from "./lib/missedWhileAway";
 import { WELCOME_KEY } from "./lib/firstRun";
@@ -46,19 +46,24 @@ function away(subject: string, outcome: string, finishedAgo: number): RunRecord 
 }
 
 let runs: RunRecord[] = [];
+let globalReadFails = false;
 
 vi.mock("./ipc", async () => {
   const actual = await vi.importActual<typeof import("./ipc")>("./ipc");
   return {
     ...actual,
     isTauri: () => false,
-    memoryRuns: async () => runs,
+    memoryRuns: async (limit: number) => {
+      if (globalReadFails && limit === 10) throw new Error("база занята");
+      return runs;
+    },
     engineStatus: async () => ({ found: false, program: null, search_dir: "", running: false, port: null, pid: null }),
   };
 });
 
 beforeEach(() => {
   runs = [];
+  globalReadFails = false;
   globalThis.localStorage?.clear?.();
   globalThis.localStorage?.setItem?.(WELCOME_KEY, "1");
 });
@@ -132,6 +137,37 @@ describe("сводка «пока вас не было» (шаг 81)", () => {
 
     const note = await screen.findByText(/пока вас не было/i);
     expect(note.textContent).toContain("ночная уборка");
+  });
+
+  /** D-050, шаг 161: отказ виден на любом экране, не исчезает вместе с делом. */
+  it("ошибка чтения статуса дел видна при переходе на другой экран", async () => {
+    globalReadFails = true;
+    render(<App />);
+    await loaded();
+    expect(await screen.findByText(/состояние текущих дел неизвестно/)).toBeTruthy();
+    const nav = screen.getByRole("navigation");
+    const settings = Array.from(nav.querySelectorAll("button")).find((button) => button.textContent?.includes("Настройки"));
+    expect(settings).toBeTruthy();
+    fireEvent.click(settings!);
+    expect(screen.getByText(/состояние текущих дел неизвестно/)).toBeTruthy();
+  });
+
+  it("старое идущее дело не остаётся на плашке после отказа; при успехе плашка восстанавливается", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    runs = [{ ...away("особое текущее дело", "running", 10_000), finished_ms: null }];
+    render(<App />);
+    expect(await screen.findByText(/особое текущее дело: идёт/)).toBeTruthy();
+    globalReadFails = true;
+    act(() => { visibility.mockReturnValue("hidden"); document.dispatchEvent(new Event("visibilitychange")); });
+    act(() => { visibility.mockReturnValue("visible"); document.dispatchEvent(new Event("visibilitychange")); });
+    expect(await screen.findByText(/состояние текущих дел неизвестно/)).toBeTruthy();
+    expect(screen.queryByText(/особое текущее дело: идёт/)).toBeNull();
+    globalReadFails = false;
+    act(() => { visibility.mockReturnValue("hidden"); document.dispatchEvent(new Event("visibilitychange")); });
+    act(() => { visibility.mockReturnValue("visible"); document.dispatchEvent(new Event("visibilitychange")); });
+    expect(await screen.findByText(/особое текущее дело: идёт/)).toBeTruthy();
+    expect(screen.queryByText(/состояние текущих дел неизвестно/)).toBeNull();
+    visibility.mockRestore();
   });
 
   it("нечего показывать — плашки нет вовсе", async () => {

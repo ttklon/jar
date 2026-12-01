@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { memoryRuns } from "../ipc";
+import type { RunRecord } from "../ipc";
+import { GONE_MS, KEY } from "./missedWhileAway";
+import { useRunningHistory } from "./useRunningHistory";
+
+vi.mock("../ipc", () => ({ memoryRuns: vi.fn() }));
+
+function run(patch: Partial<RunRecord> = {}): RunRecord {
+  return { id: 1, kind: "plan", subject: "текущее дело", started_ms: Date.now() - 1000, finished_ms: null, outcome: "running", steps: [], ...patch };
+}
+
+function deferred() {
+  let resolve!: (value: RunRecord[]) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<RunRecord[]>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-20T12:00:00Z"));
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  localStorage.clear();
+  vi.mocked(memoryRuns).mockReset();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  localStorage.clear();
+});
+
+/** D-050, шаг 161: ошибка истории — неизвестное состояние, не пустой список. */
+describe("чтение истории для глобальной плашки", () => {
+  it("ошибка после успеха скрывает старый статус и восстанавливается при повторе", async () => {
+    vi.mocked(memoryRuns).mockResolvedValueOnce([run()]).mockRejectedValueOnce(new Error("база занята")).mockResolvedValueOnce([]);
+    const { result } = renderHook(() => useRunningHistory());
+    await act(async () => {});
+    expect(result.current.readState).toBe("ready");
+    expect(result.current.running[0]?.what).toBe("текущее дело");
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(result.current.readState).toBe("error");
+    expect(result.current.running).toEqual([]);
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(result.current.readState).toBe("ready");
+    expect(result.current.running).toEqual([]);
+    expect(memoryRuns).toHaveBeenCalledTimes(3);
+    expect(memoryRuns).toHaveBeenCalledWith(10);
+  });
+
+  it("отказ не отмечает сводку прочитанной; после восстановления она появляется", async () => {
+    const seen = Date.now() - GONE_MS - 1000;
+    localStorage.setItem(KEY, String(seen));
+    vi.mocked(memoryRuns).mockRejectedValueOnce(new Error("база занята")).mockResolvedValueOnce([
+      run({ subject: "архив", outcome: "ok", finished_ms: Date.now() - 1000 }),
+    ]);
+    const { result } = renderHook(() => useRunningHistory());
+    await act(async () => {});
+    expect(result.current.readState).toBe("error");
+    expect(result.current.missedLine).toBe("");
+    expect(localStorage.getItem(KEY)).toBe(String(seen));
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(result.current.readState).toBe("ready");
+    expect(result.current.missedLine).toContain("архив");
+    expect(localStorage.getItem(KEY)).not.toBe(String(seen));
+    act(() => result.current.dismissMissed());
+    expect(result.current.missedLine).toBe("");
+  });
+
+  it("запоздавший ответ не перезаписывает более новый успех или ошибку", async () => {
+    const first = deferred();
+    const second = deferred();
+    vi.mocked(memoryRuns).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockResolvedValueOnce([run({ subject: "новое" })]);
+    const { result } = renderHook(() => useRunningHistory());
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    await act(async () => { second.reject(new Error("база занята")); });
+    expect(result.current.readState).toBe("error");
+    await act(async () => { first.resolve([run({ subject: "устарело" })]); });
+    expect(result.current.readState).toBe("error");
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(result.current.readState).toBe("ready");
+    expect(result.current.running[0]?.what).toBe("новое");
+  });
+
+  it("поздняя ошибка не прячет более свежий успех", async () => {
+    const first = deferred();
+    vi.mocked(memoryRuns).mockReturnValueOnce(first.promise).mockResolvedValueOnce([run({ subject: "свежее" })]);
+    const { result } = renderHook(() => useRunningHistory());
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(result.current.running[0]?.what).toBe("свежее");
+    await act(async () => { first.reject(new Error("поздняя ошибка")); });
+    expect(result.current.readState).toBe("ready");
+    expect(result.current.running[0]?.what).toBe("свежее");
+  });
+
+  it("в скрытой вкладке не опрашивает и не принимает прежние ответы", async () => {
+    const pending = deferred();
+    vi.mocked(memoryRuns).mockReturnValueOnce(pending.promise).mockResolvedValueOnce([run({ subject: "после возвращения" })]);
+    const { result } = renderHook(() => useRunningHistory());
+    const visibility = vi.mocked(Object.getOwnPropertyDescriptor(document, "visibilityState")!.get!);
+    act(() => { visibility.mockReturnValue("hidden"); document.dispatchEvent(new Event("visibilitychange")); });
+    await act(async () => { pending.resolve([run({ subject: "старое" })]); vi.advanceTimersByTime(10_000); });
+    expect(result.current.readState).toBe("loading");
+    expect(memoryRuns).toHaveBeenCalledTimes(1);
+    await act(async () => { visibility.mockReturnValue("visible"); document.dispatchEvent(new Event("visibilitychange")); });
+    expect(memoryRuns).toHaveBeenCalledTimes(2);
+    expect(result.current.readState).toBe("ready");
+    expect(result.current.running[0]?.what).toBe("после возвращения");
+  });
+});

@@ -36,7 +36,7 @@ import {
   SettingsRegular,
   WrenchRegular,
 } from "@fluentui/react-icons";
-import { afterWake, engineStatus, isTauri, memoryRuns, registrySnapshot } from "./ipc";
+import { afterWake, engineStatus, isTauri, registrySnapshot } from "./ipc";
 import { watchWake } from "./lib/wakeWatch";
 import { startBeat } from "./lib/idleBeat";
 import { choose } from "./lib/locale";
@@ -44,9 +44,8 @@ import type { RegistrySnapshot } from "./ipc";
 import { Voice } from "./screens/Voice";
 import { Welcome } from "./screens/Welcome";
 import { PauseSwitch } from "./components/PauseSwitch";
-import { GONE_MS, line as missedLineOf, markSeen, missed, when, lastSeen } from "./lib/missedWhileAway";
+import { useRunningHistory } from "./lib/useRunningHistory";
 import { RunningStrip } from "./components/RunningStrip";
-import type { Running } from "./lib/runningGlobally";
 // Экраны грузятся по требованию (шаги 387/393). Зачем: все одиннадцать в
 // первом бандле — это мегабайты разбора до первого кадра, хотя человеку при
 // запуске нужен один экран. `Voice` и `Welcome` остаются статическими: они
@@ -278,78 +277,8 @@ export function App() {
   // Знакомство показывается один раз. Решение — в `firstRun`, чтобы его проверяли тесты,
   // а не глаза: «один раз» слишком легко превращается в «каждый раз».
   const [welcome, setWelcome] = useState(() => shouldShowWelcome());
-  /**
-   * Что идёт и что ждёт ответа — на всех экранах (шаги 367/376).
-   *
-   * Отдельное состояние, а не чтение на каждом экране: плашка одна, и её данные
-   * приходят из одного места. Пусто — плашки нет.
-   */
-  const [runningNow, setRunningNow] = useState<readonly Running[]>([]);
-  const [waitingFor, setWaitingFor] = useState(0);
-  /** Что случилось, пока человек не смотрел (шаг 81). Пусто — молчим. */
-  const [missedLine, setMissedLine] = useState("");
-
-  // Опрос — раз в пять секунд, а не по каждому событию: плашка индикатор, и
-  // «обновляется» не значит «дёргает диск на каждое нажатие». Скрытая вкладка
-  // не опрашивает вовсе — иначе фоновая программа будила бы диск без дела.
-  useEffect(() => {
-    let stopped = false;
-    const tick = () => {
-      if (stopped || document.visibilityState === "hidden") return;
-      memoryRuns(10)
-        .then((runs) => {
-          if (stopped) return;
-          const live = runs
-            .filter((run) => run.outcome === "running")
-            .map((run) => ({
-              what: run.subject,
-              done: run.steps.filter((step) => step.ok).length,
-              total: run.steps.length,
-              // «Ждёт» — не «идёт»: дело, которое встало на подтверждении, само
-              // не сдвинется, и человек должен это видеть на любом экране.
-              waiting: run.steps.length > 0 && run.steps.every((step) => !step.ok && step.reason !== ""),
-              cancellable: true,
-            }));
-          setRunningNow(live);
-          // Сколько минут самое долгое из них ждёт: по нему правило решает, когда
-          // напомнить — через 5 минут, потом через 30.
-          const oldest = runs
-            .filter((run) => run.outcome === "running")
-            .reduce<number>((min, run) => Math.min(min, run.started_ms), Number.POSITIVE_INFINITY);
-          setWaitingFor(Number.isFinite(oldest) ? Math.max(0, Math.round((Date.now() - oldest) / 60_000)) : 0);
-
-          // «Пока вас не было» (шаг 81): считаем от последней показанной сводки
-          // и от момента, когда человек был у экрана. Одно сообщение на
-          // возвращение, а не поток уведомлений.
-          // Опора «когда видел» — отметка на диске, а **не** «сейчас»: в
-          // памяти отметки нет при первом кадре, и `seen = now` заставило бы
-          // сводку считать, что человек видел всё (настоящий дефект: в
-          // браузере она не появлялась никогда). Нет отметки — читаем журнал
-          // целиком: первый раз лучше показать лишнее, чем промолчать.
-          const storage = globalThis.localStorage ?? null;
-          const seen = lastSeen(storage) ?? 0;
-          const got = missed(runs, seen);
-          // «Ушёл ли» — по отметке, а не по нашей догадке: считается от того
-          // же момента, от которого считается «что пропустил».
-          const away = seen === 0 ? GONE_MS + 1 : Date.now() - seen;
-          const verdict = when(away, got);
-          if (verdict.say) {
-            setMissedLine(missedLineOf(got));
-            markSeen(storage, Date.now());
-          }
-        })
-        .catch(() => {
-          // Журнал недоступен — плашки нет. Это индикатор, а не условие работы.
-          if (!stopped) setRunningNow([]);
-        });
-    };
-    tick();
-    const timer = globalThis.setInterval(tick, 5000);
-    return () => {
-      stopped = true;
-      globalThis.clearInterval(timer);
-    };
-  }, []);
+  // История опрашивается только в видимой вкладке; ошибка не означает пустоту.
+  const { running, waitingFor, readState, missedLine, dismissMissed } = useRunningHistory();
   // Опрос идёт только пока есть загрузка; без неё таймера нет (шаг 384).
   const progress = useDownloadProgress();
   // Тема — не украшение: раньше она была зашита тёмной и системная настройка
@@ -793,7 +722,13 @@ export function App() {
         <main className={styles.main} style={layout.narrow ? { padding: "16px 14px 40px" } : undefined}>
           {/* Плашка «что сейчас происходит» — надо ВСЕМИ экранами, а не на
               экране дел: человек ушёл с него именно поэтому (шаги 367/376). */}
-          <RunningStrip running={runningNow} waitedSinceMin={waitingFor} />
+          {readState === "ready" ? <RunningStrip running={running} waitedSinceMin={waitingFor} /> : (
+            <div role="status" aria-live="polite">
+              <Text size={200}>{readState === "error"
+                ? "Не удалось прочитать историю запусков: состояние текущих дел неизвестно. Попробую снова через несколько секунд."
+                : "Проверяю состояние текущих дел…"}</Text>
+            </div>
+          )}
           {/* «Пока вас не было» — одна строка и один раз (шаг 81). Не
               уведомление поверх всех окон: дело не срочнее того, чем человек
               занят, — но и молчание о сделанном было дефектом. */}
@@ -803,7 +738,7 @@ export function App() {
               <Button
                 size="small"
                 appearance="subtle"
-                onClick={() => setMissedLine("")}
+                onClick={dismissMissed}
                 aria-label="скрыть сводку «пока вас не было»"
               >
                 понятно
