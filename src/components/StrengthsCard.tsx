@@ -1,3 +1,4 @@
+/** Учебный пример: не подтверждает свойства текущей сборки. */
 import { makeStyles, Text, tokens } from "@fluentui/react-components";
 import { STRENGTHS, boundaries } from "../lib/ownStrengths";
 

@@ -4,6 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import actionsJson from "../../data/actions.json";
 import { fireEvent } from "@testing-library/dom";
 import { Welcome } from "./Welcome";
+import * as ipc from "../ipc";
 
 /**
  * Первый экран — единственное место, где человек узнаёт правила игры. Поэтому тест
@@ -25,21 +26,18 @@ describe("экран знакомства", () => {
   it("называет три правила, а не обещания", () => {
     render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
 
-    expect(screen.getByText("Чтение — без спроса")).toBeTruthy();
-    expect(screen.getByText("Изменения — после вашего слова")).toBeTruthy();
-    expect(screen.getByText("Деньги, личность и необратимое — не делает")).toBeTruthy();
+    expect(screen.getByText("Чтение и данные")).toBeTruthy();
+    expect(screen.getByText("Изменения и подтверждение")).toBeTruthy();
+    expect(screen.getByText("Ограничения")).toBeTruthy();
     // Обещаний «всё умеет» на первом экране быть не должно.
     expect(screen.queryByText(/всё умеет/i)).toBeNull();
   });
 
-  it("первое дело предлагается до настройки, а не после неё", () => {
-    // Пока модель качается, реестр уже отвечает: «что умею», «где данные»,
-    // «сколько места». Человек должен увидеть это на первом экране, а не искать
-    // кнопку настройки, чтобы получить первый ответ.
+  it("примеры запросов доступны до настройки, переход работает", () => {
     const onStart = vi.fn();
     render(<Welcome source="ядро" onStart={onStart} onOpen={() => {}} />);
 
-    expect(screen.getByText("Можно сразу, без настройки:")).toBeTruthy();
+    expect(screen.getByText("Примеры запросов:")).toBeTruthy();
     expect(screen.getByText("«что умею»")).toBeTruthy();
     // Главное действие — «К разговору», и оно выше карточки готовности: первый
     // ответ не должен ждать настройки (шаги 21/28).
@@ -121,35 +119,19 @@ describe("экран знакомства", () => {
   });
 
 
-  it("неподходящая система названа до разговора и с действием (шаг 35)", () => {
-    // Старый WebView2 — причина «белого окна». Узнать о ней надо здесь, а не
-    // тогда, когда экрана разговора уже нет.
-    const ua = vi
-      .spyOn(globalThis.navigator, "userAgent", "get")
-      .mockReturnValue(
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.164 Safari/537.36 Edg/91.0.864.71",
-      );
-
-    render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
-
-    expect(screen.getByText(/Устарел WebView2/)).toBeTruthy();
-    // Действие, а не только диагноз: адрес, по которому обновляют.
-    expect(screen.getByText(/aka\.ms\/webview2/)).toBeTruthy();
-    ua.mockRestore();
+  // D-072: UA браузера не является диагностикой Windows или WebView2.
+  it("не выдаёт браузерный userAgent за проверку совместимости", () => {
+    const ua = vi.spyOn(globalThis.navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/91.0.4472.164 Edg/91.0.864.71",
+    );
+    try {
+      render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
+      expect(screen.getByText(/этот экран не проверяет совместимость Windows/i)).toBeTruthy();
+      expect(screen.queryByText(/Устарел WebView2|Система подходит/)).toBeNull();
+      expect(screen.queryByText("Что умею лучше")).toBeNull();
+      expect(screen.queryByText(/пересмотрим 2027-03-01/i)).toBeNull();
+    } finally { ua.mockRestore(); }
   });
-
-  it("«не прочитал» — отдельная строка, а не «подходит»", () => {
-    const ua = vi.spyOn(globalThis.navigator, "userAgent", "get").mockReturnValue("");
-    const platform = vi.spyOn(globalThis.navigator, "platform", "get").mockReturnValue("");
-
-    render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
-
-    expect(screen.getByText(/Проверить версию Windows и WebView2 не удалось/)).toBeTruthy();
-    expect(screen.queryByText(/Система подходит/)).toBeNull();
-    ua.mockRestore();
-    platform.mockRestore();
-  });
-
 
   it("второй запуск называет, чего не хватает до пройденного пути (шаг 27)", () => {
     localStorage.clear();
@@ -196,53 +178,30 @@ describe("экран знакомства", () => {
   });
 });
 
-describe("шаг 117: двадцать фраз проверены разбором, а не написаны", () => {
-  it("каждая фраза со страницы разбирается — и это сказано числом", async () => {
+describe("примеры и ограничения", () => {
+  // D-071: совпадение в планировщике не доказывает правильное выполнение.
+  it("называет примеры ориентирами, а не гарантированными результатами", () => {
     render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
-    // Строка появляется после настоящего прогона `planFor` по всем двадцати.
-    expect(
-      await screen.findByText(/двадцать фраз проверены разбором: 20 из 20 разбираются с уверенностью не ниже 0\.6/, {}, { timeout: 8000 }),
-    ).toBeTruthy();
-  }, 20000);
-
-  it("у опасной фразы обещание говорит «спросит» — иначе она выглядит безобидной", async () => {
-    render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
-    // «почисти загрузки» разбирается в опасную руку: у самой фразы стоит
-    // «спросит», и не одной строкой на группу — иначе непонятно, какая фраза.
-    expect(await screen.findByText(/«почисти загрузки» — спросит/, {}, { timeout: 8000 })).toBeTruthy();
-  }, 20000);
-
-  it("если фраза перестанет работать — сказано, что это дефект разбора, а не повод править фразу", async () => {
-    render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
-    const summary = screen.getByText("если пример перестал работать");
-    expect(summary).toBeTruthy();
-  });
-});
-
-describe("шаг 123: чего приложение не делает — на первом экране, с причиной", () => {
-  it("список ограничений виден сразу и проходит собственную проверку", () => {
-    render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
-    // `visibleAt` требует первый экран — проверяем, что он там, а не в документации.
-    expect(screen.getByText("чего я не делаю")).toBeTruthy();
-    expect(
-      screen.getByText(/15 пунктов, и у каждого причина; проверка списка: все пункты с причиной, оправданий «в будущих версиях» нет/),
-    ).toBeTruthy();
+    expect(screen.getByText(/не проверка выполнения/i)).toBeTruthy();
+    expect(screen.getByText(/разбор может ошибиться или отказаться/i)).toBeTruthy();
+    expect(screen.queryByText(/двадцать фраз, которые точно работают/i)).toBeNull();
+    expect(screen.queryByText(/файлы разложены или удалены в корзину/i)).toBeNull();
   });
 
-  it("у предела названа причина и замена, а не «не поддерживается»", () => {
-    render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
-    expect(screen.getByText(/не отправляет сообщения и письма — это ваш голос, а не мой; вместо: напишите сами/)).toBeTruthy();
-    expect(screen.getByText(/не тратит деньги — у программы нет доступа к оплате, и это правильно/)).toBeTruthy();
+  it("не обращается к планировщику ради ложной проверки примеров", async () => {
+    const plan = vi.spyOn(ipc, "planFor");
+    try {
+      render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
+      await Promise.resolve();
+      expect(plan).not.toHaveBeenCalled();
+    } finally { plan.mockRestore(); }
   });
 
-  it("«у них лучше» названо для кого, с ценой в числе и сроком пересмотра", () => {
+  // D-070: список ограничений не объявляет хранение секретов и сеть невозможными.
+  it("называет ограничения и осторожность с секретами", () => {
     render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
-    expect(
-      screen.getByText(/проверка строк: строк 1, у каждой названо, для кого лучше и чего нам это стоит/),
-    ).toBeTruthy();
-    // Цена числом и срок пересмотра — иначе это не решение, а отговорка.
-    expect(screen.getByText(/Пересмотрим 2027-03-01, если вам этого не хватает/)).toBeTruthy();
-    // Доля «лучше для всех» — счётчик, который ловит защиту вместо размышления.
-    expect(screen.getByText(/строк «лучше для всех»: 0% — «для всех» значит «ни для кого конкретно»/)).toBeTruthy();
+    expect(screen.getByText(/не вводите пароли и другие секреты/i)).toBeTruthy();
+    expect(screen.getByText(/системная речь и настроенные внешние сервисы могут использовать сеть/i)).toBeTruthy();
+    expect(screen.queryByText(/не хранит и не меняет пароли/i)).toBeNull();
   });
 });

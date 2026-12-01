@@ -18,17 +18,18 @@ describe("список настоящий и короткий", () => {
     for (const item of limits()) expect(item.why.length).toBeGreaterThan(10);
   });
 
-  it("границы из примеров отказов есть в списке", () => {
-    const said = limits().map((l) => l.what).join(" ");
-    expect(said).toContain("не отправляет сообщения");
-    expect(said).toContain("не тратит деньги");
-    expect(said).toContain("не хранит и не меняет пароли");
+  it("границы не обещают отсутствие сети, ошибок или записи секретов", () => {
+    const said = limits().map((l) => `${l.what} ${l.why} ${l.instead ?? ""}`).join(" ");
+    expect(said).toContain("могут использовать сеть");
+    expect(said).toContain("могут ошибаться");
+    expect(said).toContain("не вводите пароли");
+    expect(said).not.toContain("не скачивает ничего, кроме модели");
   });
 });
 
 describe("проверка ловит слабые места", () => {
   it("шестнадцать пунктов — уже не читают", () => {
-    const long = [...limits(), { what: "x", why: "достаточно длинная причина" }];
+    const long = Array.from({ length: 16 }, (_, i) => ({ what: `пункт ${i}`, why: "достаточно длинная причина" }));
     expect(check(long).join()).toContain("больше пятнадцати не читают");
   });
 
