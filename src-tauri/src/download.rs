@@ -93,7 +93,12 @@ pub fn cancelled() -> bool {
 /// не удалось (`free_space` вернул `None`), не блокируем: число с потолка
 /// в интерфейсе опаснее пустоты.
 pub fn check_free_space(dir: &Path, needed: u64) -> Result<(), String> {
-    if let Some(free) = models::free_space(dir) {
+    check_free_space_snapshot(models::free_space(dir), needed)
+}
+
+// Решение по одному снимку: состояние диска может измениться сразу после проверки.
+fn check_free_space_snapshot(available: Option<u64>, needed: u64) -> Result<(), String> {
+    if let Some(free) = available {
         if free < needed {
             return Err(format!(
                 "на диске мало места: нужно около {} МБ, свободно {} МБ",
@@ -606,41 +611,20 @@ mod space_tests {
         assert!(check_free_space(&dir, 1).is_ok());
     }
 
-    /// Запас для неизвестного размера — гигабайт, и это не «на глаз».
-    ///
-    /// Проверять константу сравнением с литералом бессмысленно, и clippy это
-    /// знает лучше меня: три таких сравнения он и отклонил. Смысл проверки —
-    /// что запас **допускает** заведомо маленький запрос и **отказывает**
-    /// заведомо невозможному, то есть ведёт себя как порог, а не как число
-    /// в вакууме.
+    /// D-058, шаг 167: проверка границы не зависит от двух живых замеров
+    /// свободного места, которое меняется между вызовами на общем диске.
     #[test]
     fn the_unknown_size_reserve_behaves_like_a_threshold() {
-        let dir = std::env::temp_dir();
         let reserve = MIN_SPACE_WHEN_UNKNOWN;
-        // Порог не больше предела размера: иначе неизвестный размер запрещал
-        // бы любое скачивание. Сравнение через функцию — иначе clippy видит
-        // две константы и справедливо не пропускает.
         assert!(
             reserve.saturating_sub(MAX_MODEL_BYTES) == 0,
             "запас выше предела: это запрет"
         );
-        // И он ведёт себя как порог: при живом свободном месте запрос в запас
-        // проходит, а заведомо невозможный — нет.
-        match models::free_space(&dir) {
-            Some(free) => {
-                if free > reserve {
-                    assert!(
-                        check_free_space(&dir, reserve).is_ok(),
-                        "запас должен проходить"
-                    );
-                }
-                assert!(
-                    check_free_space(&dir, free.saturating_add(1)).is_err(),
-                    "на байт больше свободного места — отказ"
-                );
-            }
-            None => assert!(check_free_space(&dir, reserve).is_ok()),
-        }
+        assert!(check_free_space_snapshot(Some(reserve + 1), reserve).is_ok());
+        assert!(check_free_space_snapshot(Some(reserve), reserve).is_ok());
+        let error = check_free_space_snapshot(Some(reserve - 1), reserve).unwrap_err();
+        assert!(error.contains("МБ"), "причина с числами: {error}");
+        assert!(check_free_space_snapshot(None, reserve).is_ok());
     }
 }
 
