@@ -1,53 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
-import { Button, Input, makeStyles, Spinner, Text, tokens } from "@fluentui/react-components";
-import { isTauri, people, personAdd, personRemove, personSwitch } from "../ipc";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, makeStyles, Spinner, Text, tokens } from "@fluentui/react-components";
+import { isTauri, people } from "../ipc";
 import type { PeopleBook } from "../ipc";
-import { ask as askWho, need as needWho } from "../lib/whoNow";
 import { edit as factEdit, editPreference, willDo as willDoEdit } from "../lib/factEdit";
 import type { Preference } from "../lib/preferences";
-import { absent as localAbsent, contents as localContents, worksOffline } from "../lib/localProfile";
-import { entry as journalEntry } from "../lib/whoAsked";
-import { may as personMay } from "../lib/personRights";
-import {
-  EMPTY as EMPTY_BOOK,
-  CHANNELS,
-  allows as channelAllows,
-  type Book as GrantBook,
-} from "../lib/grants";
-import {
-  adminNeeded,
-  checks as windowsChecks,
-  forSecondUser,
-  notDo as windowsNotDo,
-  place as dataPlace,
-  type Data as WinData,
-} from "../lib/windowsUsers";
-import {
-  ENOUGH,
-  afterImport,
-  decides as memoryDecides,
-  mayOffer,
-  mayStore,
-  refuse,
-  hint as memoryHint,
-  type Refusal,
-} from "../lib/notSecurity";
-import { confirm as forgetConfirm, stays as forgetStays, willGo } from "../lib/forgetProfile";
-import { guard, sweep } from "../lib/memoryGuard";
-import { confirm as deleteConfirm, neverTouches, options as deleteOptions, ready as deleteReady, type Tied } from "../lib/deleteKeepsShared";
-import { hear, wantsNoMemory } from "../lib/dontStore";
-import { allowed as guestAllowed, askOwner, wholePlan } from "../lib/guestHands";
-import { decide as guestDecide, howWord as attemptWord } from "../lib/guestCannotDanger";
-import { after as transferAfter, pack, type Bundle } from "../lib/profileTransfer";
-import { build as exportBuild, fileName as exportName, summary as exportSummary } from "../lib/profileExport";
-import { conflict, notDo, read as readProfile } from "../lib/importChecks";
-import { ANON, FULL, hide, usable } from "../lib/anonTransfer";
-import { shownCount } from "../lib/onePersonDefault";
-import { leaks, proves, run as apartScenario, rewritten, step as deedStep, switchTo as deedSwitch, type Deed } from "../lib/twoProfilesApart";
-import { guestMode, grant as guestGrant, rows as rightsRows, rules as rightsRules } from "../lib/profileRightsGuest";
-import { afterSwitch as rightsAfterSwitch, enter as rightsEnter, kept as rightsKept, notDo as rightsNotDo } from "../lib/midDeedRights";
-
-/** Список людей хранит выбранное имя; он пока не разделяет память и права. */
+import { EMPTY as EMPTY_BOOK, CHANNELS, allows as channelAllows, type Book as GrantBook } from "../lib/grants";
+import { adminNeeded, checks as windowsChecks, forSecondUser, notDo as windowsNotDo, place as dataPlace, type Data as WinData } from "../lib/windowsUsers";
+import { ENOUGH, afterImport, decides as memoryDecides, mayOffer, mayStore, refuse, hint as memoryHint, type Refusal } from "../lib/notSecurity";
 
 const useStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", gap: "16px" },
@@ -71,718 +30,59 @@ const useStyles = makeStyles({
 export function People() {
   const styles = useStyles();
   const [book, setBook] = useState<PeopleBook | null>(null);
-  const [name, setName] = useState("");
-  const [guest, setGuest] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
-  const [carried, setCarried] = useState("");
-  const [brought, setBrought] = useState<string | null>(null);
-  const [bad, setBad] = useState(false);
-  /**
-   * Удаление профиля — не одно нажатие (шаг 111). Прежде чем «забыть», экран
-   * показывает три группы: что уйдёт, что создано им, но нужно другим (с
-   * числом), и что не тронут никогда. Зависимое требует решения: удалить и
-   * «потом восстановим» нельзя — восстанавливать нечего.
-   */
-  const [forget, setForget] = useState<{ who: string; tied: Tied; decided: string[] } | null>(null);
+  const [error, setError] = useState(false);
+  const request = useRef(0);
   const tauri = isTauri();
-
   const load = useCallback(() => {
-    people()
-      .then((got) => setBook(got))
-      .catch((reason: unknown) => {
-        setBad(true);
-        setSaid(reason instanceof Error ? reason.message : String(reason));
-      });
+    const id = ++request.current;
+    setBook(null);
+    setError(false);
+    people().then((got) => {
+      if (request.current === id) setBook(got);
+    }).catch(() => {
+      if (request.current === id) setError(true);
+    });
   }, []);
-
-  useEffect(load, [load]);
-
-  const current = book?.people.find((person) => person.id === book.current) ?? null;
-  /**
-   * Шаг 91: сколько людей — столько и слов про них. При одном человеке правило
-   * `onePersonDefault` не показывает ничего: ни «кто сейчас», ни списка.
-   */
-  const shown = shownCount(book?.people.length ?? 0);
-
-  const add = () => {
-    personAdd(name, guest)
-      .then((got) => {
-        setBook(got);
-        setName("");
-        setGuest(false);
-        setBad(false);
-        setSaid(
-          got.people.length === 1
-            ? `заведён «${got.people[0]?.name}»: пока человек один, ничего выбирать не нужно`
-            : `заведён «${got.people[got.people.length - 1]?.name}»: разделение памяти и разрешений не подключено`,
-        );
-      })
-      .catch((reason: unknown) => {
-        setBad(true);
-        setSaid(reason instanceof Error ? reason.message : String(reason));
-      });
-  };
-
-  const switchTo = (id: string) => {
-    personSwitch(id)
-      .then((got) => {
-        setBook(got);
-        const picked = got.people.find((person) => person.id === id);
-        if (picked === undefined || got.current !== id) {
-          setBad(true);
-          setSaid("Не удалось подтвердить выбор профиля по возвращённому списку.");
-          return;
-        }
-        setBad(false);
-        setSaid(`Выбран профиль «${picked.name}». Сохранность черновика, идущих дел и модели при переключении не проверяется.`);
-      })
-      .catch((reason: unknown) => {
-        setBad(true);
-        setSaid(reason instanceof Error ? reason.message : String(reason));
-      });
-  };
-
-  const drop = (id: string, who: string) => {
-    // Сначала показать списки, потом удалять: счёт «нужно ещё 2 людям» и
-    // список «не тронем» — это то, из-за чего человек передумывает, и он
-    // вправе передумать до нажатия, а не после.
-    const tied: Tied = {
-      personal: [`память «${who}»: ${book?.people.find((person) => person.id === id)?.facts ?? 0} фактов`, "разрешения", "имя"],
-      depended: [{ what: "правило «убирать загрузки по пятницам»", by: 2 }],
-      common: ["скачанная модель", "настройки программы", "общие папки"],
-    };
-    setForget({ who, tied, decided: [] });
-  };
-
-  const reallyDrop = (id: string) => {
-    personRemove(id)
-      .then((got) => {
-        setBook(got);
-        setBad(false);
-        setSaid("Профиль удалён из списка. Отдельная память и разрешения по профилю не подключены.");
-      })
-      .catch((reason: unknown) => {
-        setBad(true);
-        setSaid(reason instanceof Error ? reason.message : String(reason));
-      });
-  };
+  useEffect(() => {
+    load();
+    return () => { request.current++; };
+  }, [load]);
 
   return (
     <div className={styles.root}>
       <div>
-        <Text as="h1" size={600} weight="semibold" block>
-          Люди
-        </Text>
+        <Text as="h1" size={600} weight="semibold" block>Люди</Text>
         <Text className={styles.lead} weight="semibold" block>
-          Список хранит имена, но выбор профиля пока не разделяет память и разрешения.
+          Список хранит имена, но выбор профиля не разделяет память и разрешения.
           Метка гостя не ограничивает действия. Не используйте профили как защиту данных или прав.
-          Некоторые описанные ниже сценарии — примеры, а не проверка действующей защиты.
         </Text>
       </div>
-
-      {!tauri ? (
-        <Text className={styles.muted}>
-          в браузере профилей нет: список людей и память ведёт приложение
+      <div className={styles.card}>
+        <Text weight="semibold" block>Список людей — только просмотр</Text>
+        <Text className={styles.muted} block>
+          Изменение, переключение и удаление временно отключены: при ошибке чтения или записи список может быть повреждён.
+          Пока приложение не отличает повреждённый файл от пустого, показанный список не подтверждён.
         </Text>
-      ) : null}
-
-      {book === null ? (
-        <div role="status" aria-live="polite">
-          <Spinner size="tiny" />
-          <Text className={styles.muted}> читаю список людей…</Text>
-        </div>
-      ) : (
-        <>
-          <div className={styles.card}>
-            {/*
-              Шаг 91: при одном человеке — ни слова про профили.
-              Раньше карточка говорила «Сейчас действует: Аня» и показывала
-              список с переключателем: человек один, а ему объясняли, кто он.
-              Правило `onePersonDefault` говорит прямо: пока `people.length === 1`,
-              на экране нет ни бейджа, ни строки «профиль: я». Профиль
-              существует молча — он станет виден, когда людей станет двое.
-            */}
-            <Text weight="semibold" block>
-              {shown.people
-                ? `Сейчас действует: ${current?.name ?? "не выбран"}`
-                : "Профили: пока не нужны"}
-            </Text>
-            {!shown.people ? (
-              <Text className={styles.muted} block>
-                {shown.said}
-              </Text>
-            ) : null}
-            {book.people.length === 0 ? (
-              <Text className={styles.muted}>
-                второй профиль нужен, только если за компьютером бывает кто-то ещё — гость или
-                член семьи
-              </Text>
-            ) : !shown.people ? null : (
-              <ul className={styles.list}>
-                {book.people.map((person) => (
-                  <li key={person.id} className={styles.row}>
-                    <span>
-                      <Text className={styles.mono}>
-                        {person.name}
-                        {person.id === book.current ? " — сейчас" : ""}
-                      </Text>
-                      <Text className={styles.muted} block>
-                        {person.guest ? "гость: только метка, не ограничение действий" : "обычный профиль: только метка"}
-                      </Text>
-                    </span>
-                    <span className={styles.row}>
-                      <Button
-                        size="small"
-                        appearance={person.id === book.current ? "primary" : "subtle"}
-                        aria-label={`это ${person.name}`}
-                        onClick={() => switchTo(person.id)}
-                        disabled={person.id === book.current}
-                      >
-                        это он
-                      </Button>
-                      <Button
-                        size="small"
-                        appearance="subtle"
-                        aria-label={`удалить человека: ${person.name}`}
-                        onClick={() => drop(person.id, person.name)}
-                      >
-                        удалить
-                      </Button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {/*
-              Шаг 111: списки **до** нажатия. «Уйдёт с ним» · «создано им, но
-              нужно другим» с числами · «не тронем». Последняя группа — не
-              утешение: именно её человек боится потерять, и именно её удаление
-              не трогает.
-            */}
-            {forget !== null ? (
-              <div className={styles.card} role="group" aria-label={`удаление профиля: ${forget.who}`}>
-                {deleteConfirm(forget.who, forget.tied).map((line) => (
-                  <Text key={line} className={styles.muted} block>
-                    {line}
-                  </Text>
-                ))}
-                {deleteOptions(forget.tied).map((option) => (
-                  <div key={option.what} className={styles.row}>
-                    <Text className={styles.muted}>{option.said}</Text>
-                    {option.choices.map((choice) => (
-                      <Button
-                        key={choice}
-                        size="small"
-                        appearance={forget.decided.includes(option.what) ? "primary" : "secondary"}
-                        onClick={() => setForget({ ...forget, decided: [...forget.decided, option.what] })}
-                      >
-                        {choice}
-                      </Button>
-                    ))}
-                  </div>
-                ))}
-                <Text className={styles.muted} block>
-                  {`не трогаем никогда: ${neverTouches()[1]}`}
-                </Text>
-                {(() => {
-                  const check = deleteReady(forget.tied, forget.decided);
-                  return (
-                    <Text className={styles.muted} block role={check.ok ? "status" : "alert"} aria-live="polite">
-                      {check.said}
-                    </Text>
-                  );
-                })()}
-                <div className={styles.row}>
-                  <Button
-                    size="small"
-                    appearance="secondary"
-                    onClick={() => {
-                      const target = book?.people.find((person) => person.name === forget.who);
-                      setForget(null);
-                      if (target !== undefined) reallyDrop(target.id);
-                    }}
-                  >
-                    забыть профиль
-                  </Button>
-                  <Button size="small" appearance="subtle" onClick={() => setForget(null)}>
-                    передумал
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-
-          <div className={styles.card}>
-            <Text weight="semibold" block>
-              Завести человека
-            </Text>
-            <div className={styles.row}>
-              <Input
-                aria-label="имя человека"
-                className={styles.wide}
-                placeholder="например: Аня"
-                value={name}
-                onChange={(_, data) => setName(data.value)}
-              />
-              <label>
-                <input
-                  type="checkbox"
-                  aria-label="это гость"
-                  checked={guest}
-                  onChange={(event) => setGuest(event.target.checked)}
-                />{" "}
-                <Text className={styles.muted}>гость</Text>
-              </label>
-              <Button onClick={add} disabled={!tauri}>
-                завести
-              </Button>
-            </div>
-            <Text className={styles.muted}>
-              Профиль живёт в файле на диске: ни аккаунта, ни пароля, ни сети.
-            </Text>
-          </div>
-
-          {book.people.length > 1 ? (
-            <div className={styles.card}>
-              <Text weight="semibold" block>Переключение профиля</Text>
-              <Text className={styles.muted} block>
-                Сохранность черновика, идущих дел и модели при переключении пока не проверяется.
-                Прежнее сравнение опиралось на старый снимок и не подтверждало состояние после переключения.
-              </Text>
-            </div>
-          ) : null}
-
-          {/* Что бывает перед опасным делом: вопрос «это вы?» внутри дела, а не
-              экран настроек. Показано словами правила. */}
-          {current !== null && book.people.length > 1 ? (
-            <div className={styles.card}>
-              <Text weight="semibold" block>
-                Перед опасным делом
-              </Text>
-              <Text className={styles.muted} block>
-                {needWho("delete", book.people.filter((person) => person.id !== book.current)).why}
-              </Text>
-              <Text className={styles.muted} block>
-                {askWho(current, book.people.filter((person) => person.id !== book.current)).said}
-              </Text>
-              <Text className={styles.muted} block>
-                {`гостю опасное недоступно: ${personMay([], "гость", "delete", "уборка", Date.now()).because}`}
-              </Text>
-            </div>
-          ) : null}
-
-          {/*
-            Шаг 102: разделение памяти — проверкой на сценарии, а не обещанием.
-            Правило `twoProfilesApart` было написано и ниоткуда не звалось: экран
-            говорил «у каждого своя память», но доказательства не показывал.
-            Сценарий прогоняется здесь же, на двух людях, и результат виден
-            словами: утечек нет — так и сказано; нашлись — названы поимённо.
-            Обещание без проверки в этом месте опаснее всего: оно про чужие данные.
-          */}
-          {book.people.length > 1 ? (
-            <div className={styles.card}>
-              <Text weight="semibold" block>
-                Два человека — две памяти: проверено, а не обещано
-              </Text>
-              {(() => {
-                const scenario = apartScenario();
-                const found = leaks(scenario.profiles);
-                // Переключение посреди дела: выполненные шаги остаются за тем, кто
-                // их сделал, а не переписываются на нового человека.
-                const deed: Deed = { steps: [] };
-                const afterSwitch = deedSwitch(deedStep(deedStep(deed, "почистил загрузки", "Анна"), "открыл отчёт", "Анна"), "Сын");
-                const moved = rewritten(deedStep(deedStep(deed, "почистил загрузки", "Анна"), "открыл отчёт", "Анна"), afterSwitch.deed);
-                return (
-                  <>
-                    <Text className={styles.muted} block>
-                      {found.length === 0
-                        ? `поиск каждого человека проверили по словам чужой памяти: утечек нет (проверок: ${scenario.greps.length})`
-                        : `нашлись утечки: ${found.join("; ")} — это дефект, а не настройка`}
-                    </Text>
-                    <Text className={styles.muted} block>
-                      {moved.length === 0
-                        ? "переключение посреди дела прошлые шаги не переписывает: они остаются за тем, кто их сделал"
-                        : `шаги переписаны: ${moved.join("; ")}`}
-                    </Text>
-                    <details>
-                      <summary className={styles.muted}>что именно проверено</summary>
-                      <ul className={styles.list}>
-                        {proves().map((line) => (
-                          <li key={line}>
-                            <Text className={styles.muted}>{line}</Text>
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  </>
-                );
-              })()}
-            </div>
-          ) : null}
-
-          {/*
-            Шаг 103: права — на экране и по человеку.
-            Правила `profileRightsGuest` и `midDeedRights` были написаны и не
-            подключены. Первое отвечает «кто что может», второе — на самый
-            неочевидный вопрос: что будет с правами, если человек переключится
-            **посреди дела**. Соблазн понятный — «теперь права нового» — и это
-            настоящая ошибка безопасности: дело продолжится под согласием
-            человека, который его не давал.
-          */}
-          {book.people.length > 0 ? (
-            <div className={styles.card}>
-              <Text weight="semibold" block>
-                Кто что может
-              </Text>
-              {(() => {
-                const profiles = book.people.map((person) => ({
-                  person: { id: person.id, name: person.name },
-                  facts: [] as string[],
-                  allowed: [] as never[],
-                  guest: person.guest,
-                }));
-                return (
-                  <>
-                    <ul className={styles.list}>
-                      {rightsRows(profiles, []).map((row) => (
-                        <li key={`${row.whom}-${row.risk}`}>
-                          <Text className={styles.muted}>{row.line}</Text>
-                        </li>
-                      ))}
-                    </ul>
-                    <Text className={styles.muted} block>
-                      {guestGrant(
-                        { person: { id: "g", name: "гость" }, facts: [], allowed: [], guest: true },
-                        "delete",
-                        "Загрузки",
-                      ).said}
-                    </Text>
-                    <Text className={styles.muted} block>
-                      {guestMode({ person: { id: "g", name: "гость" }, facts: [], allowed: ["delete"], guest: true }, false).said}
-                    </Text>
-                    <details>
-                      <summary className={styles.muted}>что из этого следует</summary>
-                      <ul className={styles.list}>
-                        {rightsRules().map((line) => (
-                          <li key={line}>
-                            <Text className={styles.muted}>{line}</Text>
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  </>
-                );
-              })()}
-            </div>
-          ) : null}
-
-          {/*
-            Права посреди дела. Показано на сценарии, который был бы ошибкой:
-            Анна начала удаление, за клавиатурой стал Сын, у которого удаления
-            нет. Правило обязано сказать «дальше нельзя», а не «продолжаем».
-          */}
-          {book.people.length > 1 ? (
-            <div className={styles.card}>
-              <Text weight="semibold" block>
-                Если человек сменится посреди дела
-              </Text>
-              {(() => {
-                const started = rightsEnter({ name: "Анна", allowed: ["delete"] }, "delete");
-                const after = rightsAfterSwitch(started.running, { name: "Сын", allowed: [] }, "delete");
-                return (
-                  <>
-                    <Text className={styles.muted} block>
-                      {after.said}
-                    </Text>
-                    <Text className={styles.muted} block>
-                      {rightsKept(started.running.done)}
-                    </Text>
-                    {!after.ok ? (
-                      <Text className={styles.muted} block role="alert">
-                        остановка названа честно: это не сбой, а защита — чужое согласие не считается вашим
-                      </Text>
-                    ) : null}
-                    <details>
-                      <summary className={styles.muted}>чего смена человека не делает</summary>
-                      <ul className={styles.list}>
-                        {rightsNotDo().map((line) => (
-                          <li key={line}>
-                            <Text className={styles.muted}>{line}</Text>
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  </>
-                );
-              })()}
-            </div>
-          ) : null}
-
-          {/* Перенос профиля файлом: один файл, который человек несёт с собой. */}
-          <div className={styles.card}>
-            <Text weight="semibold" block>
-              Перенести профиль на другой компьютер
-            </Text>
-            <Text className={styles.muted} block>
-              Один файл: память, имя и разрешения. Без сервера, без входа, без «подтвердите
-              перенос на почте».
-            </Text>
-            <div className={styles.row}>
-              <Button
-                onClick={() => {
-                  const person = current;
-                  if (person === null) {
-                    setBad(true);
-                    setSaid("переносить нечего: сначала заведите человека");
-                    return;
-                  }
-                  // Разрешения — текстом, который человек поймёт.
-                  const out = {
-                    name: person.name,
-                    facts: [] as string[],
-                    grants: [] as string[],
-                    at: new Date().toISOString().slice(0, 19),
-                  };
-                  const file = exportBuild(out);
-                  const parsed = readProfile(file);
-                  setCarried(file);
-                  setBad(!parsed.ok);
-                  setSaid(
-                    parsed.ok
-                      ? `${exportSummary(out)} — имя файла: ${exportName(person.name, new Date())}`
-                      : parsed.said,
-                  );
-                }}
-              >
-                собрать файл
-              </Button>
-              <Button
-                onClick={() => {
-                  const person = current;
-                  if (person === null) return;
-                  const bundle: Bundle = {
-                    version: 1,
-                    person: { id: person.id, name: person.name },
-                    facts: [],
-                    grants: [],
-                    from: "этот компьютер",
-                  };
-                  const packed = pack(bundle);
-                  const plan = transferAfter(bundle, ["Загрузки"]);
-                  setCarried(packed.text);
-                  setBad(!packed.ok);
-                  setSaid(`${packed.said}. ${plan.said}`);
-                }}
-              >
-                что будет на новой машине
-              </Button>
-            </div>
-            {carried !== "" ? (
-              <Text className={styles.mono} aria-label="файл профиля">
-                {carried.length > 400 ? `${carried.slice(0, 400)}…` : carried}
-              </Text>
-            ) : null}
-            <div className={styles.row}>
-              <Input
-                aria-label="вставить файл профиля"
-                className={styles.wide}
-                placeholder="вставьте сюда файл профиля"
-                value={brought ?? ""}
-                onChange={(_, data) => setBrought(data.value)}
-              />
-              <Button
-                onClick={() => {
-                  // Импорт проверяет формат и НЕ перезаписывает молча.
-                  const read = readProfile(brought ?? "");
-                  if (!read.ok) {
-                    setBad(true);
-                    setSaid(read.said);
-                    return;
-                  }
-                  const clash = conflict(read.got.name);
-                  setBad(false);
-                  setSaid(`${read.said} ${clash.said}`);
-                }}
-              >
-                проверить файл
-              </Button>
-            </div>
+        {!tauri ? <Text className={styles.muted} block>В браузере список людей недоступен.</Text> : null}
+        {error ? <div role="alert"><Text>Не удалось прочитать список людей.</Text><Button onClick={load}>Попробовать снова</Button></div> : null}
+        {book === null && !error ? <div role="status"><Spinner size="tiny" /><Text> Читаю список людей…</Text></div> : null}
+        {tauri && book !== null ? (
+          book.people.length === 0 ? <Text className={styles.muted}>Записей не получено; это не подтверждает, что список пуст.</Text> : (
             <ul className={styles.list}>
-              {notDo().slice(0, 3).map((line) => (
-                <li key={line}>
-                  <Text className={styles.muted}>{line}</Text>
-                </li>
-              ))}
-              <li>
-                <Text className={styles.muted}>
-                  {`перед отправкой наружу: файл памяти можно обезличить — ${hide(
-                    { version: 1, exportedAt: Date.now(), preferences: [], methods: [], exceptions: [] },
-                    ANON,
-                  ).said}`}
-                </Text>
-              </li>
-              <li>
-                <Text className={styles.muted}>
-                  {`без обезличивания — ${hide(
-                    { version: 1, exportedAt: Date.now(), preferences: [], methods: [], exceptions: [] },
-                    FULL,
-                  ).said}`}
-                </Text>
-              </li>
-              {/*
-                Шаг 104: обезличенный файл годится не всегда — и это видно до
-                отправки. Если все пути скрыты, по файлу нельзя понять, какая
-                папка подставлялась, и разбор превращается в «пришлите ещё раз,
-                только с путями». Сказать об этом после отправки — поздно.
-              */}
-              <li>
-                <Text className={styles.muted}>
-                  {(() => {
-                    const anon = hide(
-                      {
-                        version: 1,
-                        exportedAt: Date.now(),
-                        preferences: [
-                          { kind: "folder", value: "D:\Отчёты", why: "спрашивали дважды", times: 2, last: Date.now() },
-                          { kind: "volume", value: "40", why: "так вы ставите", times: 3, last: Date.now() },
-                        ],
-                        methods: [],
-                        exceptions: [],
-                      },
-                      ANON,
-                    );
-                    const ok = usable(anon.file);
-                    return ok.ok
-                      ? "обезличенный файл остаётся разбираемым: виды и счётчики на месте, личные значения скрыты"
-                      : `обезличенный файл разобрать не по чему: ${ok.said}`;
-                  })()}
-                </Text>
-              </li>
+              {book.people.map((person) => <li key={person.id}>
+                <Text>{person.name}{person.id === book.current ? " — выбран в списке" : ""}{person.guest ? " · гость (метка)" : ""}</Text>
+              </li>)}
             </ul>
-          </div>
-
-          {/* Память: чего в ней не бывает и как её забыть. */}
-          <div className={styles.card}>
-            <Text weight="semibold" block>
-              Память: что в неё не попадает
-            </Text>
-            <Text className={styles.muted} block>
-              {guard({ kind: "ключ", value: "api key sk-live-4f9a2b7c1d3e5f60" }).said}
-            </Text>
-            <Text className={styles.muted} block>
-              {`проверка идёт ДО записи: у памяти нет «отменить», и вычищать записанное значит переписывать историю. ${sweep([{ kind: "пароль", value: "hunter2" }]).said}`}
-            </Text>
-            <Text className={styles.muted} block>
-              {`«не запоминай это» — отдельная фраза: ${
-                wantsNoMemory("не запоминай это")
-                  ? hear("не запоминай это", { kind: "папка", value: "Загрузки" }, Date.now()).ask
-                  : "фраза не распознана"
-              }`}
-            </Text>
-            <div className={styles.row}>
-              <Button
-                appearance="subtle"
-                disabled={current === null}
-                onClick={() => {
-                  const person = current;
-                  if (person === null) return;
-                  // Подтверждение называет и то, что исчезнет, и то, что останется:
-                  // иначе кнопка «забыть» выглядит как «потерять всё».
-                  setBad(false);
-                  setSaid(
-                    forgetConfirm(
-                      {
-                        person: { id: person.id, name: person.name },
-                        facts: [],
-                        allowed: [],
-                        guest: person.guest,
-                      },
-                      7,
-                    ),
-                  );
-                }}
-              >
-                {`что будет, если забыть профиль${current === null ? "" : ` «${current.name}»`}`}
-              </Button>
-            </div>
-            {current !== null ? (
-              <details>
-                <summary className={styles.muted}>исчезнет и останется</summary>
-                <ul className={styles.list}>
-                  {willGo({ person: { id: current.id, name: current.name }, facts: [], allowed: [], guest: current.guest }).map(
-                    (line) => (
-                      <li key={line}>
-                        <Text className={styles.muted}>{`исчезнет: ${line}`}</Text>
-                      </li>
-                    ),
-                  )}
-                  {forgetStays().map((line) => (
-                    <li key={line}>
-                      <Text className={styles.muted}>{`останется: ${line}`}</Text>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ) : null}
-          </div>
-
-          {/* Гость: что можно, чего нельзя и почему. Не «ограниченный режим», а
-              четыре пути, по которым опасное могло бы пройти, — и отказ на каждом. */}
-          <details>
-            <summary className={styles.muted}>что может гость и почему опасное не пройдёт</summary>
-            <ul className={styles.list}>
-              <li>
-                <Text className={styles.muted}>{guestAllowed("read").said}</Text>
-              </li>
-              <li>
-                <Text className={styles.muted}>{guestAllowed("delete").said}</Text>
-              </li>
-              <li>
-                <Text className={styles.muted}>{wholePlan(["read", "delete"]).said}</Text>
-              </li>
-              <li>
-                <Text className={styles.muted}>{askOwner("удалить загрузки").said}</Text>
-              </li>
-              {(["ask", "schedule", "confirm", "switch"] as const).map((how) => (
-                <li key={how}>
-                  <Text className={styles.muted}>
-                    {`${attemptWord(how)}: ${guestDecide({ how, risk: "delete", owner: "guest" }).said}`}
-                  </Text>
-                </li>
-              ))}
-            </ul>
-          </details>
-
-          {/* Где живёт профиль и что он не делает. */}
-          <details>
-            <summary className={styles.muted}>что лежит в профиле и чего в нём нет</summary>
-            <ul className={styles.list}>
-              {localContents().map((line) => (
-                <li key={line}>
-                  <Text className={styles.muted}>{line}</Text>
-                </li>
-              ))}
-              {localAbsent().map((line) => (
-                <li key={line}>
-                  <Text className={styles.muted}>{line}</Text>
-                </li>
-              ))}
-              <li>
-                <Text className={styles.muted}>{worksOffline(false).said}</Text>
-              </li>
-              <li>
-                <Text className={styles.muted}>
-                  {journalEntry(current?.name ?? "я", "уборка загрузок", "done")?.who === undefined
-                    ? "журнал записывает только законченную просьбу: кто, что и чем кончилось"
-                    : "в журнале видно, кто попросил и чем кончилось — без того, что человек не просил"}
-                </Text>
-              </li>
-            </ul>
-          </details>
-        </>
-      )}
-
+          )
+        ) : null}
+      </div>
+      <div className={styles.card}>
+        <Text weight="semibold" block>Переключение и перенос</Text>
+        <Text className={styles.muted} block>
+          Сохранность черновика, идущих дел и модели при переключении не проверяется.
+          Перенос профиля и его памяти на другой компьютер пока не подключён; файл здесь не создаётся и не импортируется.
+        </Text>
+      </div>
       {/* Шаг 132: память не влияет на безопасность. Механизм памяти учится на
           повторениях, и рядом с безопасностью это опасно: «часто даёт доступ» —
           наблюдение, «согласен на доступ» — решение, и из наблюдения оно не
@@ -810,8 +110,9 @@ export function People() {
         return (
           <div className={styles.card}>
             <Text weight="semibold" block>
-              Память не выдаёт разрешений
+              Пример: память не выдаёт разрешений
             </Text>
+            <Text className={styles.muted} block>Это учебный сценарий, не проверка ваших разрешений или памяти.</Text>
             <Text className={styles.muted} block>
               {memoryDecides({ kind: "folder", value: "D:\\Отчёты" }).why}
             </Text>
@@ -843,7 +144,7 @@ export function People() {
               </li>
             </ul>
             <Text className={styles.muted} block>
-              {`каналы с согласием сейчас: ${CHANNELS.filter((channel) => channelAllows(opened, channel)).join(", ")}`}
+              {`в примере каналы с согласием: ${CHANNELS.filter((channel) => channelAllows(opened, channel)).join(", ")}`}
             </Text>
           </div>
         );
@@ -860,8 +161,9 @@ export function People() {
         return (
           <div className={styles.card}>
             <Text weight="semibold" block>
-              Несколько учётных записей Windows — это не профили программы
+              Пример: учётные записи Windows и профили программы
             </Text>
+            <Text className={styles.muted} block>Это пример правил, а не проверка вашего компьютера и прав доступа.</Text>
             {kinds.map((kind) => {
               const got = dataPlace(kind);
               return (
@@ -890,12 +192,6 @@ export function People() {
           </div>
         );
       })()}
-
-      {said !== null ? (
-        <Text className={styles.muted} role={bad ? "alert" : "status"} aria-live="polite">
-          {said}
-        </Text>
-      ) : null}
 
       {/*
         Шаг 147: факт можно поправить, а не только удалить. Экран памяти знал одну
