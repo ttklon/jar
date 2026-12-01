@@ -771,24 +771,24 @@ pub async fn unfinished_save(
 /// Асинхронные: читают и пишут файл, а синхронная команда исполняется на потоке
 /// окна (шаги 388/397).
 #[tauri::command]
-pub async fn people() -> people::Book {
+pub async fn people() -> Result<people::Book, String> {
     people::load()
 }
 
 #[tauri::command]
 pub async fn person_add(name: String, guest: bool) -> Result<people::Book, String> {
-    people::add(&people::load(), &name, guest)
+    people::add(&name, guest)
 }
 
-/// Переключить «это я». Дело не начинается заново: переключение встраивается.
+/// Выбрать имя в списке. Это не переключает память или разрешения.
 #[tauri::command]
 pub async fn person_switch(id: String) -> Result<people::Book, String> {
-    people::switch(&people::load(), &id)
+    people::switch(&id)
 }
 
 #[tauri::command]
 pub async fn person_remove(id: String) -> Result<people::Book, String> {
-    people::remove(&people::load(), &id)
+    people::remove(&id)
 }
 
 /// Есть ли рядом файл предыдущей версии — и чем он подтверждён.

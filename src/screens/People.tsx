@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, makeStyles, Spinner, Text, tokens } from "@fluentui/react-components";
-import { isTauri, people } from "../ipc";
+import { Button, Input, makeStyles, Spinner, Text, tokens } from "@fluentui/react-components";
+import { isTauri, people, personAdd, personRemove, personSwitch } from "../ipc";
 import type { PeopleBook } from "../ipc";
 import { edit as factEdit, editPreference, willDo as willDoEdit } from "../lib/factEdit";
 import type { Preference } from "../lib/preferences";
@@ -30,23 +30,56 @@ const useStyles = makeStyles({
 export function People() {
   const styles = useStyles();
   const [book, setBook] = useState<PeopleBook | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [name, setName] = useState("");
+  const [guest, setGuest] = useState(false);
+  const [remove, setRemove] = useState<{ id: string; name: string } | null>(null);
   const request = useRef(0);
+  const locked = useRef(false);
   const tauri = isTauri();
   const load = useCallback(() => {
+    if (locked.current) return;
     const id = ++request.current;
     setBook(null);
-    setError(false);
+    setError(null);
+    setNotice(null);
+    setRemove(null);
     people().then((got) => {
       if (request.current === id) setBook(got);
-    }).catch(() => {
-      if (request.current === id) setError(true);
+    }).catch((reason: unknown) => {
+      if (request.current === id) setError(`Не удалось прочитать список людей: ${String(reason)}`);
     });
   }, []);
   useEffect(() => {
     load();
     return () => { request.current++; };
   }, [load]);
+
+  const change = (work: () => Promise<PeopleBook>, verified: (got: PeopleBook) => boolean, success: string, onSuccess?: () => void) => {
+    if (locked.current || book === null || !tauri) return;
+    locked.current = true;
+    setBusy(true);
+    setNotice(null);
+    const id = ++request.current;
+    void work().then((got) => {
+      if (request.current !== id) return;
+      if (!verified(got)) throw new Error("ответ не подтверждает изменение");
+      setBook(got);
+      setNotice(success);
+      onSuccess?.();
+    }).catch((reason: unknown) => {
+      if (request.current !== id) return;
+      // Даже при отказе записи замена могла произойти. Повторять нельзя до чтения.
+      setBook(null);
+      setRemove(null);
+      setError(`Итог изменения неизвестен: ${String(reason)}. Изменение могло сохраниться; перечитайте список перед повтором.`);
+    }).finally(() => {
+      locked.current = false;
+      if (request.current === id) setBusy(false);
+    });
+  };
 
   return (
     <div className={styles.root}>
@@ -58,23 +91,49 @@ export function People() {
         </Text>
       </div>
       <div className={styles.card}>
-        <Text weight="semibold" block>Список людей — только просмотр</Text>
-        <Text className={styles.muted} block>
-          Изменение, переключение и удаление временно отключены: при ошибке чтения или записи список может быть повреждён.
-          Пока приложение не отличает повреждённый файл от пустого, показанный список не подтверждён.
-        </Text>
+        <Text weight="semibold" block>Список людей</Text>
         {!tauri ? <Text className={styles.muted} block>В браузере список людей недоступен.</Text> : null}
-        {error ? <div role="alert"><Text>Не удалось прочитать список людей.</Text><Button onClick={load}>Попробовать снова</Button></div> : null}
+        {error ? <div role="alert"><Text>{error}</Text><Button onClick={load} disabled={busy}>Перечитать список</Button></div> : null}
         {book === null && !error ? <div role="status"><Spinner size="tiny" /><Text> Читаю список людей…</Text></div> : null}
         {tauri && book !== null ? (
-          book.people.length === 0 ? <Text className={styles.muted}>Записей не получено; это не подтверждает, что список пуст.</Text> : (
-            <ul className={styles.list}>
-              {book.people.map((person) => <li key={person.id}>
-                <Text>{person.name}{person.id === book.current ? " — выбран в списке" : ""}{person.guest ? " · гость (метка)" : ""}</Text>
-              </li>)}
-            </ul>
-          )
+          <>
+            {book.people.length === 0 ? <Text className={styles.muted}>В списке пока нет людей.</Text> : (
+              <ul className={styles.list}>
+                {book.people.map((person) => <li key={person.id} className={styles.row}>
+                  <Text>{person.name}{person.id === book.current ? " — выбран в списке" : ""}{person.guest ? " · гость (метка)" : ""}</Text>
+                  <span className={styles.row}>
+                    <Button disabled={busy || person.id === book.current} onClick={() => change(
+                      () => personSwitch(person.id), (got) => got.current === person.id && got.people.some((item) => item.id === person.id),
+                      `Выбран профиль «${person.name}». Сохранность черновика, идущих дел и модели не проверяется.`,
+                    )}>Выбрать {person.name}</Button>
+                    <Button disabled={busy || book.people.length <= 1} onClick={() => setRemove({ id: person.id, name: person.name })}>Удалить {person.name}</Button>
+                  </span>
+                </li>)}
+              </ul>
+            )}
+            {remove !== null ? <div role="group" aria-label={`Удаление ${remove.name}`} className={styles.card}>
+              <Text>Удалить «{remove.name}» из списка? Это не удаляет общую память и разрешения. Отмена после удаления не предусмотрена.</Text>
+              <div className={styles.row}>
+                <Button disabled={busy} onClick={() => change(
+                  () => personRemove(remove.id), (got) => !got.people.some((item) => item.id === remove.id),
+                  `«${remove.name}» удалён из списка.`, () => setRemove(null),
+                )}>Подтвердить удаление</Button>
+                <Button disabled={busy} onClick={() => setRemove(null)}>Отмена</Button>
+              </div>
+            </div> : null}
+            <div className={styles.row}>
+              <Input aria-label="Имя человека" value={name} onChange={(_, data) => setName(data.value)} disabled={busy} />
+              <label><input type="checkbox" checked={guest} disabled={busy} onChange={(event) => setGuest(event.target.checked)} /> гость (метка)</label>
+              <Button disabled={busy || name.trim() === ""} onClick={() => {
+                const wanted = name.trim();
+                const existing = new Set(book.people.map((person) => person.id));
+                change(() => personAdd(wanted, guest), (got) => got.people.some((person) => !existing.has(person.id) && person.name === wanted && person.guest === guest),
+                  `«${wanted}» добавлен в список.`, () => { setName(""); setGuest(false); });
+              }}>Добавить</Button>
+            </div>
+          </>
         ) : null}
+        {notice !== null ? <Text role="status">{notice}</Text> : null}
       </div>
       <div className={styles.card}>
         <Text weight="semibold" block>Переключение и перенос</Text>

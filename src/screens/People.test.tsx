@@ -55,31 +55,73 @@ describe("люди: список и его пределы", () => {
     expect(screen.getByText(/Это учебный сценарий, не проверка ваших разрешений или памяти/)).toBeTruthy();
   });
 
-  /** D-053, шаг 163: до защиты файла экран не запускает опасные изменения. */
-  it("показывает имена как непроверенные и не предлагает изменять файл", async () => {
+  /** D-053, шаг 163; D-056, шаг 164: повторы только после проверенного чтения. */
+  it("ошибка изменения скрывает прежний список и блокирует повторы до чтения", async () => {
+    vi.mocked(personAdd).mockRejectedValueOnce(new Error("не удалось подтвердить замену"));
+    // Первый запрос успешен; второй — отказ, третий — восстановление.
+    vi.mocked(people).mockReset().mockResolvedValueOnce(two).mockRejectedValueOnce(new Error("база занята")).mockResolvedValueOnce(two);
     render(<People />);
-    expect(await screen.findByText(/Гость · гость \(метка\)/)).toBeTruthy();
-    expect(screen.getByText(/показанный список не подтверждён/)).toBeTruthy();
-    expect(screen.getByText(/Изменение, переключение и удаление временно отключены/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /завести|удалить человека|это Гость|забыть профиль/ })).toBeNull();
-    expect(personAdd).not.toHaveBeenCalled();
-    expect(personSwitch).not.toHaveBeenCalled();
+    await screen.findByText(/Аня — выбран в списке/);
+    fireEvent.change(screen.getByLabelText("Имя человека"), { target: { value: "Вера" } });
+    fireEvent.click(screen.getByRole("button", { name: "Добавить" }));
+    expect(await screen.findByText(/Итог изменения неизвестен/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Добавить" })).toBeNull();
+    expect(screen.queryByText(/Аня — выбран в списке/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Перечитать список" }));
+    expect(await screen.findByText(/Не удалось прочитать список людей/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Добавить" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Перечитать список" }));
+    expect(await screen.findByText(/Аня — выбран в списке/)).toBeTruthy();
+    expect((screen.getByLabelText("Имя человека") as HTMLInputElement).value).toBe("Вера");
+    expect(personAdd).toHaveBeenCalledTimes(1);
+  });
+
+  it("успешно добавляет имя и не обещает изоляции", async () => {
+    const added = { current: "p1", people: [...two.people, { id: "p3", name: "Вера", guest: true, facts: 0 }] };
+    vi.mocked(personAdd).mockResolvedValueOnce(added);
+    render(<People />);
+    await screen.findByText(/Аня — выбран в списке/);
+    fireEvent.change(screen.getByLabelText("Имя человека"), { target: { value: "Вера" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /гость \(метка\)/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Добавить" }));
+    expect(await screen.findByText(/«Вера» добавлен в список/)).toBeTruthy();
+    expect(personAdd).toHaveBeenCalledWith("Вера", true);
+    expect(screen.getByText(/Метка гостя не ограничивает действия/)).toBeTruthy();
+  });
+
+  it("не принимает неподтверждённый ответ как успех", async () => {
+    vi.mocked(personSwitch).mockResolvedValueOnce(two);
+    render(<People />);
+    await screen.findByText(/Аня — выбран в списке/);
+    fireEvent.click(screen.getByRole("button", { name: "Выбрать Гость" }));
+    expect(await screen.findByText(/ответ не подтверждает изменение/)).toBeTruthy();
+    expect(screen.queryByText(/Выбран профиль «Гость»/)).toBeNull();
+  });
+
+  it("выбор и удаление подтверждаются, удаление требует отдельного решения", async () => {
+    const switched = { ...two, current: "p2" };
+    const removed = { current: "p1", people: [two.people[0]!] };
+    vi.mocked(personSwitch).mockResolvedValueOnce(switched);
+    vi.mocked(personRemove).mockResolvedValueOnce(removed);
+    render(<People />);
+    await screen.findByText(/Аня — выбран в списке/);
+    fireEvent.click(screen.getByRole("button", { name: "Выбрать Гость" }));
+    expect(await screen.findByText(/Выбран профиль «Гость»/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Удалить Гость" }));
+    expect(screen.getByText(/Это не удаляет общую память и разрешения/)).toBeTruthy();
     expect(personRemove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить удаление" }));
+    expect(await screen.findByText(/«Гость» удалён из списка/)).toBeTruthy();
+    expect(personRemove).toHaveBeenCalledWith("p2");
+    expect((screen.getByRole("button", { name: "Удалить Аня" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("пустой ответ не доказывает отсутствия записей", async () => {
-    vi.mocked(people).mockResolvedValue({ current: "", people: [] });
-    render(<People />);
-    expect(await screen.findByText(/Записей не получено; это не подтверждает, что список пуст/)).toBeTruthy();
-    expect(screen.queryByText(/профиль создаётся сам/)).toBeNull();
-  });
-
-  it("ошибка не показывает старый или пустой список, повтор возможен", async () => {
+  it("ошибка чтения не показывает пустой список, повтор возможен", async () => {
     vi.mocked(people).mockRejectedValueOnce(new Error("сбой")).mockResolvedValueOnce(two);
     render(<People />);
     expect(await screen.findByText(/Не удалось прочитать список людей/)).toBeTruthy();
-    expect(screen.queryByText(/Записей не получено/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Попробовать снова" }));
+    expect(screen.queryByText(/В списке пока нет людей/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Перечитать список" }));
     expect(await screen.findByText(/Аня — выбран в списке/)).toBeTruthy();
   });
 

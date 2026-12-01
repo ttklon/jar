@@ -336,7 +336,7 @@ mod tests {
 
 /// Запись через соседний временный файл: прежний файл не открывается на запись.
 /// Синхронизация файла не гарантирует сохранность при отключении питания на всех ФС.
-mod atomic_file {
+pub(crate) mod atomic_file {
     use std::io::{self, Write};
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -423,7 +423,7 @@ mod atomic_file {
         Ok(())
     }
 
-    pub(super) fn save(path: &Path, data: &[u8]) -> Result<(), String> {
+    pub(crate) fn save(path: &Path, data: &[u8]) -> Result<(), String> {
         save_with(
             path,
             data,
