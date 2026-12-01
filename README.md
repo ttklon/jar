@@ -18,7 +18,8 @@
 **Стадия: прототип / ранняя альфа, не production-ready.** Frontend typecheck, unit-тесты, генераторы,
 Windows-компиляция и сборка установщиков проверяются в CI. Последняя сводка и количественные метрики —
 [`docs/DASHBOARD.md`](docs/DASHBOARD.md); блокирующие пробелы и критерии релиза —
-[`docs/READINESS-AUDIT.md`](docs/READINESS-AUDIT.md).
+[`docs/READINESS-AUDIT.md`](docs/READINESS-AUDIT.md); известные открытые проблемы и ручные проверки —
+[`docs/REMAINING-WORK.md`](docs/REMAINING-WORK.md).
 
 Ключевые ограничения сейчас: нет живой приёмки на разных Windows-машинах; 15 обязательных eval-сценариев
 пока план, а не полный успешный прогон; нет updater с подписанным манифестом, Authenticode-подписи,
