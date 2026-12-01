@@ -490,6 +490,35 @@ jobs:
         shell: powershell
         run: ./scripts/test-runtime-installer.ps1
 
+      # Отдельная проверка для шага 166: имя job не заменяет запуск команды.
+      # Отчёт отделён от gate, чтобы диагностика оставалась видна в аннотациях.
+      - name: Cargo check
+        id: cargo_check
+        shell: bash
+        run: |
+          set +e
+          cargo check --locked --manifest-path src-tauri/Cargo.toml > cargo-check.log 2>&1
+          code=$?
+          echo "status=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" = 0 ]; then
+            echo "Cargo check --locked passed for $GITHUB_SHA on Windows" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Cargo check report
+        if: always() && steps.cargo_check.outputs.status != '' && steps.cargo_check.outputs.status != '0'
+        shell: bash
+        continue-on-error: true
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python scripts/ci_annotate.py cargo-check.log
+
+      - name: Cargo check gate
+        if: steps.cargo_check.outputs.status != '0'
+        shell: bash
+        run: |
+          echo "::error::cargo check не прошёл — см. аннотации выше"
+          exit 1
+
       - name: Clippy
         id: clippy
         shell: bash

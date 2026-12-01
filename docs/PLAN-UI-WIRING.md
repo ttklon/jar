@@ -237,7 +237,7 @@
 
 | # | Шаг | Модули | Проверка глазами |
 |---|---|---|---|
-| 166 | Собрать `cargo check` без ошибок | `src-tauri` | Rust компилируется |
+| 166 | В проверке: `cargo check` на Windows | `src-tauri`, `.github/workflows/app.yml` | В Windows CI добавлена отдельная команда `cargo check --locked --manifest-path src-tauri/Cargo.toml` с гейтом ошибки; завершение будет отмечено после успешного прогона. Локально Rust-тулчейна нет. |
 | 167 | Собрать frontend (`npm run build`) | — | `dist/` получается |
 | 168 | Собрать `tauri build` для Windows | — | `.msi`/`.exe` существует |
 | 169 | Запустить на живой машине | — | окно открывается, не падает |
