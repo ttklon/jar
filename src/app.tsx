@@ -7,7 +7,6 @@ import {
   DialogTitle,
   FluentProvider,
   Input,
-  Button,
   makeStyles,
   mergeClasses,
   Spinner,
@@ -46,6 +45,7 @@ import { Welcome } from "./screens/Welcome";
 import { PauseSwitch } from "./components/PauseSwitch";
 import { useRunningHistory } from "./lib/useRunningHistory";
 import { RunningStrip } from "./components/RunningStrip";
+import { RecentHistory } from "./components/RecentHistory";
 // Экраны грузятся по требованию (шаги 387/393). Зачем: все одиннадцать в
 // первом бандле — это мегабайты разбора до первого кадра, хотя человеку при
 // запуске нужен один экран. `Voice` и `Welcome` остаются статическими: они
@@ -278,7 +278,7 @@ export function App() {
   // а не глаза: «один раз» слишком легко превращается в «каждый раз».
   const [welcome, setWelcome] = useState(() => shouldShowWelcome());
   // История опрашивается только в видимой вкладке; ошибка не означает пустоту.
-  const { unfinished, inconsistent, atLimit, readState, missedLine, dismissMissed } = useRunningHistory();
+  const { unfinished, inconsistent, atLimit, readState, history } = useRunningHistory();
   // Опрос идёт только пока есть загрузка; без неё таймера нет (шаг 384).
   const progress = useDownloadProgress();
   // Тема — не украшение: раньше она была зашита тёмной и системная настройка
@@ -728,22 +728,8 @@ export function App() {
                 : "Читаю последние записи истории…"}</Text>
             </div>
           )}
-          {/* «Пока вас не было» — одна строка и один раз (шаг 81). Не
-              уведомление поверх всех окон: дело не срочнее того, чем человек
-              занят, — но и молчание о сделанном было дефектом. */}
-          {missedLine !== "" ? (
-            <div role="status" aria-live="polite">
-              <Text size={200}>{missedLine}</Text>
-              <Button
-                size="small"
-                appearance="subtle"
-                onClick={dismissMissed}
-                aria-label="скрыть сводку «пока вас не было»"
-              >
-                понятно
-              </Button>
-            </div>
-          ) : null}
+          {/* Показываем записи из выборки; отсутствие человека и факт прочтения неизвестны. */}
+          {readState === "ready" ? <RecentHistory runs={history} /> : null}
           {/* Пауза управляется отдельно, не по состоянию записи истории. */}
           <PauseSwitch />
           {!error && snapshot && !welcome ? (

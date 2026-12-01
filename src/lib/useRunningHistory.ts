@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { memoryRuns } from "../ipc";
 import type { RunRecord } from "../ipc";
-import { GONE_MS, lastSeen, line, markSeen, missed, when } from "./missedWhileAway";
 
 /** Глобальная плашка читает только десять последних запусков, а не всю историю. */
 export function useRunningHistory() {
@@ -9,7 +8,7 @@ export function useRunningHistory() {
   const [inconsistent, setInconsistent] = useState<readonly RunRecord[]>([]);
   const [atLimit, setAtLimit] = useState(false);
   const [readState, setReadState] = useState<"loading" | "ready" | "error">("loading");
-  const [missedLine, setMissedLine] = useState("");
+  const [history, setHistory] = useState<readonly RunRecord[]>([]);
 
   useEffect(() => {
     let stopped = false;
@@ -29,14 +28,8 @@ export function useRunningHistory() {
           setAtLimit(runs.length >= 10);
           setReadState("ready");
 
-          const storage = globalThis.localStorage ?? null;
-          const seen = lastSeen(storage) ?? 0;
-          const got = missed(runs, seen);
-          const away = seen === 0 ? GONE_MS + 1 : Date.now() - seen;
-          if (when(away, got).say) {
-            setMissedLine(line(got));
-            markSeen(storage, Date.now());
-          }
+          // Снимок не подтверждает, что человек отсутствовал или что он прочитал записи.
+          setHistory(runs);
         })
         .catch(() => {
           if (stopped || document.visibilityState === "hidden" || request <= applied) return;
@@ -64,6 +57,7 @@ export function useRunningHistory() {
     unfinished: readState === "ready" ? unfinished : [],
     inconsistent: readState === "ready" ? inconsistent : [],
     atLimit: readState === "ready" && atLimit,
-    readState, missedLine, dismissMissed: () => setMissedLine(""),
+    history: readState === "ready" ? history : [],
+    readState,
   };
 }

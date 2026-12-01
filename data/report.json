@@ -52,11 +52,11 @@
   },
   "numbers": {
     "actions": 835,
-    "defects": 77,
+    "defects": 79,
     "evals": 835,
     "profiles": 88,
     "screens": 90,
     "skills": 20,
-    "tests": 528
+    "tests": 529
   }
 }

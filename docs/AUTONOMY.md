@@ -99,7 +99,7 @@
 * `src/components/StartupCard.tsx:35` — useEffect(() => {
 * `src/components/UpdateCard.tsx:72` — useEffect(() => {
 * `src/components/WeekStatsCard.tsx:77` — useEffect(() => {
-* `src/lib/useRunningHistory.ts:14` — useEffect(() => {
+* `src/lib/useRunningHistory.ts:13` — useEffect(() => {
 * `src/lib/useVoice.ts:672` — useEffect(() => {
 * `src/lib/useVoice.ts:709` — useEffect(
 * `src/lib/useVoice.ts:722` — useEffect(() => {

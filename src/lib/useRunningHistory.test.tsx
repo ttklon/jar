@@ -3,7 +3,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { memoryRuns } from "../ipc";
 import type { RunRecord } from "../ipc";
-import { GONE_MS, KEY } from "./missedWhileAway";
+import { KEY } from "./missedWhileAway";
 import { useRunningHistory } from "./useRunningHistory";
 
 vi.mock("../ipc", () => ({ memoryRuns: vi.fn() }));
@@ -44,6 +44,7 @@ describe("чтение истории для глобальной плашки",
     await act(async () => { vi.advanceTimersByTime(5000); });
     expect(result.current.readState).toBe("error");
     expect(result.current.unfinished).toEqual([]);
+    expect(result.current.history).toEqual([]);
     await act(async () => { vi.advanceTimersByTime(5000); });
     expect(result.current.readState).toBe("ready");
     expect(result.current.unfinished).toEqual([]);
@@ -51,23 +52,32 @@ describe("чтение истории для глобальной плашки",
     expect(memoryRuns).toHaveBeenCalledWith(10);
   });
 
-  it("отказ не отмечает сводку прочитанной; после восстановления она появляется", async () => {
-    const seen = Date.now() - GONE_MS - 1000;
-    localStorage.setItem(KEY, String(seen));
+  // D-079, шаг 178: чтение и показ выборки не устанавливают отметку прочтения.
+  it("при отказе скрывает снимок, после успеха показывает записи и не меняет старую отметку", async () => {
+    localStorage.setItem(KEY, "12345");
     vi.mocked(memoryRuns).mockRejectedValueOnce(new Error("база занята")).mockResolvedValueOnce([
       run({ subject: "архив", outcome: "ok", finished_ms: Date.now() - 1000 }),
     ]);
     const { result } = renderHook(() => useRunningHistory());
     await act(async () => {});
     expect(result.current.readState).toBe("error");
-    expect(result.current.missedLine).toBe("");
-    expect(localStorage.getItem(KEY)).toBe(String(seen));
+    expect(result.current.history).toEqual([]);
+    expect(localStorage.getItem(KEY)).toBe("12345");
     await act(async () => { vi.advanceTimersByTime(5000); });
     expect(result.current.readState).toBe("ready");
-    expect(result.current.missedLine).toContain("архив");
-    expect(localStorage.getItem(KEY)).not.toBe(String(seen));
-    act(() => result.current.dismissMissed());
-    expect(result.current.missedLine).toBe("");
+    expect(result.current.history[0]?.subject).toBe("архив");
+    expect(localStorage.getItem(KEY)).toBe("12345");
+    expect(result.current).not.toHaveProperty("dismissMissed");
+  });
+
+  it("снимок доступен и при недоступном localStorage", async () => {
+    vi.spyOn(globalThis, "localStorage", "get").mockImplementation(() => { throw new Error("нет доступа"); });
+    vi.mocked(memoryRuns).mockResolvedValueOnce([run({ outcome: "ok", finished_ms: 123 })]);
+    const { result } = renderHook(() => useRunningHistory());
+    await act(async () => {});
+    expect(result.current.readState).toBe("ready");
+    expect(result.current.history).toHaveLength(1);
+    vi.restoreAllMocks();
   });
 
   it("запоздавший ответ не перезаписывает более новый успех или ошибку", async () => {

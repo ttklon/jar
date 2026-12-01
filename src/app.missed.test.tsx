@@ -2,17 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { RunRecord } from "./ipc/types";
-import { GONE_MS, KEY } from "./lib/missedWhileAway";
+import { KEY } from "./lib/missedWhileAway";
 import { WELCOME_KEY } from "./lib/firstRun";
 
-/**
- * Шаг 81: сводка «пока вас не было» видна человеку.
- *
- * Браузерный адаптер запусков не отдаёт вовсе (`memoryRuns` → []), поэтому
- * здесь он подменён: проверяется не «данные пришли», а «человек увидел то, что
- * пропустил». Иначе правило осталось бы в библиотеке — ровно тот дефект, из
- * которого весь этот этап.
- */
+/** Шаг 178: браузерный адаптер не отдаёт историю, поэтому записи в этом тесте
+ * подменены. Тест проверяет интерфейс по полученным данным, а не саму базу. */
 
 class ResizeObserverStub {
   observe() {}
@@ -31,7 +25,7 @@ vi.stubGlobal("matchMedia", (query: string) => ({
   dispatchEvent: () => false,
 }));
 
-/** Дело, закончившееся «полчаса назад» — человек его не видел. */
+/** Запись с отметкой завершения; присутствие человека неизвестно. */
 function away(subject: string, outcome: string, finishedAgo: number): RunRecord {
   return {
     id: Math.random(),
@@ -78,65 +72,46 @@ const loaded = () =>
     timeout: 4000,
   });
 
-describe("сводка «пока вас не было» (шаг 81)", () => {
-  it("дела, сделанные без человека, названы при возвращении", async () => {
-    // Отметка «видел» — час назад: всё, что закончилось позже, он пропустил.
-    globalThis.localStorage?.setItem?.(KEY, String(Date.now() - GONE_MS - 60_000));
+describe("выборка истории (шаг 178)", () => {
+  // D-078: выборка не доказывает, что человек отсутствовал или что запись новая для него.
+  it("показывает записи независимо от старой отметки и не заявляет об отсутствии человека", async () => {
+    localStorage.setItem(KEY, String(Date.now() + 60_000));
     runs = [away("раскладка папки «Загрузки»", "ok", 30_000)];
-
     render(<App />);
-    await loaded();
-
-    const note = await screen.findByText(/пока вас не было/i);
-    expect(note.textContent).toContain("раскладка папки");
+    const summary = await screen.findByText("Записи с отметкой завершения (1)");
+    fireEvent.click(summary);
+    expect(screen.getByText(/раскладка папки «Загрузки» — записан итог «ok»/)).toBeTruthy();
+    expect(screen.getByText(/история может быть неполной/i)).toBeTruthy();
+    expect(screen.queryByText(/пока вас не было/i)).toBeNull();
+    expect(localStorage.getItem(KEY)).not.toBeNull();
   });
 
-  it("провал назван провалом, а не спрятан в списке", async () => {
-    globalThis.localStorage?.setItem?.(KEY, String(Date.now() - GONE_MS - 60_000));
-    runs = [away("уборка", "ok", 40_000), away("отчёт", "failed", 30_000)];
-
+  // D-079: при полном лимите нельзя автоматически пометить выборку и невидимое прочитанными.
+  it("не записывает отметку при показе и закрытии выборки", async () => {
+    const old = String(Date.now() - 60_000);
+    localStorage.setItem(KEY, old);
+    runs = Array.from({ length: 10 }, (_, id) => ({ ...away(`запись ${id}`, "ok", 30_000), id }));
     render(<App />);
-    await loaded();
-
-    const note = await screen.findByText(/пока вас не было/i);
-    expect(note.textContent).toContain("не получилось");
-  });
-
-  it("человек был у экрана — сводки нет", async () => {
-    // Отметка свежая: он всё видел, и сообщение было бы шумом.
-    globalThis.localStorage?.setItem?.(KEY, String(Date.now() - 1000));
-    runs = [away("уборка", "ok", 500)];
-
-    render(<App />);
-    await loaded();
+    const summary = await screen.findByText("Записи с отметкой завершения (10)");
+    fireEvent.click(summary);
+    fireEvent.click(summary);
+    expect(localStorage.getItem(KEY)).toBe(old);
     expect(screen.queryByText(/пока вас не было/i)).toBeNull();
   });
 
-  it("сводку можно убрать, и она больше не мешает", async () => {
-    globalThis.localStorage?.setItem?.(KEY, String(Date.now() - GONE_MS - 60_000));
-    runs = [away("уборка", "ok", 30_000)];
-
+  it("отказы, отмены и неизвестные итоги не пропадают и не называются успехом", async () => {
+    runs = [
+      { ...away("отчёт", "failed", 10_000), id: 1 },
+      { ...away("копия", "cancelled", 20_000), id: 2 },
+      { ...away("план", "stopped", 30_000), id: 3 },
+      { ...away("новое", "неизвестно", 40_000), id: 4 },
+    ];
     render(<App />);
-    await loaded();
-    await screen.findByText(/пока вас не было/i);
-
-    fireEvent.click(screen.getByRole("button", { name: /скрыть сводку/ }));
-    await waitFor(() => expect(screen.queryByText(/пока вас не было/i)).toBeNull());
-  });
-
-  it("первый запуск без отметки всё равно не молчит о сделанном", async () => {
-    // Настоящий дефект, который поймался этим тестом: «когда видел» бралось
-    // из памяти, а в памяти при первом кадре «сейчас» — то есть человек
-    // «видел» всё, включая то, что случилось до запуска, и сводка не
-    // появлялась никогда. Нет отметки — читаем журнал целиком.
-    globalThis.localStorage?.removeItem?.(KEY);
-    runs = [away("ночная уборка", "ok", 60_000)];
-
-    render(<App />);
-    await loaded();
-
-    const note = await screen.findByText(/пока вас не было/i);
-    expect(note.textContent).toContain("ночная уборка");
+    fireEvent.click(await screen.findByText("Записи с отметкой завершения (4)"));
+    expect(screen.getByText("отчёт — записана ошибка")).toBeTruthy();
+    expect(screen.getByText("копия — записана отмена")).toBeTruthy();
+    expect(screen.getByText("план — записана остановка; причина не указана в итоге")).toBeTruthy();
+    expect(screen.getByText("новое — неизвестный итог")).toBeTruthy();
   });
 
   /** D-050, шаг 161: отказ виден на любом экране, не исчезает вместе с делом. */
@@ -199,6 +174,7 @@ describe("сводка «пока вас не было» (шаг 81)", () => {
     render(<App />);
     await loaded();
     expect(screen.queryByText(/пока вас не было/i)).toBeNull();
+    expect(screen.queryByText(/Записи с отметкой завершения/)).toBeNull();
   });
 });
 
