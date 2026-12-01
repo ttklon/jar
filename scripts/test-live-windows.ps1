@@ -6,8 +6,8 @@
 #
 #   1. установщик действительно ставит приложение, и оно запускается без прав
 #      администратора, печатает версию и завершается;
-#   2. удаление убирает программу, а данные пользователя остаются — или уходят,
-#      если человек так выбрал (проверяется, что выбор существует и описан);
+#   2. молчаливое удаление возвращает успех и убирает проверенный exe; остатки,
+#      автозапуск и сохранность пользовательских данных здесь не проверяются;
 #   3. настоящий реестр: включение автозапуска появляется в HKCU, выключение —
 #      удаляет. Это то, что юнит-тесты проверяют только по аргументам;
 #   4. настоящая файловая система: создание папки, запись и чтение файла, корзина.
@@ -211,7 +211,8 @@ if ($script:installedExe) {
 # ── 4г. Удаление убирает программу (проверка установщика, шаг установки) ───────
 if ($script:installedExe -and $script:uninstaller) {
     Check 'uninstall-removes-program' {
-        Start-Process -FilePath $script:uninstaller.FullName -ArgumentList '/S' -Wait | Out-Null
+        $uninstall = Start-Process -FilePath $script:uninstaller.FullName -ArgumentList '/S' -Wait -PassThru
+        if ($uninstall.ExitCode -ne 0) { throw "деинсталлятор вернул $($uninstall.ExitCode)" }
         Start-Sleep -Seconds 2
         if (Test-Path -LiteralPath $script:installedExe) { throw 'удаление оставило программу' }
         Say '  после удаления программы нет'

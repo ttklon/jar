@@ -40,7 +40,7 @@ import { checks as addChecks, mayAdd, provenMeans, type Book } from "../lib/noNe
  * список, и `report` сверяет по нему, а не по вере в ссылку.
  */
 const CLAIMS: readonly Claim[] = [
-  { text: "удаление перечисляет, что уйдёт", link: "test:src/components/UninstallCard.test.tsx" },
+  { text: "карточка удаления не обещает непроверенный результат", link: "test:src/components/UninstallCard.test.tsx" },
   { text: "сон останавливает запись", link: "test:src/components/SleepCard.test.tsx" },
   { text: "окно не уезжает за экран", link: "test:src/components/MonitorCard.test.tsx" },
   { text: "помощь приходит одним письмом", link: null },
@@ -59,7 +59,7 @@ const KNOWN: readonly string[] = [
  */
 const BOOK: Book = {
   items: [
-    { text: "удаление перечисляет, что уйдёт", proven: true },
+    { text: "карточка удаления не обещает непроверенный результат", proven: true },
     { text: "помощь приходит одним письмом", proven: false },
   ],
 };

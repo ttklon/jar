@@ -71,7 +71,7 @@ describe("шаг 113: обещание без ссылки — названо, �
 
   it("у каждого обещания видно, чем оно проверено — или что не проверено", () => {
     render(<Build />);
-    expect(screen.getByText(/удаление перечисляет, что уйдёт — test:src\/components\/UninstallCard\.test\.tsx/)).toBeTruthy();
+    expect(screen.getByText(/карточка удаления не обещает непроверенный результат — test:src\/components\/UninstallCard\.test\.tsx/)).toBeTruthy();
     expect(screen.getByText(/помощь приходит одним письмом — проверки нет/)).toBeTruthy();
   });
 
