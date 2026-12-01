@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { RunRecord } from "./ipc/types";
 import { GONE_MS, KEY } from "./lib/missedWhileAway";
 import { WELCOME_KEY } from "./lib/firstRun";
@@ -152,21 +152,45 @@ describe("сводка «пока вас не было» (шаг 81)", () => {
     expect(screen.getByText(/состояние текущих дел неизвестно/)).toBeTruthy();
   });
 
-  it("старое идущее дело не остаётся на плашке после отказа; при успехе плашка восстанавливается", async () => {
+  it("незавершённая запись скрывается после отказа чтения и возвращается при успехе", async () => {
     const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     runs = [{ ...away("особое текущее дело", "running", 10_000), finished_ms: null }];
     render(<App />);
-    expect(await screen.findByText(/особое текущее дело: идёт/)).toBeTruthy();
+    expect(await screen.findByText("особое текущее дело")).toBeTruthy();
     globalReadFails = true;
     act(() => { visibility.mockReturnValue("hidden"); document.dispatchEvent(new Event("visibilitychange")); });
     act(() => { visibility.mockReturnValue("visible"); document.dispatchEvent(new Event("visibilitychange")); });
     expect(await screen.findByText(/состояние текущих дел неизвестно/)).toBeTruthy();
-    expect(screen.queryByText(/особое текущее дело: идёт/)).toBeNull();
+    expect(screen.queryByText("особое текущее дело")).toBeNull();
     globalReadFails = false;
     act(() => { visibility.mockReturnValue("hidden"); document.dispatchEvent(new Event("visibilitychange")); });
     act(() => { visibility.mockReturnValue("visible"); document.dispatchEvent(new Event("visibilitychange")); });
-    expect(await screen.findByText(/особое текущее дело: идёт/)).toBeTruthy();
+    expect(await screen.findByText("особое текущее дело")).toBeTruthy();
     expect(screen.queryByText(/состояние текущих дел неизвестно/)).toBeNull();
+    visibility.mockRestore();
+  });
+
+  // D-075, шаг 177: даже старая запись с ошибочным шагом не становится живым ожиданием.
+  it("не выводит ожидание или прогресс из незавершённой истории", async () => {
+    runs = [{ ...away("незавершённый архив", "running", 10_000), finished_ms: null,
+      steps: [{ position: 0, tool: "x", ok: false, reason: "доступ запрещён", evidence: "" }] }];
+    render(<App />);
+    const strip = within(await screen.findByRole("status", { name: "Записи истории" }));
+    expect(strip.getByText("незавершённый архив")).toBeTruthy();
+    expect(strip.getByText(/не подтверждение, что дело сейчас выполняется или ждёт ответа/i)).toBeTruthy();
+    expect(strip.queryByText(/шаг \d+ из|ждёт вашего ответа|дело идёт/)).toBeNull();
+  });
+
+  // D-076, шаг 177: достигнутый предел виден человеку даже без незавершённых записей.
+  it("называет предел 10 записей и убирает предупреждение после уменьшения выборки", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    runs = Array.from({ length: 10 }, (_, id) => ({ ...away(`запись ${id}`, "ok", 10_000), id }));
+    render(<App />);
+    expect(await screen.findByText(/достигнут предел выборки/i)).toBeTruthy();
+    runs = runs.slice(0, 9);
+    act(() => { visibility.mockReturnValue("hidden"); document.dispatchEvent(new Event("visibilitychange")); });
+    act(() => { visibility.mockReturnValue("visible"); document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => expect(screen.queryByText(/достигнут предел выборки/i)).toBeNull());
     visibility.mockRestore();
   });
 

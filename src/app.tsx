@@ -278,7 +278,7 @@ export function App() {
   // а не глаза: «один раз» слишком легко превращается в «каждый раз».
   const [welcome, setWelcome] = useState(() => shouldShowWelcome());
   // История опрашивается только в видимой вкладке; ошибка не означает пустоту.
-  const { running, waitingFor, readState, missedLine, dismissMissed } = useRunningHistory();
+  const { unfinished, inconsistent, atLimit, readState, missedLine, dismissMissed } = useRunningHistory();
   // Опрос идёт только пока есть загрузка; без неё таймера нет (шаг 384).
   const progress = useDownloadProgress();
   // Тема — не украшение: раньше она была зашита тёмной и системная настройка
@@ -720,13 +720,12 @@ export function App() {
         </form>
 
         <main className={styles.main} style={layout.narrow ? { padding: "16px 14px 40px" } : undefined}>
-          {/* Плашка «что сейчас происходит» — надо ВСЕМИ экранами, а не на
-              экране дел: человек ушёл с него именно поэтому (шаги 367/376). */}
-          {readState === "ready" ? <RunningStrip running={running} waitedSinceMin={waitingFor} /> : (
+          {/* Записи истории не являются живым статусом выполнения или ожидания. */}
+          {readState === "ready" ? <RunningStrip unfinished={unfinished} inconsistent={inconsistent} atLimit={atLimit} /> : (
             <div role="status" aria-live="polite">
               <Text size={200}>{readState === "error"
                 ? "Не удалось прочитать историю запусков: состояние текущих дел неизвестно. Попробую снова через несколько секунд."
-                : "Проверяю состояние текущих дел…"}</Text>
+                : "Читаю последние записи истории…"}</Text>
             </div>
           )}
           {/* «Пока вас не было» — одна строка и один раз (шаг 81). Не
@@ -745,7 +744,7 @@ export function App() {
               </Button>
             </div>
           ) : null}
-          {/* Пауза — рядом с плашкой: увидел «идёт» — тут же решил «не сейчас». */}
+          {/* Пауза управляется отдельно, не по состоянию записи истории. */}
           <PauseSwitch />
           {!error && snapshot && !welcome ? (
             <div

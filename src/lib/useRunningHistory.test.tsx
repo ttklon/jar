@@ -40,13 +40,13 @@ describe("чтение истории для глобальной плашки",
     const { result } = renderHook(() => useRunningHistory());
     await act(async () => {});
     expect(result.current.readState).toBe("ready");
-    expect(result.current.running[0]?.what).toBe("текущее дело");
+    expect(result.current.unfinished[0]?.subject).toBe("текущее дело");
     await act(async () => { vi.advanceTimersByTime(5000); });
     expect(result.current.readState).toBe("error");
-    expect(result.current.running).toEqual([]);
+    expect(result.current.unfinished).toEqual([]);
     await act(async () => { vi.advanceTimersByTime(5000); });
     expect(result.current.readState).toBe("ready");
-    expect(result.current.running).toEqual([]);
+    expect(result.current.unfinished).toEqual([]);
     expect(memoryRuns).toHaveBeenCalledTimes(3);
     expect(memoryRuns).toHaveBeenCalledWith(10);
   });
@@ -82,7 +82,7 @@ describe("чтение истории для глобальной плашки",
     expect(result.current.readState).toBe("error");
     await act(async () => { vi.advanceTimersByTime(5000); });
     expect(result.current.readState).toBe("ready");
-    expect(result.current.running[0]?.what).toBe("новое");
+    expect(result.current.unfinished[0]?.subject).toBe("новое");
   });
 
   it("поздняя ошибка не прячет более свежий успех", async () => {
@@ -90,10 +90,10 @@ describe("чтение истории для глобальной плашки",
     vi.mocked(memoryRuns).mockReturnValueOnce(first.promise).mockResolvedValueOnce([run({ subject: "свежее" })]);
     const { result } = renderHook(() => useRunningHistory());
     await act(async () => { vi.advanceTimersByTime(5000); });
-    expect(result.current.running[0]?.what).toBe("свежее");
+    expect(result.current.unfinished[0]?.subject).toBe("свежее");
     await act(async () => { first.reject(new Error("поздняя ошибка")); });
     expect(result.current.readState).toBe("ready");
-    expect(result.current.running[0]?.what).toBe("свежее");
+    expect(result.current.unfinished[0]?.subject).toBe("свежее");
   });
 
   it("в скрытой вкладке не опрашивает и не принимает прежние ответы", async () => {
@@ -108,6 +108,43 @@ describe("чтение истории для глобальной плашки",
     await act(async () => { visibility.mockReturnValue("visible"); document.dispatchEvent(new Event("visibilitychange")); });
     expect(memoryRuns).toHaveBeenCalledTimes(2);
     expect(result.current.readState).toBe("ready");
-    expect(result.current.running[0]?.what).toBe("после возвращения");
+    expect(result.current.unfinished[0]?.subject).toBe("после возвращения");
+  });
+});
+
+// D-075, шаг 177: не выводить живое состояние, подтверждение или прогресс из истории.
+describe("история не является текущим статусом", () => {
+  it("сохраняет запись с ошибочным шагом как незавершённую, не делая предположения об ожидании", async () => {
+    vi.mocked(memoryRuns).mockResolvedValueOnce([run({
+      steps: [{ position: 0, tool: "x", ok: false, reason: "доступ запрещён", evidence: "" }],
+    })]);
+    const { result } = renderHook(() => useRunningHistory());
+    await act(async () => {});
+    expect(result.current.unfinished).toHaveLength(1);
+    expect(result.current.unfinished[0]?.steps[0]?.reason).toBe("доступ запрещён");
+    expect(result.current.inconsistent).toEqual([]);
+    expect(result.current).not.toHaveProperty("waitingFor");
+    expect(result.current).not.toHaveProperty("running");
+  });
+  it("видит отсутствие времени завершения при любом исходе и отдельно отмечает противоречие", async () => {
+    vi.mocked(memoryRuns).mockResolvedValueOnce([
+      run({ id: 1, outcome: "ok", finished_ms: null }),
+      run({ id: 2, outcome: "running", finished_ms: Date.now() }),
+      run({ id: 3, outcome: "failed", finished_ms: Date.now() }),
+    ]);
+    const { result } = renderHook(() => useRunningHistory());
+    await act(async () => {});
+    expect(result.current.unfinished.map((entry) => entry.id)).toEqual([1]);
+    expect(result.current.inconsistent.map((entry) => entry.id)).toEqual([2]);
+  });
+  // D-076, шаг 177: при заполненном лимите неизвестно, сколько записей не попало.
+  it("при 10 записях ставит флаг предела и снимает его после повторного чтения 9", async () => {
+    const rows = Array.from({ length: 10 }, (_, id) => run({ id, outcome: "ok", finished_ms: Date.now() }));
+    vi.mocked(memoryRuns).mockResolvedValueOnce(rows).mockResolvedValueOnce(rows.slice(0, 9));
+    const { result } = renderHook(() => useRunningHistory());
+    await act(async () => {});
+    expect(result.current.atLimit).toBe(true);
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(result.current.atLimit).toBe(false);
   });
 });

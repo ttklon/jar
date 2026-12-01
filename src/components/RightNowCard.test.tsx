@@ -3,36 +3,21 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { RightNowCard } from "./RightNowCard";
 
-/**
- * Шаг 43: «что сейчас» — показывает, не управляет.
- *
- * Правило rightNow существовало и не было подключено; человек, у которого
- * приложение «что-то шевелится», не мог узнать, что именно.
- */
-
 class ResizeObserverStub {
   observe() {}
   unobserve() {}
   disconnect() {}
 }
 vi.stubGlobal("ResizeObserver", ResizeObserverStub);
-
 afterEach(cleanup);
 
-describe("что сейчас", () => {
-  it("называет идущее дело и его шаг", () => {
-    render(<RightNowCard blocks={[{ title: "делается сейчас", lines: ["«почистить диск»: шаг 2 из 4"] }]} />);
-    expect(screen.getByText("делается сейчас")).toBeTruthy();
-    expect(screen.getByText("«почистить диск»: шаг 2 из 4")).toBeTruthy();
-  });
-
-  it("«ничего не происходит» — ответ, а не пустой экран", () => {
-    render(<RightNowCard blocks={[{ title: "ничего не происходит", lines: ["Жду вашу фразу."] }]} />);
-    expect(screen.getByText("ничего не происходит")).toBeTruthy();
-  });
-
-  it("не даёт «остановить всё»: экран показывает, а не управляет", () => {
-    render(<RightNowCard blocks={[{ title: "делается сейчас", lines: ["«чищу»: шаг 1 из 2"] }]} />);
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
+// D-077, шаг 177: запись после сбоя — не живой статус и не доказательство, что всё стоит.
+describe("карточка «Что сейчас»", () => {
+  it("не выдаёт отсутствие записи или старую запись за реальное состояние", () => {
+    render(<RightNowCard />);
+    expect(screen.getByText(/не проверяет текущее состояние всех дел или ожидание ответа/i)).toBeTruthy();
+    expect(screen.getByText(/запись без завершения в истории может остаться после сбоя/i)).toBeTruthy();
+    expect(screen.getByText(/часть изменений могла уже произойти/i)).toBeTruthy();
+    expect(screen.queryByText(/ничего не происходит|делается сейчас|загрузится при первом деле/i)).toBeNull();
   });
 });

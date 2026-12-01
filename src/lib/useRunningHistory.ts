@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { memoryRuns } from "../ipc";
-import type { Running } from "./runningGlobally";
+import type { RunRecord } from "../ipc";
 import { GONE_MS, lastSeen, line, markSeen, missed, when } from "./missedWhileAway";
 
 /** Глобальная плашка читает только десять последних запусков, а не всю историю. */
 export function useRunningHistory() {
-  const [running, setRunning] = useState<readonly Running[]>([]);
-  const [waitingFor, setWaitingFor] = useState(0);
+  const [unfinished, setUnfinished] = useState<readonly RunRecord[]>([]);
+  const [inconsistent, setInconsistent] = useState<readonly RunRecord[]>([]);
+  const [atLimit, setAtLimit] = useState(false);
   const [readState, setReadState] = useState<"loading" | "ready" | "error">("loading");
   const [missedLine, setMissedLine] = useState("");
 
@@ -21,20 +22,11 @@ export function useRunningHistory() {
         .then((runs) => {
           if (stopped || document.visibilityState === "hidden" || request <= applied) return;
           applied = request;
-          const live = runs
-            .filter((run) => run.outcome === "running")
-            .map((run) => ({
-              what: run.subject,
-              done: run.steps.filter((step) => step.ok).length,
-              total: run.steps.length,
-              waiting: run.steps.length > 0 && run.steps.every((step) => !step.ok && step.reason !== ""),
-              cancellable: true,
-            }));
-          setRunning(live);
-          const oldest = runs
-            .filter((run) => run.outcome === "running")
-            .reduce<number>((min, run) => Math.min(min, run.started_ms), Number.POSITIVE_INFINITY);
-          setWaitingFor(Number.isFinite(oldest) ? Math.max(0, Math.round((Date.now() - oldest) / 60_000)) : 0);
+          // История не сообщает, работает ли процесс или ожидается подтверждение.
+          // При сбое строка может остаться без завершения и после перезапуска.
+          setUnfinished(runs.filter((run) => run.finished_ms === null));
+          setInconsistent(runs.filter((run) => run.finished_ms !== null && run.outcome === "running"));
+          setAtLimit(runs.length >= 10);
           setReadState("ready");
 
           const storage = globalThis.localStorage ?? null;
@@ -68,5 +60,10 @@ export function useRunningHistory() {
     };
   }, []);
 
-  return { running: readState === "ready" ? running : [], waitingFor, readState, missedLine, dismissMissed: () => setMissedLine("") };
+  return {
+    unfinished: readState === "ready" ? unfinished : [],
+    inconsistent: readState === "ready" ? inconsistent : [],
+    atLimit: readState === "ready" && atLimit,
+    readState, missedLine, dismissMissed: () => setMissedLine(""),
+  };
 }
