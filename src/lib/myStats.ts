@@ -5,8 +5,8 @@
  * `journal` (шаг 175) — про отказы. Здесь — **одна сводка за неделю**, на которую
  * человек смотрит и понимает, что происходит.
  *
- * Четыре числа, и ни одного лишнего: сколько дел, сколько отказов, сколько
- * отмен, сколько сэкономил времени. Пятое («открытий экранов») не нужно: это уже
+ * Считаются записи запусков и их исходы, включая неизвестные и незавершённые.
+ * Просмотры экранов не нужны: это уже
  * слежка, а не польза.
  *
  * Три правила:
@@ -19,10 +19,10 @@
  *    который выглядит как «всё плохо».
  */
 
-/** Дело для счёта. */
+/** Запись запуска для счёта; её итог — не независимое доказательство результата. */
 export interface Deed {
   readonly at: number;
-  readonly outcome: "done" | "failed" | "cancelled";
+  readonly outcome: "done" | "failed" | "cancelled" | "stopped" | "unfinished" | "unknown";
   /** Сколько времени заняло человеку, если бы делал руками — миллисекунды; `null` — не знаем. */
   readonly savedMs: number | null;
 }
@@ -33,6 +33,9 @@ export interface Stats {
   readonly done: number;
   readonly failed: number;
   readonly cancelled: number;
+  readonly stopped: number;
+  readonly unfinished: number;
+  readonly unknown: number;
   /** Сэкономлено за период, мс; `null` — не из чего считать. */
   readonly savedMs: number | null;
   readonly said: string;
@@ -72,20 +75,26 @@ export function count(deeds: readonly Deed[]): Stats {
   const done = deeds.filter((deed) => deed.outcome === "done").length;
   const failed = deeds.filter((deed) => deed.outcome === "failed").length;
   const cancelled = deeds.filter((deed) => deed.outcome === "cancelled").length;
+  const stopped = deeds.filter((deed) => deed.outcome === "stopped").length;
+  const unfinished = deeds.filter((deed) => deed.outcome === "unfinished").length;
+  const unknown = deeds.filter((deed) => deed.outcome === "unknown").length;
 
   const known = deeds.map((deed) => deed.savedMs).filter((ms): ms is number => ms !== null);
   const savedMs = known.length === 0 ? null : known.reduce((sum, ms) => sum + ms, 0);
 
   if (deeds.length === 0) {
-    return { total: 0, done: 0, failed: 0, cancelled: 0, savedMs: null, said: "пока нечего считать: дел за неделю не было" };
+    return { total: 0, done: 0, failed: 0, cancelled: 0, stopped: 0, unfinished: 0, unknown: 0, savedMs: null, said: "среди полученных записей нет запусков за неделю" };
   }
 
-  const parts = [`${deeds.length} ${plural(deeds.length, "дело", "дела", "дел")} за неделю`, `сделано ${done}`];
+  const parts = [`${deeds.length} ${plural(deeds.length, "запуск", "запуска", "запусков")} за неделю`, `с итогом «ok» ${done}`];
   if (failed > 0) parts.push(`не получилось ${failed}`);
   if (cancelled > 0) parts.push(`отменено ${cancelled}`);
+  if (stopped > 0) parts.push(`остановлено ${stopped}`);
+  if (unfinished > 0) parts.push(`без завершения в истории ${unfinished}`);
+  if (unknown > 0) parts.push(`неизвестный исход ${unknown}`);
   if (savedMs !== null) parts.push(`сэкономлено ${time(savedMs)}`);
 
-  return { total: deeds.length, done, failed, cancelled, savedMs, said: parts.join(", ") };
+  return { total: deeds.length, done, failed, cancelled, stopped, unfinished, unknown, savedMs, said: parts.join(", ") };
 }
 
 /**
@@ -95,8 +104,8 @@ export function count(deeds: readonly Deed[]): Stats {
  * число, а трюк.
  */
 export function compare(now: Stats, before: Stats): string {
-  if (before.total === 0) return now.total === 0 ? "и на прошлой неделе дел не было" : "на прошлой неделе дел не было — сравнивать не с чем";
-  if (now.total === 0) return "на этой неделе дел не было";
+  if (before.total === 0) return now.total === 0 ? "и за прошлую неделю записей не найдено" : "за прошлую неделю записей не найдено — сравнивать не с чем";
+  if (now.total === 0) return "за эту неделю записей не найдено";
   const diff = now.total - before.total;
   if (diff === 0) return "столько же, сколько на прошлой неделе";
   return diff > 0 ? `на ${diff} больше, чем на прошлой неделе` : `на ${-diff} меньше, чем на прошлой неделе`;
