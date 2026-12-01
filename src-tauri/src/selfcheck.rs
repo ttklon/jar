@@ -105,8 +105,14 @@ fn with_scratch<T>(
     match std::fs::remove_dir_all(&path) {
         Ok(()) => result,
         Err(error) => match result {
-            Ok(_) => Err(format!("не удалось убрать папку проверки {}: {error}", path.display())),
-            Err(reason) => Err(format!("{reason}; не удалось убрать папку проверки {}: {error}", path.display())),
+            Ok(_) => Err(format!(
+                "не удалось убрать папку проверки {}: {error}",
+                path.display()
+            )),
+            Err(reason) => Err(format!(
+                "{reason}; не удалось убрать папку проверки {}: {error}",
+                path.display()
+            )),
         },
     }
 }
@@ -143,7 +149,12 @@ fn memory_check_at(base: &std::path::Path) -> Result<String, String> {
             .map_err(|error| format!("тестовая база не открылась: {error}"))?;
         memory
             .recent_runs(1)
-            .map(|runs| format!("тестовая база открылась, последних запусков видно: {}", runs.len()))
+            .map(|runs| {
+                format!(
+                    "тестовая база открылась, последних запусков видно: {}",
+                    runs.len()
+                )
+            })
             .map_err(|error| format!("запрос не выполнился: {error}"))
     })
 }
@@ -152,7 +163,9 @@ fn memory_check_at(base: &std::path::Path) -> Result<String, String> {
 fn os_update_check() -> Result<String, String> {
     let current = crate::osupdate::build_number()
         .ok_or_else(|| "номер сборки Windows не прочитался".to_string())?;
-    Ok(format!("сборка {current}; сравнение с прошлой сборкой не проверялось"))
+    Ok(format!(
+        "сборка {current}; сравнение с прошлой сборкой не проверялось"
+    ))
 }
 
 fn autostart_result(output: Result<String, String>, target: &str) -> Result<String, String> {
@@ -170,7 +183,10 @@ fn autostart_result(output: Result<String, String>, target: &str) -> Result<Stri
     if status.enabled {
         Ok(format!("включён: {}", status.command.unwrap_or_default()))
     } else {
-        Ok(format!("не подтверждён для этой программы: {}", status.note))
+        Ok(format!(
+            "не подтверждён для этой программы: {}",
+            status.note
+        ))
     }
 }
 
@@ -178,7 +194,10 @@ fn autostart_check() -> Result<String, String> {
     let target = std::env::current_exe()
         .map(|path| path.display().to_string())
         .map_err(|error| format!("путь программы не определился: {error}"))?;
-    autostart_result(crate::autostart::reg(&crate::autostart::query_args()), &target)
+    autostart_result(
+        crate::autostart::reg(&crate::autostart::query_args()),
+        &target,
+    )
 }
 
 #[cfg(test)]
@@ -190,7 +209,10 @@ mod tests {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         for _ in 0..100 {
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!("zshelper-selfcheck-test-{}-{n}", std::process::id()));
+            let path = std::env::temp_dir().join(format!(
+                "zshelper-selfcheck-test-{}-{n}",
+                std::process::id()
+            ));
             match std::fs::create_dir(&path) {
                 Ok(()) => return path,
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -225,7 +247,8 @@ mod tests {
         let err = with_scratch(&base, |scratch| {
             std::fs::remove_dir(scratch).unwrap();
             Err::<(), _>("работа не удалась".to_string())
-        }).unwrap_err();
+        })
+        .unwrap_err();
         assert!(err.contains("работа не удалась"));
         assert!(err.contains("не удалось убрать"));
         assert_eq!(std::fs::read(sibling.join("keep")).unwrap(), b"keep");
@@ -244,7 +267,8 @@ mod tests {
             })?;
             assert_eq!(std::fs::read(first.join("keep")).unwrap(), b"first");
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         assert_eq!(std::fs::read_dir(&base).unwrap().count(), 0);
         std::fs::remove_dir_all(base).unwrap();
     }
@@ -252,14 +276,20 @@ mod tests {
     /// D-062, шаг 171: неизвестный автозапуск не выдаётся за выключенный.
     #[test]
     fn autostart_check_keeps_uncertain_and_error_distinct() {
-        let unknown = autostart_result(Err("ERROR: unable to find the specified registry key or value".into()), "app.exe").unwrap();
+        let unknown = autostart_result(
+            Err("ERROR: unable to find the specified registry key or value".into()),
+            "app.exe",
+        )
+        .unwrap();
         assert!(unknown.contains("не подтверждён"));
         assert!(!unknown.contains("выключен"));
         assert!(autostart_result(Err("access denied".into()), "app.exe").is_err());
         assert!(autostart_result(Ok("unexpected output".into()), "app.exe").is_err());
-        let enabled = autostart_result(Ok("    ZShelper    REG_SZ    app.exe".into()), "app.exe").unwrap();
+        let enabled =
+            autostart_result(Ok("    ZShelper    REG_SZ    app.exe".into()), "app.exe").unwrap();
         assert!(enabled.contains("включён"));
-        let other = autostart_result(Ok("    ZShelper    REG_SZ    other.exe".into()), "app.exe").unwrap();
+        let other =
+            autostart_result(Ok("    ZShelper    REG_SZ    other.exe".into()), "app.exe").unwrap();
         assert!(other.contains("не подтверждён"));
     }
 
