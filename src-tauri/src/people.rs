@@ -83,7 +83,9 @@ fn load_from(path: &Path) -> Result<Book, String> {
 }
 
 pub fn load() -> Result<Book, String> {
-    let _guard = LOCK.lock().map_err(|_| "список людей недоступен: перезапустите приложение".to_string())?;
+    let _guard = LOCK
+        .lock()
+        .map_err(|_| "список людей недоступен: перезапустите приложение".to_string())?;
     load_from(&file())
 }
 
@@ -99,10 +101,17 @@ fn update_at<F>(path: &Path, change: F) -> Result<Book, String>
 where
     F: FnOnce(&mut Book) -> Result<(), String>,
 {
-    let _guard = LOCK.lock().map_err(|_| "список людей недоступен: перезапустите приложение".to_string())?;
+    let _guard = LOCK
+        .lock()
+        .map_err(|_| "список людей недоступен: перезапустите приложение".to_string())?;
     let mut book = load_from(path)?;
     // Учесть старые id до удаления, иначе их номер можно выдать повторно.
-    let highest = book.people.iter().filter_map(|p| p.id.strip_prefix('p')?.parse::<u64>().ok()).max().unwrap_or(0);
+    let highest = book
+        .people
+        .iter()
+        .filter_map(|p| p.id.strip_prefix('p')?.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0);
     book.next_id = book.next_id.max(highest);
     change(&mut book)?;
     validate(&book)?;
@@ -116,20 +125,35 @@ fn add_at(path: &Path, name: &str, guest: bool) -> Result<Book, String> {
         if name.is_empty() {
             return Err("имя не названо".to_string());
         }
-        if book.people.iter().any(|p| p.name.trim().to_lowercase() == name.to_lowercase()) {
+        if book
+            .people
+            .iter()
+            .any(|p| p.name.trim().to_lowercase() == name.to_lowercase())
+        {
             return Err(format!("«{name}» уже есть"));
         }
         // Для старых файлов учитываем все существующие номера; после первой
         // записи счётчик хранится и не уменьшается при удалении.
         let mut number = book.next_id;
         let id = loop {
-            number = number.checked_add(1).ok_or_else(|| "исчерпаны id людей".to_string())?;
+            number = number
+                .checked_add(1)
+                .ok_or_else(|| "исчерпаны id людей".to_string())?;
             let id = format!("p{number}");
-            if !book.people.iter().any(|p| p.id == id) { break id; }
+            if !book.people.iter().any(|p| p.id == id) {
+                break id;
+            }
         };
         book.next_id = number;
-        book.people.push(Person { id: id.clone(), name: name.to_string(), guest, facts: 0 });
-        if book.current.is_empty() { book.current = id; }
+        book.people.push(Person {
+            id: id.clone(),
+            name: name.to_string(),
+            guest,
+            facts: 0,
+        });
+        if book.current.is_empty() {
+            book.current = id;
+        }
         Ok(())
     })
 }
@@ -162,7 +186,11 @@ fn remove_at(path: &Path, id: &str) -> Result<Book, String> {
         }
         book.people.retain(|person| person.id != id);
         if book.current == id {
-            book.current = book.people.first().map(|person| person.id.clone()).unwrap_or_default();
+            book.current = book
+                .people
+                .first()
+                .map(|person| person.id.clone())
+                .unwrap_or_default();
         }
         Ok(())
     })
@@ -254,15 +282,19 @@ mod tests {
     fn concurrent_adds_do_not_overwrite_each_other() {
         let path = clean_path();
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
-        let threads: Vec<_> = (0..8).map(|i| {
-            let path = path.clone();
-            let barrier = barrier.clone();
-            std::thread::spawn(move || {
-                barrier.wait();
-                add_at(&path, &format!("человек {i}"), false).unwrap();
+        let threads: Vec<_> = (0..8)
+            .map(|i| {
+                let path = path.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    add_at(&path, &format!("человек {i}"), false).unwrap();
+                })
             })
-        }).collect();
-        for thread in threads { thread.join().unwrap(); }
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
         let book = load_from(&path).unwrap();
         assert_eq!(book.people.len(), 8);
         assert_eq!(book.next_id, 8);
