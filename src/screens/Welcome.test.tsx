@@ -119,6 +119,126 @@ describe("экран знакомства", () => {
   });
 
 
+  // D-080, шаг 179: отказ записи не должен выглядеть как подтверждённое имя.
+  it("сохраняет введённый текст при отказе и позволяет повторить без изменения поля", () => {
+    localStorage.clear();
+    const original = Storage.prototype.setItem;
+    const set = vi.spyOn(Storage.prototype, "setItem");
+    set.mockImplementation(function (this: Storage, key, value) {
+      if (key === "zshelper.person.name") throw new Error("хранилище переполнено");
+      return original.call(this, key, value);
+    });
+    try {
+      const view = render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
+      const field = screen.getByLabelText("как тебя называть?") as HTMLInputElement;
+      fireEvent.change(field, { target: { value: "Аня" } });
+      expect(field.value).toBe("Аня");
+      expect(screen.queryByText("запомнил: Аня")).toBeNull();
+      expect(screen.getByText(/Не удалось подтвердить сохранение имени/)).toBeTruthy();
+      expect(localStorage.getItem("zshelper.person.name")).toBeNull();
+      set.mockRestore();
+      fireEvent.click(screen.getByRole("button", { name: "Повторить сохранение имени" }));
+      expect(screen.getByText("запомнил: Аня")).toBeTruthy();
+      expect(localStorage.getItem("zshelper.person.name")).toBe("Аня");
+      view.unmount();
+      render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
+      expect((screen.getByLabelText("как тебя называть?") as HTMLInputElement).value).toBe("Аня");
+      expect(screen.getByText("запомнил: Аня")).toBeTruthy();
+    } finally { set.mockRestore(); }
+  });
+
+  // D-080: после отказа и закрытия экрана черновик не становится сохранённым именем.
+  it("после отказа и повторного открытия читает прежнее имя из хранилища", () => {
+    localStorage.clear();
+    localStorage.setItem("zshelper.person.name", "Старое");
+    const original = Storage.prototype.setItem;
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+      if (key === "zshelper.person.name") throw new Error("нет места");
+      return original.call(this, key, value);
+    });
+    try {
+      const view = render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
+      fireEvent.change(screen.getByLabelText("как тебя называть?"), { target: { value: "Новое" } });
+      expect(screen.queryByText("запомнил: Новое")).toBeNull();
+      expect(screen.getByText(/Не удалось подтвердить сохранение имени/)).toBeTruthy();
+      view.unmount();
+      set.mockRestore();
+      render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
+      expect((screen.getByLabelText("как тебя называть?") as HTMLInputElement).value).toBe("Старое");
+      expect(screen.getByText("запомнил: Старое")).toBeTruthy();
+    } finally { set.mockRestore(); }
+  });
+
+  // D-080: доступ к самому localStorage может бросать ещё до записи.
+  it("при недоступном хранилище предупреждает и повторяет попытку после восстановления", () => {
+    localStorage.clear();
+    const view = render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
+    const getter = vi.spyOn(globalThis, "localStorage", "get").mockImplementation(() => { throw new Error("нет доступа"); });
+    try {
+      fireEvent.change(screen.getByLabelText("как тебя называть?"), { target: { value: "Ира" } });
+      expect(screen.getByText(/Не удалось подтвердить сохранение имени/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Повторить сохранение имени" }));
+      expect(screen.queryByText("запомнил: Ира")).toBeNull();
+      getter.mockRestore();
+      fireEvent.click(screen.getByRole("button", { name: "Повторить сохранение имени" }));
+      expect(screen.getByText("запомнил: Ира")).toBeTruthy();
+      view.unmount();
+      render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
+      expect((screen.getByLabelText("как тебя называть?") as HTMLInputElement).value).toBe("Ира");
+    } finally { getter.mockRestore(); }
+  });
+
+  // D-080: запись имени и отметки — не транзакция; вторая операция может отказать.
+  it("называет возможную частичную запись и повторяет обе операции", () => {
+    localStorage.clear();
+    localStorage.setItem("zshelper.person.name", "Старое");
+    const original = Storage.prototype.setItem;
+    const set = vi.spyOn(Storage.prototype, "setItem");
+    set.mockImplementation(function (this: Storage, key, value) {
+      if (key === "zshelper.person.asked") throw new Error("нет доступа");
+      return original.call(this, key, value);
+    });
+    try {
+      render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
+      fireEvent.change(screen.getByLabelText("как тебя называть?"), { target: { value: "Новое" } });
+      expect(localStorage.getItem("zshelper.person.name")).toBe("Новое");
+      expect(localStorage.getItem("zshelper.person.asked")).toBeNull();
+      expect(screen.queryByText("запомнил: Новое")).toBeNull();
+      expect(screen.getByText(/часть изменений могли остаться/)).toBeTruthy();
+      set.mockRestore();
+      fireEvent.click(screen.getByRole("button", { name: "Повторить сохранение имени" }));
+      expect(localStorage.getItem("zshelper.person.asked")).toBe("1");
+      expect(screen.getByText("запомнил: Новое")).toBeTruthy();
+    } finally { set.mockRestore(); }
+  });
+
+  // D-080: отказ при удалении имени не должен показывать обычное «можно не отвечать».
+  it("предупреждает об ошибке удаления и не блокирует переход к разговору", () => {
+    localStorage.clear();
+    localStorage.setItem("zshelper.person.name", "Аня");
+    const original = Storage.prototype.removeItem;
+    const remove = vi.spyOn(Storage.prototype, "removeItem");
+    remove.mockImplementation(function (this: Storage, key) {
+      if (key === "zshelper.person.name") throw new Error("нет доступа");
+      return original.call(this, key);
+    });
+    try {
+      const onStart = vi.fn();
+      render(<Welcome source="ядро" onStart={onStart} onOpen={() => {}} />);
+      fireEvent.change(screen.getByLabelText("как тебя называть?"), { target: { value: "" } });
+      expect(localStorage.getItem("zshelper.person.name")).toBe("Аня");
+      expect(screen.queryByText("можно не отвечать")).toBeNull();
+      expect(screen.getByText(/Предыдущее имя или часть изменений могли остаться/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "К разговору" }));
+      expect(onStart).toHaveBeenCalledTimes(1);
+      remove.mockRestore();
+      fireEvent.click(screen.getByRole("button", { name: "Повторить сохранение имени" }));
+      expect(localStorage.getItem("zshelper.person.name")).toBeNull();
+      expect(screen.getByText("можно не отвечать")).toBeTruthy();
+    } finally { remove.mockRestore(); }
+  });
+
+
   // D-072: UA браузера не является диагностикой Windows или WebView2.
   it("не выдаёт браузерный userAgent за проверку совместимости", () => {
     const ua = vi.spyOn(globalThis.navigator, "userAgent", "get").mockReturnValue(

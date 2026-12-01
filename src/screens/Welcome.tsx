@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Button, Input, makeStyles, Text, tokens } from "@fluentui/react-components";
 import { ReadinessCard } from "../components/ReadinessCard";
 import { welcome } from "../i18n/ru";
@@ -81,9 +81,11 @@ export function Welcome({
   onOpen: (target: WelcomeTarget) => void;
 }) {
   const styles = useStyles();
-  // Имя читается один раз при открытии: это первый запуск, и здесь оно ещё не
-  // записано. В состоянии — чтобы подпись «запомнил: …» менялась сразу.
+  // Введённое имя остаётся в поле даже при отказе хранилища, чтобы можно было повторить.
   const [name, setName] = useState(() => readName());
+  const [nameSaveFailed, setNameSaveFailed] = useState(false);
+  const nameStatusId = useId();
+  const persistName = (value: string) => setNameSaveFailed(!saveName(value));
   // Проверка пути первого запуска (шаг 27): что осталось непройденным.
   const firstRun = useMemo(() => summarizeFirstRun(checkFirstRun()), []);
 
@@ -149,16 +151,22 @@ export function Welcome({
           value={name}
           aria-label={welcome.nameAsk}
           placeholder={welcome.namePlaceholder}
+          aria-describedby={nameStatusId}
           onChange={(_, data) => {
             // Как только человек ответил — запоминаем сразу: он может уйти
             // с этого экрана, не нажимая ничего больше (шаг 37).
             setName(data.value);
-            saveName(data.value);
+            persistName(data.value);
           }}
         />
-        <Text className={styles.note}>
-          {name.trim() === "" ? welcome.nameSkip : welcome.nameKept(cleanName(name))}
+        <Text id={nameStatusId} className={styles.note} role="status" aria-live="polite">
+          {nameSaveFailed
+            ? "Не удалось подтвердить сохранение имени. Предыдущее имя или часть изменений могли остаться в хранилище. Попробуйте ещё раз."
+            : name.trim() === "" ? welcome.nameSkip : welcome.nameKept(cleanName(name))}
         </Text>
+        {nameSaveFailed ? (
+          <Button size="small" onClick={() => persistName(name)}>Повторить сохранение имени</Button>
+        ) : null}
       </div>
 
       {/*
