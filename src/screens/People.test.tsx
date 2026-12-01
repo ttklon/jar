@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { People } from "./People";
+import { engineStatus, memoryRuns, personSwitch } from "../ipc";
 
 /**
  * «Люди» (шаги 401–406).
@@ -24,14 +25,10 @@ type Book = { current: string; people: PersonRow[] };
 let book: Book = { current: "", people: [] };
 const tauri = vi.fn(() => true);
 
-let runs: unknown[] = [];
-let engine = { running: false };
-
 vi.mock("../ipc", () => ({
   isTauri: () => tauri(),
-  // Снимок «что живо» (шаг 78): черновик, шаги идущего дела, движок.
-  memoryRuns: async () => runs,
-  engineStatus: async () => engine,
+  memoryRuns: vi.fn(),
+  engineStatus: vi.fn(),
   people: async () => book,
   personAdd: async (name: string, guest: boolean) => {
     const id = `p${book.people.length + 1}`;
@@ -41,10 +38,10 @@ vi.mock("../ipc", () => ({
     };
     return book;
   },
-  personSwitch: async (id: string) => {
+  personSwitch: vi.fn(async (id: string) => {
     book = { ...book, current: id };
     return book;
-  },
+  }),
   personRemove: async (id: string) => {
     book = { ...book, people: book.people.filter((person) => person.id !== id) };
     return book;
@@ -53,8 +50,12 @@ vi.mock("../ipc", () => ({
 
 beforeEach(() => {
   book = { current: "", people: [] };
-  runs = [];
-  engine = { running: false };
+  vi.mocked(memoryRuns).mockReset();
+  vi.mocked(engineStatus).mockReset();
+  vi.mocked(personSwitch).mockReset().mockImplementation(async (id) => {
+    book = { ...book, current: id };
+    return book;
+  });
   globalThis.localStorage.clear();
   tauri.mockReturnValue(true);
 });
@@ -97,7 +98,18 @@ describe("экран «Люди»", () => {
     // когда людей двое и есть что сравнивать.
   });
 
-  it("переключение говорит, что сохранилось — по снимку, а не по обещанию (шаг 78)", async () => {
+  it("создание второго имени не обещает изолированную память", async () => {
+    book = { current: "p1", people: [{ id: "p1", name: "Аня", guest: false, facts: 2 }] };
+    render(<People />);
+    await screen.findByText(/Профили: пока не нужны/);
+    fireEvent.change(screen.getByLabelText("имя человека"), { target: { value: "Борис" } });
+    fireEvent.click(screen.getByRole("button", { name: "завести" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/разделение памяти и разрешений не подключено/));
+    expect(screen.getByText(/Не используйте профили как защиту данных или прав/)).toBeTruthy();
+  });
+
+  /** D-051, шаг 162: кэш нельзя выдавать за сравнение состояния до и после. */
+  it("переключение не обещает сохранность и не зависит от недоступной истории", async () => {
     book = {
       current: "p1",
       people: [
@@ -105,38 +117,18 @@ describe("экран «Люди»", () => {
         { id: "p2", name: "Гость", guest: true, facts: 0 },
       ],
     };
-    // Живое до переключения: набранная фраза, один выполненный шаг, движок.
-    globalThis.localStorage.setItem("zshelper.draft.phrase", "убери загрузки");
-    runs = [
-      {
-        id: 1,
-        kind: "plan",
-        subject: "уборка",
-        started_ms: 0,
-        finished_ms: null,
-        outcome: "running",
-        steps: [{ position: 0, tool: "files", ok: true, reason: "", evidence: "" }],
-        session: "",
-      },
-    ];
-    engine = { running: true };
-
+    vi.mocked(memoryRuns).mockRejectedValue(new Error("база недоступна"));
+    vi.mocked(engineStatus).mockRejectedValue(new Error("движок недоступен"));
     render(<People />);
     fireEvent.click(await screen.findByRole("button", { name: "это Гость" }));
-
-    const report = await screen.findByText(/осталось на месте:/i);
-    expect(report.textContent).toContain("набранная фраза");
-    expect(report.textContent).toContain("выполнено шагов 1");
-    expect(report.textContent).toContain("загруженная модель");
-    // И то же самое одной строкой — в объявлении для диктора.
-    await waitFor(() =>
-      expect(screen.getByRole("status").textContent).toMatch(/без перезапуска/),
-    );
-    // Перезапускать нечего было: цена названа числом.
-    expect(screen.getByText(/Перезапусков ноль/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/Выбран профиль «Гость».*не проверяется/));
+    expect(screen.getByText(/Сохранность черновика, идущих дел и модели при переключении пока не проверяется/)).toBeTruthy();
+    expect(screen.queryByText(/потерь не найдено|нечего было терять|осталось на месте:/)).toBeNull();
+    expect(memoryRuns).not.toHaveBeenCalled();
+    expect(engineStatus).not.toHaveBeenCalled();
   });
 
-  it("карточка без переключения говорит, что именно проверит", async () => {
+  it("до переключения объясняет, что проверка сохранности недоступна", async () => {
     book = {
       current: "p1",
       people: [
@@ -145,15 +137,34 @@ describe("экран «Люди»", () => {
       ],
     };
     render(<People />);
-    expect(await screen.findByText("Переключение без перезапуска")).toBeTruthy();
-    // Обещание проверки названо до проверки: четыре вещи, каждая своим именем.
-    const promise = screen.getByText(/при первом переключении проверю по факту/);
-    for (const thing of ["фраза в поле ввода", "шаги идущего дела", "загруженная модель", "открытое окно"]) {
-      expect(promise.textContent).toContain(thing);
-    }
+    expect(await screen.findByText("Переключение профиля")).toBeTruthy();
+    expect(screen.getByText(/Сохранность черновика, идущих дел и модели при переключении пока не проверяется/)).toBeTruthy();
   });
 
-  it("гость назван гостем и опасного не получает", async () => {
+  it("отказ переключения не выдаёт профиль за выбранный", async () => {
+    book = { current: "p1", people: [
+      { id: "p1", name: "Аня", guest: false, facts: 2 },
+      { id: "p2", name: "Гость", guest: true, facts: 0 },
+    ] };
+    vi.mocked(personSwitch).mockRejectedValueOnce(new Error("запись не удалась"));
+    render(<People />);
+    fireEvent.click(await screen.findByRole("button", { name: "это Гость" }));
+    expect(await screen.findByText("запись не удалась")).toBeTruthy();
+    expect(screen.queryByText(/Выбран профиль «Гость»/)).toBeNull();
+  });
+
+  it("не подтверждает выбор, если ответ называет другого человека", async () => {
+    book = { current: "p1", people: [
+      { id: "p1", name: "Аня", guest: false, facts: 2 },
+      { id: "p2", name: "Гость", guest: true, facts: 0 },
+    ] };
+    vi.mocked(personSwitch).mockImplementationOnce(async () => book);
+    render(<People />);
+    fireEvent.click(await screen.findByRole("button", { name: "это Гость" }));
+    expect(await screen.findByText(/Не удалось подтвердить выбор профиля/)).toBeTruthy();
+  });
+
+  it("метка гостя не выдаётся за действующее ограничение", async () => {
     book = {
       current: "p1",
       people: [
@@ -163,13 +174,14 @@ describe("экран «Люди»", () => {
     };
     render(<People />);
 
-    expect(await screen.findByText(/гость: только безопасные дела/)).toBeTruthy();
+    expect(await screen.findByText(/гость: только метка, не ограничение действий/)).toBeTruthy();
+    expect(screen.getByText(/Метка гостя не ограничивает действия/)).toBeTruthy();
     // Отказ назван причиной до дела, а не после: «этого человека никто не
     // разрешал», и спросят у него, а не у хозяина машины.
     expect(screen.getByText(/этого человека никто не разрешал: спрошу у него/)).toBeTruthy();
   });
 
-  it("переключение «это он» не начинает дело заново", async () => {
+  it("переключение сообщает только подтверждённый выбор", async () => {
     book = {
       current: "p1",
       people: [
@@ -184,7 +196,7 @@ describe("экран «Люди»", () => {
 
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toMatch(
-        /теперь дело идёт от имени «Гость»: права и память — его, шаги, которые уже выполнены, остаются выполненными/,
+        /Выбран профиль «Гость».*не проверяется/,
       ),
     );
   });

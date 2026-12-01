@@ -38,8 +38,7 @@
 * `src/screens/Journal.tsx:229` — useEffect(() => {
 * `src/screens/Journal.tsx:433` — useEffect(() => {
 * `src/screens/Models.tsx:221` — useEffect(load, [load]);
-* `src/screens/People.tsx:119` — useEffect(load, [load]);
-* `src/screens/People.tsx:132` — useEffect(() => {
+* `src/screens/People.tsx:98` — useEffect(load, [load]);
 * `src/screens/Schedule.tsx:242` — useEffect(() => {
 * `src/screens/Settings.tsx:92` — useEffect(() => {
 * `src/screens/StateRoute.tsx:37` — useEffect(() => {
