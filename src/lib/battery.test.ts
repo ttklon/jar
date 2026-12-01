@@ -152,3 +152,11 @@ describe("строка для человека", () => {
     expect(text).not.toContain("0.4");
   });
 });
+
+// D-068: предупреждение о точности должно попадать в текст отчёта.
+it("показывает границу вместо ложной точности малого расхода", () => {
+  const got = report([...series(0.4, false), ...series(6, true)]);
+  expect(got.said).toContain(got.idle.why);
+  expect(got.said).not.toContain("в простое: 0,0 %/час");
+  expect(got.said).toContain("в разговоре: 6,0 %/час");
+});

@@ -62,3 +62,14 @@ describe("чего приёмка не делает", () => {
     expect(checks()).toHaveLength(3);
   });
 });
+
+// D-067: отсутствие исходных данных не является приёмкой.
+it("не принимает пустые, неполные и противоречивые наборы", () => {
+  expect(accept([], []).ok).toBe(false);
+  expect(accept(machines(), []).ok).toBe(false);
+  expect(accept([machine()], [outcome()]).ok).toBe(false);
+  const all = machines().map((m) => outcome({ machine: m.name }));
+  expect(accept(machines(), [...all, { ...all[0]!, ok: false }]).ok).toBe(false);
+  expect(accept(machines(), [...all, outcome({ machine: "чужая" })]).ok).toBe(false);
+  expect(accept(machines().map((m) => ({ ...m, name: "одна" })), [outcome({ machine: "одна" })]).ok).toBe(false);
+});

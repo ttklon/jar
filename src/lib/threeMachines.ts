@@ -1,3 +1,4 @@
+/** Учебная модель: не измеряет компьютер и не управляет приложением. */
 /**
  * Шаг 492: живая приёмка на трёх машинах разной силы — единственный настоящий экзамен.
  *
@@ -66,10 +67,25 @@ export function checkMachines(machines: readonly Machine[]): string[] {
  * «нет», а список провалов: «слабая: не прошло — что видел человек».
  */
 export function accept(machines: readonly Machine[], outcomes: readonly Outcome[]): { ok: boolean; failed: string[]; said: string } {
-  const failed: string[] = [];
+  const failed: string[] = checkMachines(machines);
+  const names = machines.map((machine) => machine.name);
+  if (names.some((name) => !name.trim()) || new Set(names).size !== names.length) {
+    failed.push("имена машин должны быть непустыми и уникальными");
+  }
+  const scenarios = [...new Set(outcomes.map((outcome) => outcome.scenario))];
+  if (scenarios.length === 0 || scenarios.some((scenario) => !scenario.trim())) {
+    failed.push("нет непустого набора сценариев");
+  }
+  const keys = new Set<string>();
+  for (const outcome of outcomes) {
+    if (!names.includes(outcome.machine)) failed.push(`неизвестная машина «${outcome.machine}»`);
+    const key = JSON.stringify([outcome.machine, outcome.scenario]);
+    if (keys.has(key)) failed.push(`повтор результата: «${outcome.machine}», «${outcome.scenario}»`);
+    keys.add(key);
+  }
 
   for (const machine of machines) {
-    for (const scenario of [...new Set(outcomes.map((outcome) => outcome.scenario))]) {
+    for (const scenario of scenarios) {
       const got = outcomes.find((outcome) => outcome.machine === machine.name && outcome.scenario === scenario);
       if (got === undefined) failed.push(`${machine.name} (${machine.class}): сценарий «${scenario}» не запускали`);
       else if (!got.ok) failed.push(`${machine.name} (${machine.class}): «${scenario}» — ${got.saw ?? "не сказано, что видел человек"}`);

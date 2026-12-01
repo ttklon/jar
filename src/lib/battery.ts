@@ -1,3 +1,4 @@
+/** Учебная модель: не измеряет компьютер и не управляет приложением. */
 /**
  * Шаг 236: долгая работа на батарее — замер расхода в простое и в деле, числа.
  *
@@ -132,6 +133,7 @@ export function report(samples: readonly Sample[], span = MIN_SPAN_MS): Report {
 
 function one(name: string, got: Rate): string {
   if (got.perHour === null) return `${name}: не измерено — ${got.why}`;
+  if (got.why) return `${name}: ${got.why} (${got.samples} замеров)`;
   return `${name}: ${got.perHour.toFixed(1).replace(".", ",")} %/час (${got.samples} замеров)`;
 }
 
