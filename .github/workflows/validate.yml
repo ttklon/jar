@@ -126,13 +126,19 @@ jobs:
           python3 tools/docs_truth.py --selftest
           python3 tools/docs_truth.py
 
-      # Шаг 249: еженедельный живой сценарий с записью. Здесь только проверка
-      # свежести записи: сам прогон — еженедельный, он не должен гоняться на
-      # каждой правке (иначе «недельный» перестаёт что-либо значить).
-      - name: The live scenario ran this week
+      # Шаг 181: реальные автотесты в текущем коммите, не ручная приёмка.
+      # Проверка свежести истории отдельно в nightly, а не на каждом push.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies for scenario tests
+        run: npm ci
+      - name: Automated scenario tests (not manual acceptance)
         run: |
           python3 tools/acceptance.py --selftest
-          python3 tools/acceptance.py --check
+          python3 -m unittest tools.test_acceptance
+          python3 tools/acceptance.py --run
 
       # Шаг 248: обратная сверка — что код умеет, документация обязана назвать.
       - name: Code does not promise more than the docs

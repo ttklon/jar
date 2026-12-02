@@ -1,26 +1,14 @@
 #!/usr/bin/env python3
-"""
-Шаг 249: еженедельный прогон живого сценария с записью результата.
+"""Автоматические тесты цепочки и их исторический журнал, не ручная приёмка.
 
-Зачем отдельно от `vitest`. Тесты зелены — но «зелено» не хранится: следующий
-прогон затирает прошлый, и на вопрос «а неделю назад сценарий проходил?» ответить
-нечем. Этот скрипт прогоняет **живой сценарий** (тот же головной путь, что у
-человека: фраза → найдено → права → план) и **дописывает** результат в
-`data/acceptance.json`: дата, что проверяли, итог, при каком числе шагов.
+    python3 tools/acceptance.py            # запустить тесты и записать время часов среды
+    python3 tools/acceptance.py --run      # запустить тесты без записи журнала
+    python3 tools/acceptance.py --show     # прочитать историю
+    python3 tools/acceptance.py --check    # свежесть последней записи по часам среды
+    python3 tools/acceptance.py --selftest # проверки валидатора и журнала
 
-Что считается приёмочным. Не «все тесты зелены» — это про код. Приёмочный —
-сценарий целиком: у каждой из проверок есть имя по-русски, чтобы отчёт читал
-человек, а не только CI.
-
-Живой прогон не подменяется записью: скрипт действительно запускает `vitest` на
-головных файлах и только потом пишет дату. Запись без прогона — это отчёт о том,
-чего не было.
-
-Запуск:
-    python3 tools/acceptance.py            # прогнать и дописать запись
-    python3 tools/acceptance.py --show     # показать историю, ничего не запуская
-    python3 tools/acceptance.py --check    # свежий ли последний прогон (для CI)
-    python3 tools/acceptance.py --selftest # проверка самой записи
+Тесты используют имитации и не проверяют выполнение на устройстве человека.
+Часы окружения могут расходиться с реальным временем: запись об этом не говорит.
 """
 from __future__ import annotations
 
@@ -33,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LOG = ROOT / "data" / "acceptance.json"
 
-# Живой сценарий: файлы, которыми он проверяется. Имя по-русски — для отчёта.
+# Автоматические тесты правил и экрана; не живое выполнение.
 SCENARIO = {
     "name": "сказал → сделано",
     "what": "фраза находит действие, права названы причиной, план не подделывает исполнение",
@@ -59,49 +47,44 @@ def write_log(runs: list[dict]) -> None:
     )
 
 
-def just_run() -> int:
-    found = [name for name in SCENARIO["files"] if not (ROOT / name).exists()]
-    if found:
-        print(f"живой сценарий: нет файлов {found}", file=sys.stderr)
+def just_run(record_result: bool = True) -> int:
+    missing = [name for name in SCENARIO["files"] if not (ROOT / name).is_file()]
+    if missing:
+        print(f"автотесты сценария: нет файлов {missing}", file=sys.stderr)
         return 1
     result = subprocess.run(
-        ["npx", "vitest", "run", *SCENARIO["files"]],
+        ["npx", "--no-install", "vitest", "run", *SCENARIO["files"]],
         cwd=ROOT,
         capture_output=True,
         text=True,
     )
     passed = result.returncode == 0
-    record = {
-        "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-        "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "scenario": SCENARIO["name"],
-        "what": SCENARIO["what"],
-        "files": SCENARIO["files"],
-        "passed": passed,
-    }
-    runs = read_log()
-    # Повтор в тот же день заменяет запись, а не добавляет вторую: «прогонов за
-    # день» не бывает больше одного в приёмочном журнале.
-    runs = [run for run in runs if run["date"] != record["date"]]
-    runs.append(record)
-    runs.sort(key=lambda run: run["date"])
-    write_log(runs)
-    # Провал не отменяет прошлых успехов и не затирает историю: журнал — летопись,
-    # а не последний прогон.
+    if record_result:
+        now = datetime.now(timezone.utc)
+        record = {
+            "date": now.strftime("%Y-%m-%d"),
+            "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "scenario": SCENARIO["name"],
+            "what": SCENARIO["what"],
+            "files": SCENARIO["files"],
+            "passed": passed,
+        }
+        runs = [run for run in read_log() if run["date"] != record["date"]]
+        runs.append(record)
+        runs.sort(key=lambda run: run["date"])
+        write_log(runs)
     if passed:
-        print(f"живой сценарий «{SCENARIO['name']}»: прошёл, запись от {record['date']}")
+        print("автотесты сценария прошли; это не ручная приёмка")
         return 0
-    print(f"живой сценарий «{SCENARIO['name']}»: НЕ прошёл — запись от {record['date']}", file=sys.stderr)
-    print(result.stdout[-2000:], file=sys.stderr)
-    # Код выхода — часть результата: провал, записанный в журнал, но отданный
-    # нулём, в CI выглядит как успех.
+    print("автотесты сценария НЕ прошли", file=sys.stderr)
+    print((result.stdout + result.stderr)[-4000:], file=sys.stderr)
     return 1
 
 
 def show() -> int:
     runs = read_log()
     if not runs:
-        print("приёмочный журнал пуст: живого прогона ещё не было")
+        print("журнал автотестов пуст: записей нет")
         return 1
     for run in runs:
         mark = "прошёл" if run["passed"] else "НЕ прошёл"
@@ -109,26 +92,36 @@ def show() -> int:
     return 0
 
 
-def stale() -> int:
-    """
-    Недельный прогон, который не делали, — это провал, а не «нет новостей».
-
-    Проверяется возраст последней записи: старше недели —CI обязан сказать это
-    словами, а не молча показывать прошлогодний «прошёл».
-    """
-    runs = read_log()
-    if not runs:
-        print("приёмочного прогона не было ни разу", file=sys.stderr)
+def stale(now: datetime | None = None) -> int:
+    """Проверяет только последнюю запись по часам окружения, не ручную приёмку."""
+    try:
+        runs = read_log()
+        if not runs:
+            print("записей автотестов не было", file=sys.stderr)
+            return 1
+        last = runs[-1]
+        date = datetime.strptime(last["date"], "%Y-%m-%d").date()
+        if last["passed"] is not True:
+            print("последний записанный прогон не прошёл или его итог некорректен", file=sys.stderr)
+            return 1
+        timestamp = last.get("at")
+        if timestamp is not None and not isinstance(timestamp, str):
+            raise ValueError("время записи имеет неверный тип")
+        when = datetime.fromisoformat(timestamp.replace("Z", "+00:00")) if timestamp is not None else None
+        if when is not None and (when.utcoffset() is None or when.astimezone(timezone.utc).date() != date):
+            raise ValueError("время записи не соответствует её дате UTC")
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        print(f"не удалось прочитать журнал автотестов: {exc}", file=sys.stderr)
         return 1
-    last = datetime.strptime(runs[-1]["date"], "%Y-%m-%d").replace(tzinfo=timezone.utc)
-    age = (datetime.now(timezone.utc) - last).days
+    current = now or datetime.now(timezone.utc)
+    age = (current.date() - date).days
+    if age < 0 or (when is not None and when > current):
+        print("последняя запись в будущем по часам окружения — свежесть неизвестна", file=sys.stderr)
+        return 1
     if age > 7:
-        print(f"последний приёмочный прогон был {age} дн. назад — недельный пропущен", file=sys.stderr)
+        print(f"последняя запись автотестов: {age} дн. назад — недельный прогон пропущен", file=sys.stderr)
         return 1
-    if not runs[-1]["passed"]:
-        print(f"последний приёмочный прогон ({runs[-1]['date']}) НЕ прошёл", file=sys.stderr)
-        return 1
-    print(f"приёмочный прогон свежий: {runs[-1]['date']}, прошёл")
+    print(f"последняя запись автотестов свежая по часам окружения: {date}; это не ручная приёмка")
     return 0
 
 
@@ -161,6 +154,8 @@ def selftest() -> int:
 def main() -> int:
     if "--selftest" in sys.argv:
         return selftest()
+    if "--run" in sys.argv:
+        return just_run(record_result=False)
     if "--check" in sys.argv:
         return stale()
     if "--show" in sys.argv:
