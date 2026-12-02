@@ -118,16 +118,13 @@ import {
   continuationQuery,
   DEEDS_PER_HOUR,
   hourLeft,
-  MAX_TRIES,
   markEngine,
   markScreen,
   usesEngine,
   pick,
   progress,
   replenish,
-  retry,
   setState,
-  setResumeAt,
   startHour,
   stopGoal,
   stopRemaining,
@@ -1428,6 +1425,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     let items = queueRef.current;
     const plans = new Map<string, PlanCheck | null>();
     const inFlight = new Map<string, Promise<void>>();
+    let reviewRequired = false;
 
     // Пока очередь идёт, человек продолжает жить на этом же экране: он может убрать
     // дело или вернуть его в руки. Поэтому каждое своё изменение очередь кладёт поверх
@@ -1478,20 +1476,9 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           return;
         }
 
-        // Потолок в час считает дела, а не попытки: повтор одного дела — не второе дело.
         takeHour();
-
-        let tries = 0;
-        for (;;) {
-          tries += 1;
-          mine((current) =>
-            setState(
-              current,
-              item.id,
-              "running",
-              tries > 1 ? `попытка ${tries} из ${MAX_TRIES}` : "",
-            ),
-          );
+        {
+          mine((current) => setState(current, item.id, "running", ""));
 
           // Ошибку не глотаем в `null`: «ядро не ответило» и «ядро ответило отказом» —
           // разные причины, и человеку нужна настоящая. При этом исключение здесь не
@@ -1511,12 +1498,15 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
             resume = undefined;
           } catch (reason: unknown) {
             if (queueStopRef.current || (item.origin && stoppedGoalsRef.current.has(item.origin))) {
-              mine((current) => setState(current, item.id, "stopped", "остановлено вами: запуск не начинался"));
+              mine((current) => setState(current, item.id, "stopped", reviewRequired
+                ? "очередь остановлена из-за ошибки: запуск не начинался"
+                : "остановлено вами: запуск не начинался"));
               return;
             }
             const message = reason instanceof Error ? reason.message : String(reason);
             mine((current) => stopRemaining(setState(current, item.id, "failed",
-              `не удалось прочитать точку продолжения: ${message}. Дело не запущено; проверьте память перед повтором.`)));
+              `не удалось прочитать точку продолжения: ${message}. Дело не запущено; проверьте память перед повтором.`), "очередь остановлена из-за ошибки: не начиналось"));
+            reviewRequired = true;
             // Проблема может касаться других дел: не запускаем новые автоматически.
             // Те, что уже исполняются параллельно, этим не отменяются.
             queueStopRef.current = true;
@@ -1524,7 +1514,9 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           }
           // Человек мог остановить очередь или цель, пока ядро читало память.
           if (queueStopRef.current || (item.origin && stoppedGoalsRef.current.has(item.origin))) {
-            mine((current) => setState(current, item.id, "stopped", "остановлено вами: запуск не начинался"));
+            mine((current) => setState(current, item.id, "stopped", reviewRequired
+                ? "очередь остановлена из-за ошибки: запуск не начинался"
+                : "остановлено вами: запуск не начинался"));
             return;
           }
           let report: Awaited<ReturnType<typeof runPlan>> | null = null;
@@ -1533,17 +1525,19 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           } catch (reason: unknown) {
             const message = reason instanceof Error ? reason.message : String(reason);
             mine((current) => stopRemaining(setState(current, item.id, "failed",
-              `запуск прервался: ${message}. Действие могло изменить данные; проверьте результат перед повтором.`)));
+              `запуск прервался: ${message}. Действие могло изменить данные; проверьте результат перед повтором.`), "очередь остановлена из-за ошибки: не начиналось"));
+            reviewRequired = true;
             queueStopRef.current = true;
             return;
           }
           if (!report) {
-            mine((current) => stopRemaining(setState(current, item.id, "failed", "ядро не ответило: результат неизвестен, проверьте изменения перед повтором")));
+            mine((current) => stopRemaining(setState(current, item.id, "failed", "ядро не ответило: результат неизвестен, проверьте изменения перед повтором"), "очередь остановлена из-за ошибки: не начиналось"));
+            reviewRequired = true;
             queueStopRef.current = true;
             return;
           }
 
-          if (!report.stopped) {
+          if (report.stopped === null && report.steps.every((step) => step.status === "ok")) {
             mine((current) => setState(current, item.id, "done", `шагов: ${report.steps.length}, всё выполнено`));
             outcome = {
               completed: report.steps.length,
@@ -1553,41 +1547,16 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
             return;
           }
 
-          // Номер из отчёта — подсказка для проверки, а не разрешение
-          // автоматически продолжить новый план с той же позиции.
-          if (report.resume_at && report.resume_at > 1) {
-            mine((current) => setResumeAt(current, item.id, report.resume_at));
-          }
-
-          const completed = report.steps.filter((step) => step.status === "ok").length;
-          if (report.steps.some((step) => step.status === "failed" || step.status === "cancelled")) {
-            mine((current) => stopRemaining(setState(current, item.id, "failed",
-              `шаг прервался: ${report.stopped}. Изменения могли произойти; проверьте результат перед повтором.`)));
-            queueStopRef.current = true;
-            return;
-          }
-
-          // Сказал «стоп» — второй раз не пробуем: это уже не помощь, а спорт.
-          const verdict = queueStopRef.current
-            ? { again: false, why: "остановлено вами: второй раз не пробую" }
-            : retry({ completed, stopped: report.stopped }, tries);
-
-          if (!verdict.again) {
-            mine((current) =>
-              setState(
-                current,
-                item.id,
-                "failed",
-                `${verdict.why} — остановилось на: ${report.stopped}`,
-              ),
-            );
-            outcome = { completed, steps: report.steps.length, stopped: report.stopped };
-            return;
-          }
-
-          // Короткая пауза: помеха могла быть случайной, но ждать её «когда-нибудь» нельзя.
-          mine((current) => setState(current, item.id, "running", verdict.why));
-          await new Promise((resolve) => setTimeout(resolve, 300));
+          // D-094: даже пустой или противоречивый отчёт не доказывает,
+          // что действие не изменило данные. Не повторяем и не просим модель
+          // придумать «поправку»; остальные ожидающие дела останавливаются.
+          const reason = report.stopped || "отчёт противоречив: неуспешный шаг без причины остановки";
+          mine((current) => stopRemaining(setState(current, item.id, "failed",
+            `план остановлен: ${reason}. Изменения могли произойти; проверьте результат перед повтором.`),
+            "очередь остановлена из-за неизвестного результата: не начиналось"));
+          reviewRequired = true;
+          queueStopRef.current = true;
+          return;
         }
       })().finally(() => {
         // Круг считается по делу: у одиночного дела цели нет, и петли у него тоже нет.
@@ -1794,7 +1763,9 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         // Правки с экрана — тоже очередь: убранное не запускаем, возвращённое видим.
         items = queueRef.current;
         if (queueStopRef.current) {
-          setQueueIdle("остановлено вами: начатое доведено, остальное не начиналось");
+          setQueueIdle(reviewRequired
+            ? "очередь остановлена: результат дела требует проверки; уже начатые параллельные действия не откатываются"
+            : "остановлено вами: начатое доведено, остальное не начиналось");
           break;
         }
 
@@ -1867,6 +1838,9 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       // Начатое доводим до конца, даже если человек сказал «стоп»: бросить на середине
       // значит оставить чужое окно в непонятном состоянии.
       await Promise.all([...inFlight.values()].map((task) => task.catch(() => undefined)));
+      if (reviewRequired) {
+        setQueueIdle("очередь остановлена: результат дела требует проверки; уже начатые параллельные действия не откатываются");
+      }
       queueRunningRef.current = false;
       setQueueOn(false);
     }
@@ -7247,6 +7221,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
                 {report.stopped ? report.stopped : voice.draftDone}
               </Text>
             ) : null}
+            {report?.stopped ? <Text className={styles.note}>{voice.draftReviewWarning}</Text> : null}
             {report?.sight ? (
               <>
                 <Text className={styles.title}>{voice.sightTitle}</Text>

@@ -413,7 +413,10 @@ export function Ask() {
               ))}
             </ul>
             {report.stopped ? (
-              <ErrorLine className={styles.problem} text={ask.planStopped(report.stopped)} />
+              <>
+                <ErrorLine className={styles.problem} text={ask.planStopped(report.stopped)} />
+                <Text className={styles.note}>{ask.planReviewWarning}</Text>
+              </>
             ) : null}
           </>
         ) : null}

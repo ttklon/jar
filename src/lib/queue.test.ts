@@ -421,35 +421,16 @@ describe("самопополнение очереди", () => {
   });
 });
 
-describe("повтор, когда ничего не сделалось", () => {
-  it("сделано — повторять нечего", () => {
-    const verdict = retry({ completed: 2, stopped: null }, 1);
-
-    expect(verdict.again).toBe(false);
-    expect(verdict.why).toContain("сделано");
+describe("D-094: остановленный план не повторяется автоматически", () => {
+  it("завершённый отчёт не запускается повторно", () => {
+    expect(retry({ completed: 2, stopped: null }, 1).again).toBe(false);
   });
-
-  it("хоть что-то сделано — второй раз нельзя: сделает дважды", () => {
-    const verdict = retry({ completed: 1, stopped: "шаг 2: нет доступа" }, 1);
-
-    expect(verdict.again).toBe(false);
-    expect(verdict.why).toContain("1 шаг уже сделано");
-    expect(verdict.why).toContain("дважды");
-  });
-
-  it("ничего не сделалось — одна повторная попытка, и она названа", () => {
-    const verdict = retry({ completed: 0, stopped: "шаг 1: окно не открылось" }, 1);
-
-    expect(verdict.again).toBe(true);
-    expect(verdict.why).toContain("шаг 1: окно не открылось");
-    expect(verdict.why).toContain(`попытка 2 из ${MAX_TRIES}`);
-  });
-
-  it("две пустые попытки — хватит: это уже долбёжка", () => {
-    const verdict = retry({ completed: 0, stopped: "шаг 1: нет доступа" }, MAX_TRIES);
-
-    expect(verdict.again).toBe(false);
-    expect(verdict.why).toContain("больше не пробую");
+  it.each([0, 1, 2])("%i записанных успехов не разрешает повтор", (completed) => {
+    for (const tries of [1, MAX_TRIES, MAX_TRIES + 1]) {
+      const verdict = retry({ completed, stopped: "ошибка" }, tries);
+      expect(verdict.again).toBe(false);
+      expect(verdict.why).toContain("изменения могли произойти");
+    }
   });
 });
 

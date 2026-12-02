@@ -399,7 +399,7 @@ describe("очередь дел на экране", () => {
     fail(new Error("база недоступна"));
     await screen.findByText(/не удалось прочитать точку продолжения/);
     resolve(null);
-    await screen.findByText(/остановлено вами: запуск не начинался/);
+    await screen.findByText(/очередь остановлена из-за ошибки: запуск не начинался/);
     expect(runPlan).not.toHaveBeenCalled(); expect(think).not.toHaveBeenCalled();
   });
 
@@ -666,166 +666,26 @@ describe("очередь дел на экране", () => {
     expect(screen.queryByText(/модель не сказала, что делать дальше/)).toBeNull();
   });
 
-  it("дело по цели не сделалось — очередь просит одну поправку, а не придумывает новые", async () => {
+  // D-094: мнимо пустой отчёт и ответ с неполными шагами не дают права на повтор.
+  it.each([
+    { steps: [], stopped: "шаг 1: нет доступа" },
+    { steps: [{ position: 1, registry: "test", status: "ok" }], stopped: "отмена перед следующим шагом" },
+    { steps: [{ position: 1, registry: "test", status: "failed" }], stopped: null },
+  ])("останавливает очередь при неподтверждённом результате: %o", async ({ steps, stopped }) => {
     vi.mocked(draftPlan).mockResolvedValue(safePlan as never);
-    vi.mocked(runPlan).mockResolvedValue({
-      goal: "найди дубликаты в загрузках",
-      steps: [],
-      stopped: "шаг 1: нет доступа",
-      run_id: 1,
-    } as never);
-
-    vi.mocked(think).mockResolvedValue({
-      prompt: "…",
-      answer: "…",
-      proposal: {
-        Split: {
-          goal: "наведи порядок в загрузках",
-          deeds: ["найди дубликаты в загрузках", "удали старые установщики"],
-          why: "две разные работы",
-        },
-      },
-      plan: null,
-      learning: null,
-      deeds: ["найди дубликаты в загрузках", "удали старые установщики"],
-      problem: null,
-    } as never);
-
+    vi.mocked(runPlan).mockResolvedValue({ goal: "убавить громкость", steps, stopped, run_id: 1 } as never);
+    vi.mocked(machineState).mockResolvedValue({ ...away, budget: { ...away.budget, parallel: 1 } } as never);
     render(<Voice onOpen={() => {}} />);
     await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
-
-    fireEvent.change(screen.getByLabelText("Услышал"), {
-      target: { value: "наведи порядок в загрузках" },
-    });
-    fireEvent.click(screen.getByText("Спросить модель"));
-    await waitFor(() => expect(screen.getByText(/разложил/)).toBeTruthy());
-
-    fireEvent.click(screen.getByText("Поставить все в очередь"));
-    fireEvent.click(screen.getByText("Работать без меня"));
-
-    // Оба дела не сделались. Каждое получило по одной повторной попытке (пустая
-    // неудача), и это предел: два дела × две попытки.
-    await waitFor(() => expect(vi.mocked(runPlan)).toHaveBeenCalledTimes(4));
-    await waitFor(() => expect(screen.getAllByText(/попыток уже 2/).length).toBe(2));
-
-    // Второй вопрос к модели — про поправку, а не про «что улучшить дальше»: в нём видно,
-    // что именно не сделалось.
-    await waitFor(() => expect(vi.mocked(think)).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(think).mock.calls[1]?.[0]).toContain("не удался");
-    expect(vi.mocked(think).mock.calls[1]?.[0]).toContain("найди дубликаты в загрузках");
-
-    // Модель ответила не поправкой — так и сказано, и новых дел не появилось.
-    await waitFor(() => expect(screen.getByText(/модель ответила не продолжением/)).toBeTruthy());
-    expect(vi.mocked(runPlan)).toHaveBeenCalledTimes(4);
-  });
-
-  it("поправка тоже не помогла — петля останавливается и говорит об этом", async () => {
-    vi.mocked(draftPlan).mockResolvedValue(safePlan as never);
-    vi.mocked(runPlan).mockResolvedValue({
-      goal: "найди дубликаты в загрузках",
-      steps: [],
-      stopped: "шаг 1: нет доступа",
-      run_id: 1,
-    } as never);
-
-    const split = {
-      prompt: "…",
-      answer: "…",
-      proposal: {
-        Split: {
-          goal: "наведи порядок в загрузках",
-          deeds: ["найди дубликаты в загрузках", "удали старые установщики"],
-          why: "две разные работы",
-        },
-      },
-      plan: null,
-      learning: null,
-      deeds: ["найди дубликаты в загрузках", "удали старые установщики"],
-      problem: null,
-    };
-
-    // Первый вопрос — разложение на дела, второй — поправка сбоя. Третьего быть не должно:
-    // поправка уже потрачена, и повторять её — долбёжка, а не усердие.
-    const fix = {
-      prompt: "…",
-      answer: "…",
-      proposal: {
-        Next: {
-          goal: "наведи порядок в загрузках",
-          deeds: ["проверь доступ к папке загрузок"],
-          done: false,
-          why: "мешает доступ",
-        },
-      },
-      plan: null,
-      learning: null,
-      deeds: ["проверь доступ к папке загрузок"],
-      problem: null,
-    };
-
-    vi.mocked(think)
-      .mockResolvedValueOnce(split as never)
-      .mockResolvedValue(fix as never);
-
-    render(<Voice onOpen={() => {}} />);
-    await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
-
-    fireEvent.change(screen.getByLabelText("Услышал"), {
-      target: { value: "наведи порядок в загрузках" },
-    });
-    fireEvent.click(screen.getByText("Спросить модель"));
-    await waitFor(() => expect(screen.getByText(/разложил/)).toBeTruthy());
-
-    fireEvent.click(screen.getByText("Поставить все в очередь"));
-    fireEvent.click(screen.getByText("Работать без меня"));
-
-    // Два дела по две попытки и одно дело-поправка по две попытки.
-    await waitFor(() => expect(vi.mocked(runPlan)).toHaveBeenCalledTimes(6));
-    await waitFor(() =>
-      expect(screen.getByText(/поправка тоже — топчемся на месте/)).toBeTruthy(),
-    );
-
-    // Третий вопрос к модели не задан: петля остановилась сама и сказала почему.
-    expect(vi.mocked(think)).toHaveBeenCalledTimes(2);
-  });
-
-  it("с первого раза ничего не сделалось — очередь пробует ещё раз, и это видно", async () => {
-    vi.mocked(draftPlan).mockResolvedValue(safePlan as never);
-
-    const okReport = {
-      goal: "убавить громкость",
-      steps: [
-        {
-          position: 1,
-          registry: "звук|убавить|громкость",
-          status: "ok",
-          reason: "сделано",
-          evidence: "system",
-          duration_ms: 5,
-        },
-      ],
-      stopped: null,
-      run_id: 1,
-    };
-
-    vi.mocked(runPlan)
-      // Первый раз — пустая неудача: ни один шаг не сделался, значит повторять нечего бояться.
-      .mockResolvedValueOnce({
-        goal: "убавить громкость",
-        steps: [],
-        stopped: "шаг 1: окно не открылось",
-        run_id: 1,
-      } as never)
-      .mockResolvedValueOnce(okReport as never);
-
-    render(<Voice onOpen={() => {}} />);
-    await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
-
     addToQueue("убавить громкость");
+    addToQueue("второе дело");
     fireEvent.click(screen.getByText("Работать без меня"));
-
-    await waitFor(() => expect(vi.mocked(runPlan)).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByText(/готово · убавить громкость/)).toBeTruthy());
+    await screen.findByText(/Изменения могли произойти/);
+    await screen.findByText(/очередь остановлена: результат дела требует проверки/);
+    expect(vi.mocked(runPlan)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(think)).not.toHaveBeenCalled();
+    expect(screen.getByText(/очередь остановлена из-за неизвестного результата: не начиналось/)).toBeTruthy();
+    expect(screen.queryByText(/остановлено вами: начатое доведено/)).toBeNull();
   });
 
   it("хоть что-то сделалось — второй раз не пробуем, чтобы не сделать дважды", async () => {

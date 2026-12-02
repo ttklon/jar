@@ -3685,7 +3685,7 @@ pub async fn run_plan(
             break;
         }
         if !outcome.ok {
-            stopped = Some(format!("шаг {position} не выполнен: {}", outcome.reason));
+            stopped = Some(format!("шаг {position} завершился с ошибкой: {}. Действие могло изменить данные; проверьте результат перед повтором", outcome.reason));
             break;
         }
     }

@@ -76,6 +76,19 @@ test("simulated stale checkpoint number never skips a plan step", async ({ page 
   expect(state.commands).not.toContain("run_plan");
 });
 
+// D-094: IPC simulates a stopped plan; no native plan or external action is executed.
+test("simulated stopped plan is not retried and pauses the queue", async ({ page }) => {
+  await page.evaluate(() => { window.voiceSimulation.state.queueSimulation = true; });
+  await page.getByLabel("Услышал", { exact: true }).fill("убавить громкость");
+  await page.getByRole("button", { name: "В очередь", exact: true }).click();
+  await page.getByRole("button", { name: "Работать без меня", exact: true }).click();
+  await expect(page.getByText(/Изменения могли произойти/)).toBeVisible();
+  await expect(page.getByText(/очередь остановлена: результат дела требует проверки/)).toBeVisible();
+  const state = await page.evaluate(() => window.voiceSimulation.state);
+  expect(state.commands.filter(command => command === "run_plan")).toHaveLength(1);
+  expect(state.queries).toEqual([]);
+});
+
 test("первый разговор сначала объясняет, что услышит, и только потом слушает (шаг 24)", async ({ page }) => {
   // Настоящий первый раз: объяснения не было. Отметку, поставленную в
   // `beforeEach`, снимаем — это и есть состояние нового человека.

@@ -40,6 +40,11 @@ describe("plan recovery wiring", () => {
     expect(plan.slice(record, report)).toContain("мог изменить данные");
     expect(plan.slice(record, report)).toMatch(/map_err\([\s\S]*?\?;/);
   });
+  // D-095: an executor error does not prove an action had no effect.
+  it("warns that a failed step may already have changed data", () => {
+    expect(plan).toContain("шаг {position} завершился с ошибкой");
+    expect(plan).toContain("Действие могло изменить данные; проверьте результат перед повтором");
+  });
   it("does not silently ignore the final record failure", () => {
     expect(plan).toContain(".finish_run(run_id, summary).map_err(");
     expect(plan).toContain("итог запуска не подтверждён");
