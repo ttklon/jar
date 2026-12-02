@@ -325,6 +325,17 @@ describe("запуск плана", () => {
     expect(screen.getByText(/остановлено вами/)).toBeTruthy();
   });
 
+  // D-091: имитация отказа IPC на ручном экране, не настоящее действие SQLite.
+  it("показывает блокировку незавершённой цели вместо успешного отчёта", async () => {
+    vi.mocked(checkPlan).mockResolvedValue({ plan: GOOD, problems: [], gates: GOOD_GATES, questions: [] });
+    vi.mocked(runPlan).mockRejectedValue("план не запущен: найден незавершённый запуск с этой целью");
+    render(<Ask />);
+    fireEvent.click(screen.getByRole("button", { name: /^проверить$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /выполнить план/i }));
+    expect((await screen.findByRole("alert")).textContent).toContain("найден незавершённый запуск с этой целью");
+    expect(screen.queryByText(/что получилось/i)).toBeNull();
+  });
+
   it("отказ ядра виден как отказ, а не как пустой отчёт", async () => {
     vi.mocked(checkPlan).mockResolvedValue({ plan: GOOD, problems: [], gates: GOOD_GATES, questions: [] });
     vi.mocked(runPlan).mockRejectedValue(

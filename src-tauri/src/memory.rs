@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
 
 /// Версия схемы. Поднимается вместе с новой миграцией в `migrate`.
@@ -28,8 +28,10 @@ pub enum MemoryError {
     Open(#[from] rusqlite::Error),
     #[error("путь базы не создан: {0}")]
     Path(String),
-    #[error("найден незавершённый запуск: его план и результат последнего действия нельзя безопасно подтвердить; проверьте историю и изменения перед повтором")]
+    #[error("найден незавершённый запуск с этой целью: он может ещё идти, а результат прерванного действия неизвестен. Проверьте историю и изменения; повтор недоступен, пока запись не закрыта. Если процесс прервался, закрыть запись в интерфейсе пока нельзя")]
     RecoveryUncertain,
+    #[error("запись запуска не найдена")]
+    RunMissing,
     /// Файл открылся, но база внутри битая. Отдельная ошибка, потому что действие
     /// человека другое: не «проверьте путь», а «база повреждена, вот копия».
     #[error("база повреждена: {0}")]
@@ -134,18 +136,43 @@ impl Memory {
         Ok(conn.last_insert_rowid())
     }
 
-    /// Закрывает запуск итогом (`ok`, `failed`, `denied`, `cancelled`).
+    /// D-091: проверка и создание выполняются в одной транзакции SQLite.
+    /// Совпадение цели не доказывает совпадения планов; незакрытый запуск
+    /// блокирует новый, в том числе из другого соединения с той же базой.
+    pub fn start_plan_checked(&self, goal: &str, session: &str) -> Result<i64, MemoryError> {
+        let mut conn = self.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM runs WHERE kind = 'plan' AND finished_ms IS NULL AND TRIM(subject) = TRIM(?1))",
+            params![goal], |row| row.get(0),
+        )?;
+        if exists {
+            return Err(MemoryError::RecoveryUncertain);
+        }
+        tx.execute(
+            "INSERT INTO runs (kind, subject, started_ms, outcome, session) VALUES ('plan', ?1, ?2, 'running', ?3)",
+            params![goal, now_ms(), session],
+        )?;
+        let id = tx.last_insert_rowid();
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// Закрывает запуск и убирает старые завершённые записи атомарно.
+    /// Если уборка или сохранение итога не удались, незавершённый запуск
+    /// остаётся виден; его нельзя ошибочно принять за разрешение на повтор.
     pub fn finish_run(&self, run_id: i64, outcome: &str) -> Result<(), MemoryError> {
-        let conn = self.lock();
-        conn.execute(
+        let mut conn = self.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let updated = tx.execute(
             "UPDATE runs SET finished_ms = ?2, outcome = ?3 WHERE id = ?1",
             params![run_id, now_ms(), outcome],
         )?;
-        // Уборка — в тот момент, когда база закрывает дело, а не по таймеру:
-        // таймер будил бы приложение в простое, а дело и так закрывается.
-        // Ошибку уборки не возвращаем: дело записано, и терять из-за уборки
-        // его итог было бы хуже, чем прожить с лишней строкой.
-        prune(&conn, MAX_RUNS)?;
+        if updated != 1 {
+            return Err(MemoryError::RunMissing);
+        }
+        prune(&tx, MAX_RUNS)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -434,15 +461,9 @@ fn steps_for(conn: &Connection, run_id: i64) -> Result<Vec<RunStep>, MemoryError
         .map_err(MemoryError::from)
 }
 
-/// Сколько запусков помнить. Дальше — уборка (шаг 386).
-///
-/// Почему предел, а не «пока не кончится диск». Память запусков растёт на
-/// каждом деле, и через год в ней десятки тысяч строк, из которых человек не
-/// найдёт ничего: поиск по ним всё равно смотрит последние. Предел — не
-/// экономия места, а обещание, что база не растёт бесконечно.
-///
-/// Почему тысяча. Столько дел — это месяцы работы; всё, что старше, человек
-/// всё равно не найдёт словами, а журнал (отдельный файл) хранит больше.
+/// Сколько завершённых запусков оставлять. Незавершённые не удаляются автоматически:
+/// пока их результат неизвестен, удаление сняло бы защиту от повторного действия.
+/// Поэтому общий размер базы может расти, если незавершённых запусков много.
 pub const MAX_RUNS: i64 = 1000;
 
 /// Убрать старые запуски вместе с их шагами.
@@ -452,13 +473,13 @@ pub const MAX_RUNS: i64 = 1000;
 fn prune(conn: &rusqlite::Connection, keep: i64) -> Result<usize, rusqlite::Error> {
     let removed = conn.execute(
         "DELETE FROM steps WHERE run_id IN (
-           SELECT id FROM runs ORDER BY id DESC LIMIT -1 OFFSET ?1
+           SELECT id FROM runs WHERE finished_ms IS NOT NULL ORDER BY id DESC LIMIT -1 OFFSET ?1
          )",
         params![keep],
     )?;
     conn.execute(
         "DELETE FROM runs WHERE id IN (
-           SELECT id FROM runs ORDER BY id DESC LIMIT -1 OFFSET ?1
+           SELECT id FROM runs WHERE finished_ms IS NOT NULL ORDER BY id DESC LIMIT -1 OFFSET ?1
          )",
         params![keep],
     )?;
@@ -707,6 +728,152 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// D-091: проверка на стороне ядра нужна и ручному, и очередному пути.
+    #[test]
+    fn checked_plan_start_blocks_only_matching_unfinished_goal() {
+        let (memory, dir) = temp_memory("checked-plan-start");
+        let run = memory.start_plan_checked("цель", "сессия").unwrap();
+        assert!(matches!(
+            memory.start_plan_checked(" цель ", "другая"),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        let other = memory.start_plan_checked("другая цель", "сессия").unwrap();
+        memory.finish_run(run, "ok").unwrap();
+        let next = memory.start_plan_checked("цель", "новая").unwrap();
+        assert_ne!(run, next);
+        memory.finish_run(other, "ok").unwrap();
+        memory.finish_run(next, "ok").unwrap();
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-091: два независимых SQLite-соединения не могут оба пройти проверку.
+    #[test]
+    fn concurrent_checked_starts_from_two_connections_allow_only_one() {
+        use std::sync::{Arc, Barrier};
+        use std::time::Duration;
+        let (first, dir) = temp_memory("checked-plan-concurrent");
+        let second = Memory::open(first.path().to_path_buf()).unwrap();
+        first.lock().busy_timeout(Duration::from_secs(5)).unwrap();
+        second.lock().busy_timeout(Duration::from_secs(5)).unwrap();
+        let barrier = Arc::new(Barrier::new(2));
+        let spawn = |memory: Memory| {
+            let barrier = Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                barrier.wait();
+                memory.start_plan_checked("одна цель", "сессия")
+            })
+        };
+        let a = spawn(first);
+        let b = spawn(second);
+        let results = [a.join().unwrap(), b.join().unwrap()];
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert_eq!(
+            results
+                .iter()
+                .filter(|result| matches!(result, Err(MemoryError::RecoveryUncertain)))
+                .count(),
+            1
+        );
+        let memory = Memory::open(dir.join("memory.db")).unwrap();
+        let count: i64 = memory
+            .lock()
+            .query_row(
+                "SELECT COUNT(*) FROM runs WHERE kind='plan' AND finished_ms IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-091: отказ запроса или вставки не создаёт частичную запись.
+    #[test]
+    fn checked_plan_start_fails_closed_when_storage_refuses_insert() {
+        let (memory, dir) = temp_memory("checked-plan-insert");
+        memory.lock().execute_batch("CREATE TRIGGER refuse_plan BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'no insert'); END;").unwrap();
+        assert!(memory.start_plan_checked("цель", "сессия").is_err());
+        let count: i64 = memory
+            .lock()
+            .query_row("SELECT COUNT(*) FROM runs", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+        memory
+            .lock()
+            .execute_batch("DROP TRIGGER refuse_plan; DROP TABLE runs;")
+            .unwrap();
+        assert!(memory.start_plan_checked("цель", "сессия").is_err());
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-092: предел завершённых записей не стирает незаконченный запуск и шаги.
+    #[test]
+    fn pruning_preserves_unfinished_records_and_their_steps() {
+        let (memory, dir) = temp_memory("prune-unfinished");
+        let pending = memory.start_plan_checked("цель", "сессия").unwrap();
+        memory.add_step(pending, 1, "test", true, "", "ok").unwrap();
+        for i in 0..4 {
+            let run = memory.start_run("tool", &format!("другое {i}")).unwrap();
+            memory.finish_run(run, "ok").unwrap();
+        }
+        prune(&memory.lock(), 2).unwrap();
+        let runs = memory.recent_runs(100).unwrap();
+        assert_eq!(runs.len(), 3);
+        assert_eq!(
+            runs.iter()
+                .find(|run| run.id == pending)
+                .unwrap()
+                .steps
+                .len(),
+            1
+        );
+        assert!(matches!(
+            memory.checkpoint_for("цель", 1),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        assert!(matches!(
+            memory.start_plan_checked("цель", "сессия"),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-092: если удаление истории не удалось, итог и шаги не меняются наполовину.
+    #[test]
+    fn failed_prune_rolls_back_finish_and_preserves_pending_record() {
+        let (memory, dir) = temp_memory("prune-rollback");
+        let pending = memory.start_plan_checked("цель", "сессия").unwrap();
+        memory.add_step(pending, 1, "test", true, "", "ok").unwrap();
+        memory.lock().execute_batch(
+            "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1001)
+             INSERT INTO runs(kind,subject,started_ms,finished_ms,outcome,session)
+             SELECT 'tool','завершено',1,1,'ok','' FROM n;
+             CREATE TRIGGER refuse_prune BEFORE DELETE ON runs BEGIN SELECT RAISE(ABORT, 'no delete'); END;"
+        ).unwrap();
+        assert!(memory.finish_run(pending, "ok").is_err());
+        let conn = memory.lock();
+        let finished: Option<i64> = conn
+            .query_row(
+                "SELECT finished_ms FROM runs WHERE id = ?1",
+                params![pending],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(finished, None);
+        assert_eq!(steps_for(&conn, pending).unwrap().len(), 1);
+        drop(conn);
+        assert!(matches!(
+            memory.start_plan_checked("цель", "сессия"),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// D-087: отсутствие запуска и ошибки SQLite — разные результаты.
     #[test]
     fn checkpoint_distinguishes_no_run_from_runs_query_failure() {
@@ -791,11 +958,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Шаг 386: база не растёт бесконечно.
-    ///
-    /// Память запусков росла на каждом деле, и через год в ней десятки тысяч
-    /// строк, из которых поиск всё равно смотрит последние. Предел — обещание,
-    /// что база не растёт вечно.
+    /// Шаг 386: старые завершённые запуски убираются по пределу.
+    /// Незавершённые записи намеренно не удаляются автоматически.
     #[test]
     fn the_oldest_runs_are_pruned_and_their_steps_go_with_them() {
         let (memory, dir) = temp_memory("prune");

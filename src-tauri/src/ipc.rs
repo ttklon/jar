@@ -29,7 +29,7 @@ use crate::learn::{self, Learning};
 use crate::llama;
 use crate::llm;
 use crate::machine;
-use crate::memory::{Episode, Memory, RunRecord};
+use crate::memory::{Episode, Memory, MemoryError, RunRecord};
 use crate::models::{self, ModelFile};
 use crate::people;
 use crate::places;
@@ -3475,6 +3475,7 @@ pub async fn plan_checkpoint(
     goal: String,
     total: usize,
 ) -> Result<Option<usize>, String> {
+    plan::require_real_memory(state.inner.memory_note.is_some())?;
     state
         .inner
         .memory
@@ -3490,6 +3491,7 @@ pub async fn run_plan(
     from_step: Option<usize>,
 ) -> Result<PlanReport, String> {
     let inner = Arc::clone(&state.inner);
+    plan::require_real_memory(inner.memory_note.is_some())?;
     let plan = plan::parse(&json)?;
 
     let resume_at = plan::verified_start(from_step)?;
@@ -3510,18 +3512,19 @@ pub async fn run_plan(
         return Err(format!("план не запущен: {blocker}"));
     }
 
-    // План запоминается до первого шага: он уже проверен, а итог запуска — отдельная
-    // история, которую ведёт журнал и память запусков.
-    let _ = plan::remember(&inner.memory, &plan);
-
     let session = undo::current()
         .map(|j| j.session().to_string())
         .unwrap_or_default();
     // Не выполнять внешние действия, если запись запуска не создана.
     let run_id = inner
         .memory
-        .start_run_in("plan", &plan.goal, &session)
-        .map_err(|error| format!("план не запущен: не удалось записать запуск: {error}"))?;
+        .start_plan_checked(&plan.goal, &session)
+        .map_err(|error| match error {
+            MemoryError::RecoveryUncertain => format!("план не запущен: {error}"),
+            other => format!("план не запущен: не удалось записать запуск: {other}"),
+        })?;
+    // Не перезаписываем последний план, если создание запуска было заблокировано.
+    let _ = plan::remember(&inner.memory, &plan);
     inner.cancel.store(false, Ordering::Relaxed);
 
     // Если план трогает чужое окно, снимаем экран до работы: иначе после работы не с чем

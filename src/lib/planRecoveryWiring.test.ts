@@ -6,14 +6,25 @@ const source = readFileSync(new URL("../../src-tauri/src/ipc.rs", import.meta.ur
 const plan = source.slice(source.indexOf("pub async fn run_plan("), source.indexOf("pub fn cancel_tool(", source.indexOf("pub async fn run_plan(")));
 
 describe("plan recovery wiring", () => {
+  // D-091/D-093: both checks precede any external action.
+  it("refuses fallback memory and checks the plan atomically before execution", () => {
+    const requireMemory = plan.indexOf("plan::require_real_memory(inner.memory_note.is_some())?");
+    const start = plan.indexOf("start_plan_checked(");
+    expect(requireMemory).toBeGreaterThan(-1);
+    expect(start).toBeGreaterThan(requireMemory);
+    expect(plan.indexOf("plan::remember")).toBeGreaterThan(start);
+    expect(plan.indexOf("spawn_blocking")).toBeGreaterThan(start);
+    const checkpoint = source.slice(source.indexOf("pub async fn plan_checkpoint("), source.indexOf("pub async fn run_plan("));
+    expect(checkpoint).toContain("plan::require_real_memory(state.inner.memory_note.is_some())?");
+  });
   it("validates a requested resume point before writing or executing", () => {
     const check = plan.indexOf("plan::verified_start(from_step)?");
     expect(check).toBeGreaterThan(-1);
-    expect(check).toBeLessThan(plan.indexOf('start_run_in("plan"'));
+    expect(check).toBeLessThan(plan.indexOf("start_plan_checked("));
     expect(check).toBeLessThan(plan.indexOf("spawn_blocking"));
   });
   it("requires the run record before starting a worker", () => {
-    const begin = plan.indexOf("start_run_in(\"plan\"");
+    const begin = plan.indexOf("start_plan_checked(");
     const worker = plan.indexOf("spawn_blocking");
     expect(begin).toBeGreaterThan(-1);
     expect(worker).toBeGreaterThan(begin);

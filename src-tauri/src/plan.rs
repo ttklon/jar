@@ -240,6 +240,15 @@ pub fn stopped_before(position: usize, cancelled: bool) -> Option<String> {
     Some(format!("отменено человеком: шаг {position} не начинался"))
 }
 
+/// D-093: временная база не знает историю основной и не может подтвердить,
+/// что план ранее не начал менять данные.
+pub fn require_real_memory(using_fallback: bool) -> Result<(), String> {
+    if using_fallback {
+        return Err("план не запущен: основная база памяти недоступна, история неизвестна. Проверьте память и резервные копии, затем перезапустите приложение".to_string());
+    }
+    Ok(())
+}
+
 /// D-089: номер шага без связанного плана и проверки результата не разрешает
 /// пропуск действий, даже если его прислал вызывающий код.
 pub fn verified_start(from_step: Option<usize>) -> Result<usize, String> {
@@ -1075,6 +1084,14 @@ mod tests {
         )
         .expect_err("пустой ответ");
         assert!(error.contains("пустой"), "{error}");
+    }
+
+    /// D-093: временная память не даёт запуска с неизвестной историей.
+    #[test]
+    fn plan_start_requires_original_memory() {
+        assert!(require_real_memory(false).is_ok());
+        let error = require_real_memory(true).unwrap_err();
+        assert!(error.contains("основная база памяти недоступна"));
     }
 
     /// D-089: старый номер не доказывает совпадение планов.
