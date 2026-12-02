@@ -1505,8 +1505,27 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           // отдал, зато шаги уже лежали на диске. Без этого вопроса дело
           // начиналось бы заново — то есть второй раз создавало папку.
           const fromPlan = queueRef.current.find((entry) => entry.id === item.id)?.resumeAt;
-          const resume =
-            fromPlan ?? (await planCheckpoint(item.goal, check.plan.steps.length).catch(() => null)) ?? undefined;
+          let resume: number | undefined;
+          try {
+            resume = fromPlan ?? (await planCheckpoint(item.goal, check.plan.steps.length)) ?? undefined;
+          } catch (reason: unknown) {
+            if (queueStopRef.current || (item.origin && stoppedGoalsRef.current.has(item.origin))) {
+              mine((current) => setState(current, item.id, "stopped", "остановлено вами: запуск не начинался"));
+              return;
+            }
+            const message = reason instanceof Error ? reason.message : String(reason);
+            mine((current) => stopRemaining(setState(current, item.id, "failed",
+              `не удалось прочитать точку продолжения: ${message}. Дело не запущено; проверьте память перед повтором.`)));
+            // Проблема может касаться других дел: не запускаем новые автоматически.
+            // Те, что уже исполняются параллельно, этим не отменяются.
+            queueStopRef.current = true;
+            return;
+          }
+          // Человек мог остановить очередь или цель, пока ядро читало память.
+          if (queueStopRef.current || (item.origin && stoppedGoalsRef.current.has(item.origin))) {
+            mine((current) => setState(current, item.id, "stopped", "остановлено вами: запуск не начинался"));
+            return;
+          }
           let report: Awaited<ReturnType<typeof runPlan>> | null = null;
           try {
             report = await runPlan(JSON.stringify(check.plan), [], resume);
@@ -6613,7 +6632,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
             appearance="subtle"
             // Шаг 126: «стоп» доступен, когда есть что останавливать — в том числе
             // посреди работы. Именно тогда он и нужен.
-            disabled={!reactiveCan(job, "stop") && queueSummary.waiting === 0 && !engineBusy}
+            disabled={!reactiveCan(job, "stop") && !queueOn && queueSummary.waiting === 0 && !engineBusy}
             onClick={() => halt("стоп")}
           >
             {voice.queueStop}

@@ -7,6 +7,7 @@ import {
   draftPlan,
   machineState,
   planFor,
+  planCheckpoint,
   readinessStatus,
   requestLearning,
   runPlan,
@@ -127,6 +128,7 @@ afterEach(() => {
   vi.mocked(paused).mockResolvedValue(false);
   vi.mocked(draftPlan).mockReset().mockResolvedValue(null);
   vi.mocked(runPlan).mockReset();
+  vi.mocked(planCheckpoint).mockReset().mockResolvedValue(null);
   vi.mocked(machineState).mockReset().mockResolvedValue(away as never);
   vi.mocked(planFor).mockReset().mockResolvedValue([]);
   vi.mocked(think).mockReset().mockResolvedValue(null as never);
@@ -362,6 +364,71 @@ describe("очередь дел на экране", () => {
 
     await waitFor(() => expect(screen.getByText(/чтобы не мешать/)).toBeTruthy());
     expect(vi.mocked(runPlan)).not.toHaveBeenCalled();
+  });
+
+  // D-087: ошибка памяти не означает, что предыдущего запуска не было.
+  it("ошибка точки продолжения останавливает очередь без запуска и автопоправки", async () => {
+    vi.mocked(draftPlan).mockResolvedValue(safePlan as never);
+    vi.mocked(machineState).mockResolvedValue({
+      ...away, budget: { parallel: 1, mode: "away", reason: "один", may_start: true },
+    } as never);
+    vi.mocked(planCheckpoint).mockRejectedValueOnce(new Error("ошибка чтения базы"));
+    render(<Voice onOpen={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
+    addToQueue("убавить громкость"); addToQueue("второе дело");
+    fireEvent.click(screen.getByText("Работать без меня"));
+    await screen.findByText(/не удалось прочитать точку продолжения: ошибка чтения базы/);
+    expect(screen.getByText(/остановлено · второе дело/)).toBeTruthy();
+    expect(runPlan).not.toHaveBeenCalled(); expect(think).not.toHaveBeenCalled();
+    expect(planCheckpoint).toHaveBeenCalledTimes(1);
+  });
+
+  // D-087: отказ одной проверки блокирует другой ещё ожидающий запуск.
+  it("ошибка памяти не позволяет второй ожидающей проверке начать дело", async () => {
+    let fail!: (reason: Error) => void; let resolve!: (point: number | null) => void;
+    vi.mocked(draftPlan).mockResolvedValue(safePlan as never);
+    vi.mocked(planCheckpoint)
+      .mockReturnValueOnce(new Promise((_yes, no) => { fail = no; }))
+      .mockReturnValueOnce(new Promise((yes) => { resolve = yes; }));
+    render(<Voice onOpen={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
+    addToQueue("убавить громкость"); addToQueue("второе дело");
+    fireEvent.click(screen.getByText("Работать без меня"));
+    await waitFor(() => expect(planCheckpoint).toHaveBeenCalledTimes(2));
+    fail(new Error("база недоступна"));
+    await screen.findByText(/не удалось прочитать точку продолжения/);
+    resolve(null);
+    await screen.findByText(/остановлено вами: запуск не начинался/);
+    expect(runPlan).not.toHaveBeenCalled(); expect(think).not.toHaveBeenCalled();
+  });
+
+  // D-087: найденная точка передаётся в ядро; null по-прежнему разрешает первый шаг.
+  it.each([null, 2])("точка памяти %s корректно передаётся плану", async (point) => {
+    const plan = { ...safePlan, plan: { ...safePlan.plan, steps: [safePlan.plan.steps[0], safePlan.plan.steps[0]] } };
+    vi.mocked(draftPlan).mockResolvedValue(plan as never);
+    vi.mocked(planCheckpoint).mockResolvedValue(point);
+    vi.mocked(runPlan).mockResolvedValue({ goal: "убавить громкость", steps: [], stopped: null, run_id: 1 } as never);
+    render(<Voice onOpen={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
+    addToQueue("убавить громкость"); fireEvent.click(screen.getByText("Работать без меня"));
+    await waitFor(() => expect(runPlan).toHaveBeenCalledWith(JSON.stringify(plan.plan), [], point ?? undefined));
+    expect(planCheckpoint).toHaveBeenCalledWith("убавить громкость", 2);
+  });
+
+  // D-088: стоп при ожидании памяти отменяет ещё не начатый запуск, даже с поздним ответом.
+  it.each(["success", "failure"])("стоп при чтении точки: поздний %s не запускает дело", async (result) => {
+    let resolve!: (value: number | null) => void; let reject!: (reason: Error) => void;
+    vi.mocked(draftPlan).mockResolvedValue(safePlan as never);
+    vi.mocked(planCheckpoint).mockReturnValueOnce(new Promise((yes, no) => { resolve = yes; reject = no; }));
+    render(<Voice onOpen={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
+    addToQueue("убавить громкость"); fireEvent.click(screen.getByText("Работать без меня"));
+    await waitFor(() => expect(planCheckpoint).toHaveBeenCalledOnce());
+    expect(screen.getByRole("button", { name: /^Стоп$/ })).toHaveProperty("disabled", false);
+    fireEvent.click(screen.getByText("Стоп"));
+    if (result === "success") resolve(null); else reject(new Error("поздняя ошибка"));
+    await screen.findByText(/остановлено вами: запуск не начинался/);
+    expect(runPlan).not.toHaveBeenCalled(); expect(think).not.toHaveBeenCalled();
   });
 
   it("стоп во время ожидания проверки очереди не запускает поздно проверенное дело", async () => {

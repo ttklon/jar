@@ -875,16 +875,15 @@ export async function checkPlan(json: string): Promise<PlanCheck> {
 /**
  * Где остановился прерванный запуск этой цели (шаг 141).
  *
- * `null` — либо запуска не было, либо он закончился сам, либо спросить не у
- * кого (браузер). Все три случая означают «продолжать нечего», и притворяться,
- * что они разные, экрану незачем.
+ * `null` — в доступной памяти не найдена точка. Ошибки чтения и отсутствие
+ * ядра не равны отсутствию точки: их должен обработать вызывающий.
  */
 export async function planCheckpoint(goal: string, total: number): Promise<number | null> {
   if (isTauri()) {
     const { planCheckpoint: fromCore } = await import("./tauri");
-    return fromCore(goal, total).catch(() => null);
+    return fromCore(goal, total);
   }
-  return null;
+  throw new Error("память запусков недоступна в браузере");
 }
 
 export async function runPlan(

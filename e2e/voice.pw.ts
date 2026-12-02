@@ -3,7 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 type SimState = {
   commands: string[]; asrRequests: string[]; cancelledRequests: string[]; queries: string[]; micRequests: number; spoken: string[]; unknown: string[];
   wavs: { bytes: number; rate: number; samples: number; peak: number }[];
-  streams: MediaStream[]; asrError: boolean; delayAsr: boolean; micError: boolean; trayStates: string[];
+  streams: MediaStream[]; asrError: boolean; delayAsr: boolean; micError: boolean; trayStates: string[]; queueSimulation: boolean; checkpointError: boolean;
 };
 declare global {
   interface Window { voiceSimulation: { state: SimState; resolveAsr(text: string): void; hold(payload: "down" | "up"): Promise<void>; loseTrack(): void } }
@@ -49,6 +49,19 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/e2e/voice.html");
   await expect(page.getByText(/локальное распознавание работает здесь/)).toBeVisible(SCREEN_UP);
   await micExplained(page);
+});
+
+// D-087: ошибка памяти и план здесь имитированы через IPC, реальных действий нет.
+test("simulated checkpoint failure stops queued action before run_plan", async ({ page }) => {
+  await page.evaluate(() => { window.voiceSimulation.state.queueSimulation = true; window.voiceSimulation.state.checkpointError = true; });
+  await page.getByLabel("Услышал", { exact: true }).fill("убавить громкость");
+  await page.getByRole("button", { name: "В очередь", exact: true }).click();
+  await page.getByRole("button", { name: "Работать без меня", exact: true }).click();
+  await expect(page.getByText(/не удалось прочитать точку продолжения/)).toBeVisible();
+  const state = await page.evaluate(() => window.voiceSimulation.state);
+  expect(state.commands).toContain("plan_checkpoint");
+  expect(state.commands).not.toContain("run_plan");
+  expect(state.queries).toEqual([]);
 });
 
 test("первый разговор сначала объясняет, что услышит, и только потом слушает (шаг 24)", async ({ page }) => {

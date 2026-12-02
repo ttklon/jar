@@ -18,6 +18,8 @@ const state = {
   asrError: false,
   delayAsr: false,
   micError: false,
+  queueSimulation: false,
+  checkpointError: false,
   unknown: [] as string[],
 };
 let activeRequest: string | null = null;
@@ -82,7 +84,9 @@ mockIPC((command, payload) => {
     case "model_prompt": return { prompt: "SIMULATED prompt", answer: "" };
     case "remember_fact": return;
     case "cancel_tool": return;
-    case "plan_checkpoint": return null;
+    case "plan_checkpoint":
+      if (state.checkpointError) throw new Error("SIMULATED database read failure");
+      return null;
     case "run_plan": return { goal: "simulation", steps: [], stopped: "simulation: no real plan", run_id: null, sight: null, resume_at: null, ask_on_resume: null };
     case "say": return "";
     case "smoke_check": return { ok: false, answer: null, model: null, port: null, note: "simulation: no real model" };
@@ -94,14 +98,19 @@ mockIPC((command, payload) => {
     case "audit_tail": return [];
     case "list_tools": return [];
     case "foreground_window": return null;
-    case "machine_state": return { available: false, note: "simulation", sample: null, declared: null, budget: { parallel: 1, mode: "near", reason: "simulation", may_start: false } };
+    case "machine_state": return state.queueSimulation
+      ? { available: true, note: "simulation", sample: { cpu_percent: 10, ram_free_mb: 9000, ram_total_mb: 16000, idle_seconds: 900 }, declared: null, budget: { parallel: 1, mode: "away", reason: "simulation", may_start: true } }
+      : { available: false, note: "simulation", sample: null, declared: null, budget: { parallel: 1, mode: "near", reason: "simulation", may_start: false } };
     case "set_voice_tray_status": state.trayStates.push(String(args?.status)); return;
     // Шаг 82: экран спрашивает паузу, чтобы трей не говорил «жду фразу»,
     // когда ничего не запустится. В симуляции паузы нет.
     case "paused": return false;
     case "readiness_status": throw new Error("Native readiness intentionally not simulated");
     case "plan_for": return [];
-    case "draft_plan": return null;
+    case "draft_plan": return state.queueSimulation ? {
+      plan: { goal: String(args?.query), steps: [{ registry: "звук|убавить|громкость", params: {} }] },
+      problems: [], gates: [], questions: [],
+    } : null;
     case "request_learning": return null;
     case "begin_transcription": {
       if (activeRequest !== null) throw new Error("SIMULATED ASR busy");

@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 /// Версия схемы. Поднимается вместе с новой миграцией в `migrate`.
@@ -316,26 +316,29 @@ impl Memory {
     /// сделано» не отличить от «прервались на последнем записанном»: если
     /// процесс убит после шага 3 из 7, записано три `ok`, и без общего числа
     /// это выглядело бы как «план пройден целиком».
-    pub fn checkpoint_for(&self, goal: &str, total: usize) -> Option<usize> {
+    pub fn checkpoint_for(&self, goal: &str, total: usize) -> Result<Option<usize>, MemoryError> {
         let conn = self.lock();
         // Ищем по цели, а не «последний незакрытый вообще»: если после
         // прерванного дела шло другое, оно тоже незакрыто, и брать его значило
         // бы никогда не находить первый. Цель сверяем словами — одну и ту же
         // фразу человека и его же прерванное дело связывает именно она.
-        let run_id: i64 = {
-            let mut statement = conn
-                .prepare(
-                    "SELECT id FROM runs
-                     WHERE kind = 'plan' AND finished_ms IS NULL AND TRIM(subject) = TRIM(?1)
-                     ORDER BY id DESC LIMIT 1",
-                )
-                .ok()?;
-            statement.query_row(params![goal], |row| row.get(0)).ok()?
+        let run_id: Option<i64> = {
+            let mut statement = conn.prepare(
+                "SELECT id FROM runs
+                 WHERE kind = 'plan' AND finished_ms IS NULL AND TRIM(subject) = TRIM(?1)
+                 ORDER BY id DESC LIMIT 1",
+            )?;
+            statement
+                .query_row(params![goal], |row| row.get(0))
+                .optional()?
         };
 
-        let steps = steps_for(&conn, run_id).ok()?;
+        let Some(run_id) = run_id else {
+            return Ok(None);
+        };
+        let steps = steps_for(&conn, run_id)?;
         if steps.is_empty() {
-            return None;
+            return Ok(None);
         }
         // Статусы в том виде, в каком их понимает правило: `ok` — сделано,
         // всё остальное — нет. `skipped` здесь не встречается: он появляется
@@ -344,7 +347,7 @@ impl Memory {
             .iter()
             .map(|step| if step.ok { "ok" } else { "failed" })
             .collect();
-        crate::plan::resume_from(&statuses, total)
+        Ok(crate::plan::resume_from(&statuses, total))
     }
 
     /// Ищет прошлые запуски по словам: «что я делал с этой папкой?».
@@ -719,14 +722,48 @@ mod tests {
         }
 
         // План из семи шагов: продолжать с четвёртого, и «всё сделано» — не наш случай.
-        assert_eq!(memory.checkpoint_for("Разбери загрузки", 7), Some(4));
+        assert_eq!(
+            memory.checkpoint_for("Разбери загрузки", 7).unwrap(),
+            Some(4)
+        );
 
         // Чужая цель не подхватывает чужой чекпойнт: сверяем словами.
-        assert_eq!(memory.checkpoint_for("другое дело", 7), None);
+        assert_eq!(memory.checkpoint_for("другое дело", 7).unwrap(), None);
 
         // А если план кончился — продолжать нечего, и притворяться незачем.
-        assert_eq!(memory.checkpoint_for("Разбери загрузки", 3), None);
+        assert_eq!(memory.checkpoint_for("Разбери загрузки", 3).unwrap(), None);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-087: отсутствие запуска и ошибки SQLite — разные результаты.
+    #[test]
+    fn checkpoint_distinguishes_no_run_from_runs_query_failure() {
+        let (memory, dir) = temp_memory("checkpoint-query-failure");
+        assert_eq!(memory.checkpoint_for("цель", 2).unwrap(), None);
+        memory.lock().execute_batch("DROP TABLE runs;").unwrap();
+        assert!(memory.checkpoint_for("цель", 2).is_err());
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-087: даже если запуск найден, повреждённые шаги не становятся None.
+    #[test]
+    fn checkpoint_propagates_step_query_and_decoding_failures() {
+        let (memory, dir) = temp_memory("checkpoint-step-failure");
+        let run = memory.start_run_in("plan", "цель", "сессия").unwrap();
+        memory.add_step(run, 1, "test", true, "", "ok").unwrap();
+        memory
+            .lock()
+            .execute(
+                "UPDATE steps SET ok = 'invalid' WHERE run_id = ?1",
+                params![run],
+            )
+            .unwrap();
+        assert!(memory.checkpoint_for("цель", 2).is_err());
+        memory.lock().execute_batch("DROP TABLE steps;").unwrap();
+        assert!(memory.checkpoint_for("цель", 2).is_err());
+        drop(memory);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -62,6 +62,8 @@ vi.mock("../ipc", async () => {
       };
     },
     planFor: async () => [],
+    // Для этого сценария память доступна и незавершённой записи нет.
+    planCheckpoint: async () => null,
     machineState: async () => ({
       budget: { may_start: true, parallel: 1, mode: "away" },
     }),

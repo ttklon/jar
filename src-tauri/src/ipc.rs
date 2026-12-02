@@ -3492,7 +3492,11 @@ pub async fn plan_checkpoint(
     goal: String,
     total: usize,
 ) -> Result<Option<usize>, String> {
-    Ok(state.inner.memory.checkpoint_for(&goal, total))
+    state
+        .inner
+        .memory
+        .checkpoint_for(&goal, total)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
