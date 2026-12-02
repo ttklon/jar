@@ -76,7 +76,11 @@ export async function checkMicrophone(signal: AbortSignal): Promise<MicrophoneMe
   try {
     recorder = await startRecording(undefined, (frame, rate) => {
       if (!controller.signal.aborted) meter.feed(frame, rate);
-    }, { signal: controller.signal, retainAudio: false });
+    }, {
+      signal: controller.signal,
+      retainAudio: false,
+      onDeviceLost: () => controller.abort(new Error(audioCapture.disconnected)),
+    });
     await wait(3_000, controller.signal);
     await withAbort(recorder.stop(), controller.signal);
     if (controller.signal.aborted) throw controller.signal.reason;

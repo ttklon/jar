@@ -100,10 +100,10 @@
 * `src/components/UpdateCard.tsx:72` — useEffect(() => {
 * `src/components/WeekStatsCard.tsx:77` — useEffect(() => {
 * `src/lib/useRunningHistory.ts:13` — useEffect(() => {
-* `src/lib/useVoice.ts:672` — useEffect(() => {
-* `src/lib/useVoice.ts:709` — useEffect(
-* `src/lib/useVoice.ts:722` — useEffect(() => {
-* `src/lib/useVoice.ts:729` — useEffect(() => {
+* `src/lib/useVoice.ts:661` — useEffect(() => {
+* `src/lib/useVoice.ts:698` — useEffect(
+* `src/lib/useVoice.ts:711` — useEffect(() => {
+* `src/lib/useVoice.ts:718` — useEffect(() => {
 
 ## Сетевые вызовы и запись
 

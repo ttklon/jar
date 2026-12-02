@@ -3,10 +3,10 @@ import { test, expect, type Page } from "@playwright/test";
 type SimState = {
   commands: string[]; asrRequests: string[]; cancelledRequests: string[]; queries: string[]; micRequests: number; spoken: string[]; unknown: string[];
   wavs: { bytes: number; rate: number; samples: number; peak: number }[];
-  streams: MediaStream[]; asrError: boolean; delayAsr: boolean; micError: boolean;
+  streams: MediaStream[]; asrError: boolean; delayAsr: boolean; micError: boolean; trayStates: string[];
 };
 declare global {
-  interface Window { voiceSimulation: { state: SimState; resolveAsr(text: string): void; hold(payload: "down" | "up"): Promise<void> } }
+  interface Window { voiceSimulation: { state: SimState; resolveAsr(text: string): void; hold(payload: "down" | "up"): Promise<void>; loseTrack(): void } }
 }
 async function hold(page: Page) {
   const button = page.getByRole("button", { name: "Держать и говорить", exact: true });
@@ -111,6 +111,18 @@ test("local diagnostic gets real Chromium frames and releases device", async ({ 
   expect(await page.evaluate(() => window.voiceSimulation.state.wavs)).toEqual([]);
 });
 
+// D-085: диагностика не объявляет неполный сигнал успешным.
+test("simulated track ending aborts local diagnostic", async ({ page }) => {
+  await page.getByRole("button", { name: "Проверить микрофон локально", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.voiceSimulation.state.streams.filter(s => s.active).length)).toBe(1);
+  await page.evaluate(() => window.voiceSimulation.loseTrack());
+  await expect(page.getByText(/микрофон отключился во время записи — проверьте устройство/)).toBeVisible();
+  await released(page);
+  const state = await page.evaluate(() => window.voiceSimulation.state);
+  expect(state.wavs).toEqual([]); expect(state.asrRequests).toEqual([]); expect(state.queries).toEqual([]);
+  expect(state.commands).not.toContain("run_plan");
+});
+
 test("cancel discards captured audio without ASR or model calls", async ({ page }) => {
   await page.getByRole("button", { name: "Держать и говорить", exact: true }).dispatchEvent("pointerdown");
   await expect.poll(() => page.evaluate(() => window.voiceSimulation.state.streams.length)).toBe(1);
@@ -134,11 +146,41 @@ test("ASR failure is visible, device released, retry works", async ({ page }) =>
   await released(page);
 });
 
-test("permission denial never reaches ASR", async ({ page }) => {
+// D-085, шаг 183: симуляция отказа не доказывает работу разрешений Windows.
+test("simulated permission denial does not submit audio and can be retried", async ({ page }) => {
   await page.evaluate(() => { window.voiceSimulation.state.micError = true; });
-  await page.getByRole("button", { name: "Держать и говорить", exact: true }).dispatchEvent("pointerdown");
+  const button = page.getByRole("button", { name: "Держать и говорить", exact: true });
+  await button.dispatchEvent("pointerdown");
   await expect(page.getByText(/микрофон закрыт: разрешите доступ/)).toBeVisible();
-  expect(await page.evaluate(() => window.voiceSimulation.state.wavs)).toEqual([]);
+  await expect(button).toHaveText("Держать и говорить");
+  await expect.poll(() => page.evaluate(() => window.voiceSimulation.state.trayStates.at(-1))).toBe("error");
+  await button.dispatchEvent("pointerup");
+  const denied = await page.evaluate(() => window.voiceSimulation.state);
+  expect(denied.wavs).toEqual([]); expect(denied.asrRequests).toEqual([]); expect(denied.queries).toEqual([]);
+  await page.evaluate(() => { window.voiceSimulation.state.micError = false; });
+  await hold(page);
+  await expect(page.getByLabel("Услышал", { exact: true })).toHaveValue("привет помощник");
+  await released(page);
+});
+
+// D-085: принудительное событие виртуального трека — не физическое отключение гарнитуры.
+test("simulated track ending stops listening, discards audio and allows retry", async ({ page }) => {
+  const button = page.getByRole("button", { name: "Держать и говорить", exact: true });
+  await button.dispatchEvent("pointerdown");
+  await expect.poll(() => page.evaluate(() => window.voiceSimulation.state.streams.filter(s => s.active).length)).toBe(1);
+  await page.waitForTimeout(900);
+  await page.evaluate(() => window.voiceSimulation.loseTrack());
+  await expect(page.getByText(/микрофон отключился во время записи — текущая фраза не отправлена/)).toBeVisible();
+  await expect(button).toHaveText("Держать и говорить");
+  await expect.poll(() => page.evaluate(() => window.voiceSimulation.state.trayStates.at(-1))).toBe("error");
+  await released(page);
+  await button.dispatchEvent("pointerup");
+  const interrupted = await page.evaluate(() => window.voiceSimulation.state);
+  expect(interrupted.wavs).toEqual([]); expect(interrupted.asrRequests).toEqual([]); expect(interrupted.queries).toEqual([]);
+  expect(interrupted.commands).not.toContain("run_plan");
+  await hold(page);
+  await expect(page.getByLabel("Услышал", { exact: true })).toHaveValue("привет помощник");
+  await released(page);
 });
 
 test("simulated native hold event uses the same real audio path", async ({ page }) => {

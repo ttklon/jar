@@ -12,6 +12,7 @@ const state = {
   queries: [] as string[],
   wavs: [] as { bytes: number; rate: number; samples: number; peak: number }[],
   spoken: [] as string[],
+  trayStates: [] as string[],
   streams: [] as MediaStream[],
   micRequests: 0,
   asrError: false,
@@ -94,7 +95,7 @@ mockIPC((command, payload) => {
     case "list_tools": return [];
     case "foreground_window": return null;
     case "machine_state": return { available: false, note: "simulation", sample: null, declared: null, budget: { parallel: 1, mode: "near", reason: "simulation", may_start: false } };
-    case "set_voice_tray_status": return;
+    case "set_voice_tray_status": state.trayStates.push(String(args?.status)); return;
     // Шаг 82: экран спрашивает паузу, чтобы трей не говорил «жду фразу»,
     // когда ничего не запустится. В симуляции паузы нет.
     case "paused": return false;
@@ -150,6 +151,15 @@ Object.assign(window, { voiceSimulation: {
   state,
   resolveAsr: (text: string) => { resolveAsr?.(text); resolveAsr = null; },
   hold: (payload: "down" | "up") => emit("voice://hold", payload),
+  // Synthetic event on Chromium's virtual track, not an OS device unplug.
+  loseTrack: () => {
+    const stream = state.streams.at(-1);
+    if (!stream || !stream.active) throw new Error("No active virtual stream");
+    for (const track of stream.getAudioTracks()) {
+      track.stop();
+      track.dispatchEvent(new Event("ended"));
+    }
+  },
 } });
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <FluentProvider theme={webLightTheme}><p>SIMULATION: native Chromium audio; stub ASR, LLM, TTS and Tauri events.</p><Voice /></FluentProvider>,

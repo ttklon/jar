@@ -67,8 +67,15 @@ interface ContextLike {
   resume?(): Promise<void>;
 }
 
+interface TrackLike {
+  stop(): void;
+  readonly readyState?: string;
+  addEventListener?(type: "ended", listener: () => void): void;
+  removeEventListener?(type: "ended", listener: () => void): void;
+}
+
 interface StreamLike {
-  getTracks(): { stop(): void }[];
+  getTracks(): TrackLike[];
 }
 
 interface MediaDevicesLike {
@@ -122,6 +129,8 @@ export interface CaptureOptions {
   signal?: AbortSignal;
   /** Diagnostic mode: inspect frames but never retain audio chunks or a waveform. */
   retainAudio?: boolean;
+  /** Unexpected end of an input track, not our own stop or cancellation. */
+  onDeviceLost?: () => void;
 }
 
 function aborted(): Error {
@@ -198,13 +207,29 @@ export async function startRecording(
   let processor: ProcessorLike | undefined;
   let silence: GainLike | undefined;
   let stopped = false;
+  let lost = false;
+  const tracks = stream.getTracks();
+  const interrupt = new AbortController();
   const chunks: Float32Array[] = [];
-  const cancel = () => { chunks.length = 0; void release().catch(() => undefined); };
+  const cancel = () => {
+    chunks.length = 0;
+    interrupt.abort();
+    void release().catch(() => undefined);
+  };
+  const deviceLost = () => {
+    if (stopped || lost || options.signal?.aborted) return;
+    lost = true;
+    chunks.length = 0;
+    interrupt.abort();
+    void release().catch(() => undefined);
+    options.onDeviceLost?.();
+  };
   // Track release is synchronous; a slow/failed AudioContext.close must not retain it.
   async function release(): Promise<void> {
     if (stopped) return;
     stopped = true;
     options.signal?.removeEventListener("abort", cancel);
+    for (const track of tracks) track.removeEventListener?.("ended", deviceLost);
     if (processor) processor.onaudioprocess = null;
     for (const node of [processor, silence, source]) {
       try { node?.disconnect(); } catch { /* Still close the device and other nodes. */ }
@@ -215,6 +240,11 @@ export async function startRecording(
 
   try {
     if (options.signal?.aborted) throw aborted();
+    for (const track of tracks) track.addEventListener?.("ended", deviceLost);
+    if (tracks.some((track) => track.readyState === "ended")) {
+      deviceLost();
+      throw new Error(text.disconnected);
+    }
     const Context = (globalThis as unknown as { AudioContext?: new (options?: unknown) => ContextLike }).AudioContext;
     if (!Context) throw new Error(text.graph);
     context = new Context({ sampleRate: rate });
@@ -237,10 +267,12 @@ export async function startRecording(
     silence.connect(context.destination);
     options.signal?.addEventListener("abort", cancel, { once: true });
     if (options.signal?.aborted) throw aborted();
-    await abortable(context.resume?.() ?? Promise.resolve(), options.signal);
+    await abortable(context.resume?.() ?? Promise.resolve(), interrupt.signal);
+    if (lost) throw new Error(text.disconnected);
     if (options.signal?.aborted || stopped) throw aborted();
   } catch (error) {
     await release().catch(() => undefined);
+    if (lost) throw new Error(text.disconnected);
     throw error;
   }
 

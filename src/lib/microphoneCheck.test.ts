@@ -48,7 +48,7 @@ describe("ограниченный локальный тест устройст�
     await vi.advanceTimersByTimeAsync(1);
     await expect(promise).resolves.toMatchObject({ kind: "signal", peak: 0.25 });
     expect(startRecording).toHaveBeenCalledWith(undefined, expect.any(Function), {
-      signal: expect.any(AbortSignal), retainAudio: false,
+      signal: expect.any(AbortSignal), retainAudio: false, onDeviceLost: expect.any(Function),
     });
     expect(stop).toHaveBeenCalled();
     expect(network).not.toHaveBeenCalled();
@@ -78,6 +78,18 @@ describe("ограниченный локальный тест устройст�
     vi.useFakeTimers();
     vi.mocked(startRecording).mockRejectedValueOnce(new Error("микрофон закрыт"));
     await expect(checkMicrophone(new AbortController().signal)).rejects.toThrow("микрофон закрыт");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  // D-085, шаг 183: обрыв не считается успешным измерением даже после полученных кадров.
+  it("обрыв во время диагностики отменяет замер и освобождает запись", async () => {
+    vi.useFakeTimers(); const stop = recording(new Float32Array(8000).fill(0.25));
+    const promise = checkMicrophone(new AbortController().signal);
+    const assertion = expect(promise).rejects.toThrow(/микрофон отключился/);
+    await vi.advanceTimersByTimeAsync(100);
+    vi.mocked(startRecording).mock.calls[0]![2]!.onDeviceLost!();
+    await assertion;
+    expect(stop).toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });
 

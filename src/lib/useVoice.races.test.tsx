@@ -201,7 +201,79 @@ describe("ASR session isolation", () => {
     expect(onText).not.toHaveBeenCalled();
   });
 
-  it("обрыв записи объясняется словами, а не технической ошибкой (шаг 55)", async () => {
+  // D-085, шаг 183: обрыв останавливает все режимы без отправки части фразы.
+  it.each([
+    { always: false, pauseSend: false },
+    { always: false, pauseSend: true },
+    { always: true, pauseSend: true },
+  ])("обрыв трека отменяет захват и позволяет повторить: %o", async ({ always, pauseSend }) => {
+    ready();
+    const onError = vi.fn(); const onText = vi.fn(); const transcribe = vi.fn();
+    const { result } = renderHook(() => useVoice({ local: { transcribe }, onText, onError, always, pauseSend }));
+    act(() => result.current.start()); await opened();
+    const options = vi.mocked(startRecording).mock.calls[0]![2]!;
+    expect(result.current.listening).toBe(true);
+    act(() => options.onDeviceLost!());
+    expect(options.signal?.aborted).toBe(true);
+    expect(result.current.listening).toBe(false);
+    expect(result.current.processing).toBe(false);
+    expect(onError).toHaveBeenCalledOnce();
+    expect(onError.mock.calls[0]![0]).toContain("текущая фраза не отправлена");
+    act(() => { options.onDeviceLost!(); result.current.stop(); });
+    expect(onError).toHaveBeenCalledOnce();
+    expect(transcribe).not.toHaveBeenCalled(); expect(onText).not.toHaveBeenCalled();
+    act(() => result.current.start()); await opened();
+    expect(result.current.listening).toBe(true);
+    expect(startRecording).toHaveBeenCalledTimes(2);
+    act(() => result.current.cancel());
+  });
+
+  // D-085: событие старого устройства не может завершить новую запись.
+  it("поздний обрыв предыдущего трека не останавливает следующий", async () => {
+    ready(); const onError = vi.fn();
+    const { result } = renderHook(() => useVoice({ local: { transcribe: vi.fn() }, onText: vi.fn(), onError, pauseSend: false }));
+    act(() => result.current.start()); await opened();
+    const old = vi.mocked(startRecording).mock.calls[0]![2]!;
+    act(() => result.current.cancel());
+    act(() => result.current.start()); await opened();
+    act(() => old.onDeviceLost!());
+    expect(result.current.listening).toBe(true); expect(onError).not.toHaveBeenCalled();
+    act(() => result.current.cancel());
+  });
+
+  // D-085: отмена фразы в постоянном режиме не отменяет слежение за ещё открытым устройством.
+  it("обрыв текущего трека после отмены фразы завершает постоянное слушание", async () => {
+    ready(); const onError = vi.fn();
+    const { result } = renderHook(() => useVoice({ local: { transcribe: vi.fn() }, onText: vi.fn(), onError, always: true }));
+    act(() => result.current.start()); await opened();
+    const current = vi.mocked(startRecording).mock.calls[0]![2]!;
+    act(() => result.current.cancel());
+    expect(result.current.listening).toBe(true);
+    act(() => current.onDeviceLost!());
+    expect(result.current.listening).toBe(false);
+    expect(onError).toHaveBeenCalledOnce();
+  });
+
+  // D-085: поздний сигнал старого сегмента не завершает следующий.
+  it("поздний обрыв старой фразы не останавливает новый сегмент", async () => {
+    let sink: FrameSink | undefined;
+    vi.mocked(startRecording).mockImplementation(async (_rate, callback) => { sink = callback; return { stop: vi.fn().mockResolvedValue(recording) }; });
+    const onError = vi.fn();
+    const { result } = renderHook(() => useVoice({ local: { transcribe: vi.fn().mockResolvedValue("тест") }, onText: vi.fn(), onError, always: true }));
+    act(() => result.current.start()); await opened();
+    const old = vi.mocked(startRecording).mock.calls[0]![2]!;
+    act(() => {
+      for (let i = 0; i < 5; i++) sink?.(new Float32Array(1024).fill(0.3), 16000);
+      for (let i = 0; i < 20; i++) sink?.(new Float32Array(1024), 16000);
+    });
+    await waitFor(() => expect(startRecording).toHaveBeenCalledTimes(2));
+    act(() => old.onDeviceLost!());
+    expect(result.current.listening).toBe(true); expect(onError).not.toHaveBeenCalled();
+    act(() => result.current.stop());
+  });
+
+  // D-086, шаг 183: отказ stop не доказывает сохранение или распознавание фрагмента.
+  it("сбой записи объясняется без выдуманного сохранения (шаг 55)", async () => {
     // Выдернули гарнитуру: recorder.stop() падает. Показать «NotReadableError»
     // значит сказать человеку «сам разбирайся» — а он говорил и ждёт, что его
     // услышали.
@@ -221,8 +293,8 @@ describe("ASR session isolation", () => {
 
     expect(errors.length).toBeGreaterThan(0);
     // Сказано, что случилось и что делать; английского имени ошибки нет.
-    expect(errors[0]).toContain("микрофон отключился");
-    expect(errors[0]).not.toContain("NotReadableError");
+    expect(errors[0]).toContain("фраза не получена");
+    expect(errors[0]).not.toMatch(/NotReadableError|сохранено|сейчас разберу/);
   });
 
   it("подсказка по словарю доходит до движка, а не остаётся в правилах (шаг 56)", async () => {

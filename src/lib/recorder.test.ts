@@ -227,3 +227,80 @@ describe("закрытие устройства при отказе и отме�
     expect(closed).toHaveBeenCalledOnce();
   });
 });
+
+// D-085, шаг 183: событие устройства закрывает граф и не отдаёт частичный WAV.
+describe("неожиданное окончание входной дорожки", () => {
+  function track() {
+    const target = new EventTarget();
+    return Object.assign(target, { stop: vi.fn(), readyState: "live" });
+  }
+  function devices(...tracks: ReturnType<typeof track>[]) {
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => tracks }) },
+    });
+  }
+
+  it("закрывает все дорожки, отбрасывает звук и сообщает об обрыве один раз", async () => {
+    stubAudioContext(16000);
+    const first = track(); const second = track(); devices(first, second);
+    const lost = vi.fn();
+    const recorder = await startRecording(undefined, undefined, { onDeviceLost: lost });
+    processor.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(8000).fill(0.5) } });
+    first.dispatchEvent(new Event("ended"));
+    second.dispatchEvent(new Event("ended"));
+    expect(lost).toHaveBeenCalledOnce();
+    expect(first.stop).toHaveBeenCalledOnce();
+    expect(second.stop).toHaveBeenCalledOnce();
+    expect(closed).toHaveBeenCalledOnce();
+    expect((await recorder.stop()).wav.length).toBe(0);
+  });
+
+  it("обычная остановка или отмена не называются обрывом", async () => {
+    stubAudioContext(16000); const first = track(); devices(first);
+    const lost = vi.fn(); const controller = new AbortController();
+    const recorder = await startRecording(undefined, undefined, { signal: controller.signal, onDeviceLost: lost });
+    await recorder.stop(); first.dispatchEvent(new Event("ended")); controller.abort();
+    expect(lost).not.toHaveBeenCalled();
+  });
+
+  it("отмена снимает обработчики и не вызывает оповещения об обрыве", async () => {
+    stubAudioContext(16000); const first = track(); devices(first);
+    const lost = vi.fn(); const controller = new AbortController();
+    const recorder = await startRecording(undefined, undefined, { signal: controller.signal, onDeviceLost: lost });
+    processor.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(8000).fill(0.5) } });
+    controller.abort(); first.dispatchEvent(new Event("ended"));
+    expect(lost).not.toHaveBeenCalled(); expect(first.stop).toHaveBeenCalledOnce();
+    expect((await recorder.stop()).wav.length).toBe(0);
+  });
+
+  it("обрыв при зависшем открытии прерывает ожидание и закрывает ресурс", async () => {
+    const first = track(); devices(first);
+    const installed = vi.spyOn(first, "addEventListener");
+    const close = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("AudioContext", class {
+      sampleRate = 16000; destination = {};
+      createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+      createScriptProcessor() { return { onaudioprocess: null, connect() {}, disconnect() {} }; }
+      createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
+      resume() { return new Promise<void>(() => {}); }
+      close = close;
+    });
+    const lost = vi.fn();
+    const pending = startRecording(undefined, undefined, { onDeviceLost: lost });
+    await vi.waitFor(() => expect(installed).toHaveBeenCalledWith("ended", expect.any(Function)));
+    first.dispatchEvent(new Event("ended"));
+    await expect(pending).rejects.toThrow(/микрофон отключился/);
+    expect(lost).toHaveBeenCalledOnce();
+    expect(first.stop).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("дорожка, уже оборванная при выдаче, не начинает запись", async () => {
+    stubAudioContext(16000); const first = track(); first.readyState = "ended"; devices(first);
+    const lost = vi.fn();
+    await expect(startRecording(undefined, undefined, { onDeviceLost: lost })).rejects.toThrow(/микрофон отключился/);
+    expect(lost).toHaveBeenCalledOnce();
+    expect(first.stop).toHaveBeenCalledOnce();
+  });
+});

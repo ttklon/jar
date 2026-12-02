@@ -21,7 +21,6 @@ import { bandEnergy, classify, createHistory } from "./voiceActivity";
 import { listen, speechSupported, stopSpeaking, type Voice } from "./voice";
 import { inputDevices } from "./recorder";
 import { saySwitch, switchTo } from "./micSwitch";
-import { say as sayDrop } from "./micDrop";
 import { hint as dictHint, sayHint } from "./dictHint";
 import { KNOWN } from "./context";
 import { record as recordBarge, settleAfter as settleBarge } from "./bargeMeasure";
@@ -154,11 +153,6 @@ export function useVoice(options: VoiceOptions): VoiceControl {
   const activeRef = useRef(false);
   /** Микрофон, с которым работали в прошлый раз (шаг 54). */
   const deviceId = useRef<string | null>(null);
-  /** Сколько успели записать и что уже сказано — для обрыва (шаг 55). */
-  const droppedMs = useRef(0);
-  const droppedBefore = useRef<string | undefined>(undefined);
-  /** Когда начали писать: длительность обрыва считается по часам (шаг 55). */
-  const startedAt = useRef(0);
   // ASR is an input trust boundary: a superseded/cancelled capture must never
   // deliver text (and therefore a task), even if the native request finishes later.
   const pending = useRef(false);
@@ -235,6 +229,17 @@ export function useVoice(options: VoiceOptions): VoiceControl {
     setListening(false);
   }, [clearGrace]);
 
+  // Потеря входного трека не является тишиной: отменяем фразу, закрываем
+  // захват и не отправляем частичную запись в распознавание.
+  const deviceLost = useCallback((session: number) => {
+    if (generation.current !== session || !activeRef.current || !permission.current.enabled) return;
+    invalidate();
+    recorderRef.current = null;
+    setSpeaking(false);
+    finish();
+    callbacks.current.onError("микрофон отключился во время записи — текущая фраза не отправлена. Проверьте устройство и попробуйте снова.");
+  }, [finish, invalidate]);
+
   /**
    * Цикл «фраза за фразой»: запись → `vad` находит начало и конец → разбор → снова запись.
    *
@@ -249,10 +254,12 @@ export function useVoice(options: VoiceOptions): VoiceControl {
     const session = generation.current;
     const signal = capture.current?.signal;
     const valid = () => generation.current === session && permission.current.enabled;
+    let activeSegment = 0;
 
     const run = () => {
       if (!valid() || !activeRef.current) return;
       const phrase = ++utterance.current;
+      const segment = ++activeSegment;
       const wanted = () => valid() && utterance.current === phrase;
       discardRef.current = false;
 
@@ -303,9 +310,6 @@ export function useVoice(options: VoiceOptions): VoiceControl {
             if (!wanted() || text === null) return;
             const said = text.trim();
             if (said.length > 0) {
-              // Запомним сказанное: если следующая запись оборвётся, «продолжите»
-              // должно дописывать к этой фразе (шаг 55).
-              droppedBefore.current = said;
               callbacks.current.onText(said);
               return;
             }
@@ -314,15 +318,12 @@ export function useVoice(options: VoiceOptions): VoiceControl {
           })
           .catch((error: unknown) => {
             if (!wanted()) return;
-            // Шаг 55: здесь и происходит настоящий обрыв — выдернули гарнитуру,
-            // система отобрала микрофон. Сказать «NotReadableError» значит
-            // отправить человека разбираться самому, хотя он говорил и ждёт,
-            // что его услышали.
+            // Ошибка могла возникнуть и в распознавании; не обещаем, что
+            // обрывок сохранён или будет разобран.
             const message = error instanceof Error ? error.message : String(error);
-            const recordedMs = startedAt.current > 0 ? Date.now() - startedAt.current : 0;
             callbacks.current.onError(
               /notreadable|track|ended|disconnect|device/i.test(message)
-                ? sayDrop({ recordedMs, before: droppedBefore.current })
+                ? "запись или распознавание прервались — фраза не получена. Проверьте микрофон и попробуйте снова."
                 : message,
             );
           })
@@ -348,8 +349,6 @@ export function useVoice(options: VoiceOptions): VoiceControl {
       const levels = createHistory(12);
       let noiseRun = 0;
 
-      // Шаг 55: часы и «что уже сказано» — для ответа на обрыв.
-      startedAt.current = Date.now();
       startRecording(undefined, (frame, sampleRate) => {
         if (!valid() || ended) return false;
         if (!vad) {
@@ -393,7 +392,7 @@ export function useVoice(options: VoiceOptions): VoiceControl {
         }
 
         return true;
-      }, { signal })
+      }, { signal, onDeviceLost: () => { if (valid() && activeSegment === segment) deviceLost(session); } })
         .then((opened) => {
           if (!valid()) {
             void opened.stop().catch(() => undefined);
@@ -435,7 +434,7 @@ export function useVoice(options: VoiceOptions): VoiceControl {
     }
 
     run();
-  }, [finish, invalidate, setPending, transcribe]);
+  }, [deviceLost, finish, invalidate, setPending, transcribe]);
 
   const start = useCallback(() => {
     // Засечка «человек заговорил» — до всего остального (шаг 80). Обещание
@@ -493,11 +492,7 @@ export function useVoice(options: VoiceOptions): VoiceControl {
     if (engine) {
       // Свой движок: пишем звук, распознаём после отпускания. Разрешение на микрофон
       // спрашивается здесь же, и отказ должен быть слышен, а не проглочен.
-      // Шаг 55: запомним, когда начали и что уже сказано, — если запись
-      // оборвётся, будет чем ответить вместо технической ошибки.
-      droppedMs.current = 0;
-      startedAt.current = Date.now();
-      startRecording(undefined, undefined, { signal })
+      startRecording(undefined, undefined, { signal, onDeviceLost: () => deviceLost(session) })
         .then((recorder) => {
           if (!valid() || !activeRef.current) {
             // Отпустили раньше, чем открылся микрофон: не держим его включённым.
@@ -534,7 +529,7 @@ export function useVoice(options: VoiceOptions): VoiceControl {
         if (valid() && heardRef.current) finish();
       },
     });
-  }, [finish, invalidate, listenSegments]);
+  }, [deviceLost, finish, invalidate, listenSegments]);
 
   const stop = useCallback(() => {
     if (!activeRef.current) return;
@@ -588,22 +583,16 @@ export function useVoice(options: VoiceOptions): VoiceControl {
             callbacks.current.onError(callbacks.current.nothingHeard);
             return;
           }
-          droppedBefore.current = text.trim();
           callbacks.current.onText(text.trim());
         })
         .catch((error: unknown) => {
           if (!valid()) return;
-          // Шаг 55: обрыв записи — не потеря. Микрофон могли выдернуть или
-          // система отобрать его; то, что человек уже сказал, принадлежит ему.
-          // Говорим, что случилось и что делать, а не показываем техническую
-          // ошибку: «NotReadableError» человеку не помогает.
+          // Ошибка могла возникнуть при записи или распознавании. Не заявляем,
+          // что фрагмент сохранён или что он будет обработан.
           const message = error instanceof Error ? error.message : String(error);
-          // Сколько успели — по часам, а не догадкой: человек помнит, сколько он
-          // говорил, и цифра должна совпадать с его ощущением.
-          const recordedMs = startedAt.current > 0 ? Date.now() - startedAt.current : droppedMs.current;
           callbacks.current.onError(
             /notreadable|track|ended|disconnect|abort|device/i.test(message)
-              ? sayDrop({ recordedMs, before: droppedBefore.current })
+              ? "запись или распознавание прервались — фраза не получена. Проверьте микрофон и попробуйте снова."
               : message,
           );
         })
