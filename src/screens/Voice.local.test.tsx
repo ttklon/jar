@@ -367,9 +367,9 @@ describe("локальное распознавание на экране", () =
 
     // Человек узнаёт о прерванном деле сразу, а не по тишине.
     expect(await screen.findByText(/Прошлый запуск прервал одно дело/)).toBeTruthy();
-    expect(screen.getByText(/продолжается с того шага/)).toBeTruthy();
+    expect(screen.getByText(/действие могло выполниться до сбоя/)).toBeTruthy();
     // И решает сам: оба выхода настоящие, ни один не происходит молча.
-    expect(screen.getByRole("button", { name: "Продолжить" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Понятно" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Убрать из очереди" })).toBeTruthy();
   });
 

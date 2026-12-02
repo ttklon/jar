@@ -240,6 +240,15 @@ pub fn stopped_before(position: usize, cancelled: bool) -> Option<String> {
     Some(format!("отменено человеком: шаг {position} не начинался"))
 }
 
+/// D-089: номер шага без связанного плана и проверки результата не разрешает
+/// пропуск действий, даже если его прислал вызывающий код.
+pub fn verified_start(from_step: Option<usize>) -> Result<usize, String> {
+    if from_step.unwrap_or(1) > 1 {
+        return Err("продолжение по номеру шага недоступно: проверьте прежний план и изменения перед повтором".to_string());
+    }
+    Ok(1)
+}
+
 /// С какого шага продолжать после остановки — числом, а не догадкой.
 ///
 /// Вход — статусы шагов этого запуска (`ok`, `failed`, `cancelled`, `skipped`) и
@@ -1066,6 +1075,16 @@ mod tests {
         )
         .expect_err("пустой ответ");
         assert!(error.contains("пустой"), "{error}");
+    }
+
+    /// D-089: старый номер не доказывает совпадение планов.
+    #[test]
+    fn unverified_resume_never_skips_a_step() {
+        assert_eq!(verified_start(None).unwrap(), 1);
+        assert_eq!(verified_start(Some(1)).unwrap(), 1);
+        assert_eq!(verified_start(Some(0)).unwrap(), 1);
+        assert!(verified_start(Some(2)).is_err());
+        assert!(verified_start(Some(usize::MAX)).is_err());
     }
 
     #[test]

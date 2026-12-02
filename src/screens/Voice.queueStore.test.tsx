@@ -87,6 +87,20 @@ describe("очередь дел на диске", () => {
     await waitFor(() => expect(screen.getByText(/прервано перезапуском/)).toBeTruthy());
   });
 
+  // D-090: восстановленная очередь не теряется при работе с ней до запуска.
+  it("убирает только прерванное дело и сохраняет остальные", async () => {
+    stored([{ id: "a", goal: "прерванное", state: "running", note: "" }, { id: "b", goal: "ожидающее", state: "waiting", note: "" }]);
+    render(<Voice onOpen={() => {}} />);
+    await screen.findByText(/Прошлый запуск прервал одно дело/);
+    fireEvent.click(screen.getByRole("button", { name: "Убрать из очереди" }));
+    expect(screen.queryByText(/прервано перезапуском/)).toBeNull();
+    expect(screen.getByText(/ожидающее/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "новое дело" } });
+    fireEvent.click(screen.getByRole("button", { name: "В очередь" }));
+    expect(screen.getByText(/ожидающее/)).toBeTruthy();
+    expect(screen.getByText(/новое дело/)).toBeTruthy();
+  });
+
   it("битый файл не мешает открыть экран", async () => {
     localStorage.setItem(KEY, "{это не json");
 
@@ -117,7 +131,8 @@ describe("очередь дел на диске", () => {
 });
 
 describe("продолжение прерванного дела", () => {
-  it("дело, прерванное на шаге 3, при возврате обещает продолжить с шага 3", async () => {
+  // D-089: прерванный план не продолжается только по сохранённому номеру.
+  it("прерванный запуск ждёт проверки и не обещает продолжения", async () => {
     localStorage.setItem(
       KEY,
       JSON.stringify([
@@ -133,7 +148,12 @@ describe("продолжение прерванного дела", () => {
 
     render(<Voice onOpen={() => {}} />);
 
-    // Видно ДО запуска точное место продолжения — а не «продолжу заново».
-    expect(await screen.findByText(/первые 2 шага уже сделаны: продолжу с шага 3/)).toBeTruthy();
+    expect(await screen.findByText(/раньше был сохранён номер шага 3/)).toBeTruthy();
+    expect(screen.getByText(/результат не подтверждён/)).toBeTruthy();
+    expect(screen.queryByText(/уже сделаны: продолжу/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Понятно" }));
+    fireEvent.click(screen.getByRole("button", { name: "Взять в руки" }));
+    expect(screen.getByText(/прервано перезапуском/)).toBeTruthy();
+    expect(screen.getAllByText(/результат прерванного действия неизвестен/).length).toBeGreaterThan(0);
   });
 });

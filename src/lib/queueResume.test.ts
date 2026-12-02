@@ -53,7 +53,8 @@ describe("точка продолжения переживает закрыти�
     };
   };
 
-  it("после перезапуска пометка говорит «с шага 3», а не «заново»", () => {
+  // D-089: сохранённый номер — не доказательство совпадения планов.
+  it("после перезапуска номер сохранён, но дело ждёт проверки", () => {
     const memory = store();
     memory.setItem(
       KEY,
@@ -64,18 +65,17 @@ describe("точка продолжения переживает закрыти�
 
     const { items } = load(memory);
     const first = items[0]!;
-    expect(first.state).toBe("waiting");
+    expect(first.state).toBe("held");
     expect(first.resumeAt).toBe(3);
-    // Обещание в тексте совпадает с делом: продолжаю с шага, а не заново.
-    expect(first.note).toContain("с шага 3");
-    expect(first.note).not.toContain("заново");
+    expect(first.note).toContain("результат не подтверждён");
   });
 
-  it("без точки продолжения пометка честно говорит «заново»", () => {
+  it("без точки результат тоже неизвестен, автоматического повтора нет", () => {
     const memory = store();
     memory.setItem(KEY, JSON.stringify([{ id: "a", goal: "дело", state: "running", note: "" }]));
 
     const { items } = load(memory);
-    expect(items[0]!.note).toContain("заново");
+    expect(items[0]!.state).toBe("held");
+    expect(items[0]!.note).toContain("результат не подтверждён");
   });
 });

@@ -366,8 +366,8 @@ export function checkPlan(json: string): Promise<PlanCheck> {
 }
 
 /**
- * Где остановился прерванный запуск этой цели (шаг 141). `null` — запуск
- * закончился сам или его не было: продолжать нечего.
+ * Проверить, есть ли незавершённый запуск с этой целью. `null` — не найден;
+ * при найденном запуске или ошибке чтения ядро возвращает ошибку.
  */
 export function planCheckpoint(goal: string, total: number): Promise<number | null> {
   return invoke<number | null>("plan_checkpoint", { goal, total });

@@ -20,6 +20,7 @@ const state = {
   micError: false,
   queueSimulation: false,
   checkpointError: false,
+  checkpointPoint: null as number | null,
   unknown: [] as string[],
 };
 let activeRequest: string | null = null;
@@ -86,7 +87,7 @@ mockIPC((command, payload) => {
     case "cancel_tool": return;
     case "plan_checkpoint":
       if (state.checkpointError) throw new Error("SIMULATED database read failure");
-      return null;
+      return state.checkpointPoint;
     case "run_plan": return { goal: "simulation", steps: [], stopped: "simulation: no real plan", run_id: null, sight: null, resume_at: null, ask_on_resume: null };
     case "say": return "";
     case "smoke_check": return { ok: false, answer: null, model: null, port: null, note: "simulation: no real model" };

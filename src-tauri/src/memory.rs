@@ -28,6 +28,8 @@ pub enum MemoryError {
     Open(#[from] rusqlite::Error),
     #[error("путь базы не создан: {0}")]
     Path(String),
+    #[error("найден незавершённый запуск: его план и результат последнего действия нельзя безопасно подтвердить; проверьте историю и изменения перед повтором")]
+    RecoveryUncertain,
     /// Файл открылся, но база внутри битая. Отдельная ошибка, потому что действие
     /// человека другое: не «проверьте путь», а «база повреждена, вот копия».
     #[error("база повреждена: {0}")]
@@ -295,33 +297,14 @@ impl Memory {
         Ok(runs)
     }
 
-    /// Где остановился прерванный запуск этой цели, если он был.
+    /// Проверить, есть ли незавершённый запуск с той же целью.
     ///
-    /// Шаг 141: чекпойнт уже писался — `add_step` вызывается **после каждого
-    /// шага**, и шаги на диске есть. Но свести их обратно к «продолжать с шага N»
-    /// было некому: правило `plan::resume_from` лежало рядом неиспользованным, а
-    /// экран узнавал точку только из `resume_at`, который ядро отдаёт в отчёте
-    /// об **остановившемся** плане. Убитый посреди шага процесс отчёта не
-    /// отдаёт вовсе — и дело начиналось заново, хотя всё нужное уже лежало в
-    /// базе.
-    ///
-    /// Что считается чекпойнтом: последний запуск с этой целью, у которого нет
-    /// `finished_ms` (то есть он не дошёл до конца), и у которого есть шаги.
-    /// `finished_ms` пишется только при нормальном завершении, поэтому
-    /// отсутствие — честный признак «процесс не дошёл до конца», а не догадка
-    /// по времени.
-    ///
-    /// `total` — сколько шагов в плане. Его знает вызывающий: план у него на
-    /// руках. Здесь он нужен потому, что по одним записанным шагам «всё
-    /// сделано» не отличить от «прервались на последнем записанном»: если
-    /// процесс убит после шага 3 из 7, записано три `ok`, и без общего числа
-    /// это выглядело бы как «план пройден целиком».
-    pub fn checkpoint_for(&self, goal: &str, total: usize) -> Result<Option<usize>, MemoryError> {
+    /// По одной цели и записанным после выполнения шагам нельзя доказать, что
+    /// новый план совпадает со старым, или что текущий шаг не изменил мир до
+    /// сбоя. Поэтому любой незавершённый запуск требует проверки человеком.
+    /// `total` остаётся в API для совместимости, но не доказывает идентичность.
+    pub fn checkpoint_for(&self, goal: &str, _total: usize) -> Result<Option<usize>, MemoryError> {
         let conn = self.lock();
-        // Ищем по цели, а не «последний незакрытый вообще»: если после
-        // прерванного дела шло другое, оно тоже незакрыто, и брать его значило
-        // бы никогда не находить первый. Цель сверяем словами — одну и ту же
-        // фразу человека и его же прерванное дело связывает именно она.
         let run_id: Option<i64> = {
             let mut statement = conn.prepare(
                 "SELECT id FROM runs
@@ -332,22 +315,12 @@ impl Memory {
                 .query_row(params![goal], |row| row.get(0))
                 .optional()?
         };
-
         let Some(run_id) = run_id else {
             return Ok(None);
         };
-        let steps = steps_for(&conn, run_id)?;
-        if steps.is_empty() {
-            return Ok(None);
-        }
-        // Статусы в том виде, в каком их понимает правило: `ok` — сделано,
-        // всё остальное — нет. `skipped` здесь не встречается: он появляется
-        // при продолжении, а это как раз продолжение.
-        let statuses: Vec<&str> = steps
-            .iter()
-            .map(|step| if step.ok { "ok" } else { "failed" })
-            .collect();
-        Ok(crate::plan::resume_from(&statuses, total))
+        // Сохраняем различие ошибок чтения и неизвестного результата запуска.
+        let _ = steps_for(&conn, run_id)?;
+        Err(MemoryError::RecoveryUncertain)
     }
 
     /// Ищет прошлые запуски по словам: «что я делал с этой папкой?».
@@ -702,37 +675,35 @@ mod tests {
         (memory, dir)
     }
 
-    /// Шаг 141: чекпойнт восстанавливается из шагов, записанных на диск.
-    ///
-    /// Главный случай: процесс убили на шаге 4, отчёта нет, но шаги 1–3 уже
-    /// записаны. Дело должно продолжиться с четвёртого, а не с первого: первый
-    /// шаг, скорее всего, создаёт папку, и второй раз он её «создаст» поверх.
+    /// D-089: незавершённый запуск не является безопасной точкой продолжения,
+    /// даже при совпадении числа записанных шагов или их полном отсутствии.
     #[test]
-    fn a_killed_run_resumes_from_the_step_that_did_not_finish() {
-        let (memory, dir) = temp_memory("checkpoint");
+    fn unfinished_run_requires_review_even_if_steps_were_recorded() {
+        let (memory, dir) = temp_memory("checkpoint-uncertain");
         let run = memory
             .start_run_in("plan", "Разбери загрузки", "сессия")
-            .expect("запуск начат");
-
-        // Три шага сделаны, четвёртый не записан: процесс убит на нём.
+            .unwrap();
+        assert!(matches!(
+            memory.checkpoint_for("Разбери загрузки", 7),
+            Err(MemoryError::RecoveryUncertain)
+        ));
         for position in 1..=3 {
             memory
                 .add_step(run, position, "files|найти|файл", true, "", "ok")
-                .expect("шаг записан");
+                .unwrap();
         }
-
-        // План из семи шагов: продолжать с четвёртого, и «всё сделано» — не наш случай.
-        assert_eq!(
-            memory.checkpoint_for("Разбери загрузки", 7).unwrap(),
-            Some(4)
-        );
-
-        // Чужая цель не подхватывает чужой чекпойнт: сверяем словами.
+        assert!(matches!(
+            memory.checkpoint_for("Разбери загрузки", 7),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        assert!(matches!(
+            memory.checkpoint_for("Разбери загрузки", 3),
+            Err(MemoryError::RecoveryUncertain)
+        ));
         assert_eq!(memory.checkpoint_for("другое дело", 7).unwrap(), None);
-
-        // А если план кончился — продолжать нечего, и притворяться незачем.
-        assert_eq!(memory.checkpoint_for("Разбери загрузки", 3).unwrap(), None);
-
+        memory.finish_run(run, "ok").unwrap();
+        assert_eq!(memory.checkpoint_for("Разбери загрузки", 7).unwrap(), None);
+        drop(memory);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -763,6 +734,32 @@ mod tests {
         assert!(memory.checkpoint_for("цель", 2).is_err());
         memory.lock().execute_batch("DROP TABLE steps;").unwrap();
         assert!(memory.checkpoint_for("цель", 2).is_err());
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-089: искусственный отказ записи запуска и результата шага не должен
+    /// представляться успешной записью; незавершённый запуск требует проверки.
+    #[test]
+    fn plan_run_and_step_write_errors_remain_visible() {
+        let (memory, dir) = temp_memory("plan-write-failures");
+        memory.lock().execute_batch(
+            "CREATE TRIGGER refuse_run BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'no run'); END;"
+        ).unwrap();
+        assert!(memory.start_run_in("plan", "цель", "сессия").is_err());
+        memory
+            .lock()
+            .execute_batch("DROP TRIGGER refuse_run;")
+            .unwrap();
+        let run = memory.start_run_in("plan", "цель", "сессия").unwrap();
+        memory.lock().execute_batch(
+            "CREATE TRIGGER refuse_step BEFORE INSERT ON steps BEGIN SELECT RAISE(ABORT, 'no step'); END;"
+        ).unwrap();
+        assert!(memory.add_step(run, 1, "test", true, "", "ok").is_err());
+        assert!(matches!(
+            memory.checkpoint_for("цель", 1),
+            Err(MemoryError::RecoveryUncertain)
+        ));
         drop(memory);
         let _ = std::fs::remove_dir_all(&dir);
     }

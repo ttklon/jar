@@ -3466,26 +3466,9 @@ pub struct PlanReport {
     pub ask_on_resume: Option<usize>,
 }
 
-/// Запускает план шаг за шагом. `approved` — номера шагов, которые человек разрешил
-/// (с единицы): шаг с риском выше чтения без разрешения не запускается, и это
-/// решается *до* первого шага, чтобы план не останавливался на середине.
-///
-/// Шаги идут по порядку и без параллельности: план — это последовательность, а не
-/// набор. Ошибка шага останавливает план: продолжать после неудачи значит делать
-/// следующий шаг на неверных данных.
-///
-/// `from_step` — с какого шага продолжать (с единицы), `None` — с первого. Зачем
-/// это нужно: дело, прерванное на третьем шаге (закрыли окно, выключили питание,
-/// упал движок), при возврате к нему не должно начинаться заново. Первые два шага
-/// уже сделаны, и повторять их значит, например, второй раз создать папку или
-/// второй раз удалить то же самое. Продолжение с места остановки — не удобство, а
-/// честность.
-/// Где остановился прерванный запуск этой цели (шаг 141).
-///
-/// Нужна потому, что `run_plan` отдаёт `resume_at` только когда план
-/// **остановился сам**. Убитый процесс отчёта не отдаёт, а шаги после каждого
-/// шага уже записаны на диск — значит, ответ есть, его просто никто не
-/// спрашивал. `total` приходит от экрана: план у него на руках.
+/// Не возвращает автоматическую точку для незавершённого запуска: по цели и
+/// результатам шагов нельзя доказать идентичность плана и отсутствие побочных
+/// эффектов в момент сбоя. Ошибка требует проверки человеком.
 #[tauri::command]
 pub async fn plan_checkpoint(
     state: State<'_, AppState>,
@@ -3509,7 +3492,7 @@ pub async fn run_plan(
     let inner = Arc::clone(&state.inner);
     let plan = plan::parse(&json)?;
 
-    let resume_at = from_step.unwrap_or(1).max(1);
+    let resume_at = plan::verified_start(from_step)?;
     if resume_at > plan.steps.len() && !plan.steps.is_empty() {
         return Err(format!(
             "продолжать не с чего: в плане {} шагов, а просят начать с {resume_at}",
@@ -3534,7 +3517,11 @@ pub async fn run_plan(
     let session = undo::current()
         .map(|j| j.session().to_string())
         .unwrap_or_default();
-    let run_id = inner.memory.start_run_in("plan", &plan.goal, &session).ok();
+    // Не выполнять внешние действия, если запись запуска не создана.
+    let run_id = inner
+        .memory
+        .start_run_in("plan", &plan.goal, &session)
+        .map_err(|error| format!("план не запущен: не удалось записать запуск: {error}"))?;
     inner.cancel.store(false, Ordering::Relaxed);
 
     // Если план трогает чужое окно, снимаем экран до работы: иначе после работы не с чем
@@ -3668,16 +3655,18 @@ pub async fn run_plan(
             },
         );
 
-        if let Some(run_id) = run_id {
-            let _ = inner.memory.add_step(
-                run_id,
-                position as i64,
-                &key,
-                outcome.ok,
-                &outcome.reason,
-                outcome.evidence.kind(),
-            );
-        }
+        // Действие уже могло изменить внешний мир. При отказе записи нельзя
+        // продолжать другие шаги или заявлять, что текущий не выполнялся.
+        inner.memory.add_step(
+            run_id,
+            position as i64,
+            &key,
+            outcome.ok,
+            &outcome.reason,
+            outcome.evidence.kind(),
+        ).map_err(|error| format!(
+            "шаг {position} мог изменить данные, но его итог не записан: {error}; проверьте результат перед повтором"
+        ))?;
 
         steps.push(PlanStepRun {
             position,
@@ -3698,10 +3687,10 @@ pub async fn run_plan(
         }
     }
 
-    if let Some(run_id) = run_id {
-        let summary = if stopped.is_some() { "stopped" } else { "ok" };
-        let _ = inner.memory.finish_run(run_id, summary);
-    }
+    let summary = if stopped.is_some() { "stopped" } else { "ok" };
+    inner.memory.finish_run(run_id, summary).map_err(|error| format!(
+        "план мог изменить данные, но итог запуска не подтверждён: {error}; проверьте результат перед повтором"
+    ))?;
 
     // Итог по экрану — не «задача выполнена», а «вот что видно». Приложение не знает,
     // чего хотел человек, и притворяться, что знает, здесь особенно дорого.
@@ -3758,7 +3747,7 @@ pub async fn run_plan(
         goal: plan.goal.clone(),
         steps,
         stopped,
-        run_id,
+        run_id: Some(run_id),
         sight,
         resume_at,
         ask_on_resume,

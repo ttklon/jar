@@ -909,7 +909,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   const [queueOn, setQueueOn] = useState(false);
   /** Почему очередь стоит — словами, а не пустым местом. */
   const [queueIdle, setQueueIdle] = useState<string | null>(null);
-  const queueRef = useRef<QueueItem[]>([]);
+  const queueRef = useRef<QueueItem[]>(restored.items);
   const queueStopRef = useRef(false);
   const queueRunningRef = useRef(false);
   /**
@@ -1496,18 +1496,19 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           // Ошибку не глотаем в `null`: «ядро не ответило» и «ядро ответило отказом» —
           // разные причины, и человеку нужна настоящая. При этом исключение здесь не
           // должно оставлять дело в «идёт»: именно так очередь вставала навсегда.
-          // Точка продолжения — из самого дела: если прошлый запуск остановился на
-          // третьем шаге, начинаем с третьего. Начало заново значило бы второй раз
-          // создать папку или второй раз удалить файл.
-          // Точка продолжения: сначала из самого дела, а если её там нет —
-          // из памяти (шаг 141). Дело может быть новым, но с той же целью:
-          // прошлый запуск убийством процесса остановился на шаге 3 и отчёта не
-          // отдал, зато шаги уже лежали на диске. Без этого вопроса дело
-          // начиналось бы заново — то есть второй раз создавало папку.
+          // Ни сохранённый номер, ни незавершённая запись не доказывают,
+          // что новый план совпадает со старым и внешний эффект известен.
           const fromPlan = queueRef.current.find((entry) => entry.id === item.id)?.resumeAt;
           let resume: number | undefined;
           try {
-            resume = fromPlan ?? (await planCheckpoint(item.goal, check.plan.steps.length)) ?? undefined;
+            if (fromPlan !== undefined) {
+              throw new Error("сохранённый номер шага не подтверждает совпадение планов и результат действия");
+            }
+            const point = await planCheckpoint(check.plan.goal, check.plan.steps.length);
+            if (point !== null) {
+              throw new Error("найдена точка, но совпадение планов и результат действия не подтверждены");
+            }
+            resume = undefined;
           } catch (reason: unknown) {
             if (queueStopRef.current || (item.origin && stoppedGoalsRef.current.has(item.origin))) {
               mine((current) => setState(current, item.id, "stopped", "остановлено вами: запуск не начинался"));
@@ -1531,15 +1532,14 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
             report = await runPlan(JSON.stringify(check.plan), [], resume);
           } catch (reason: unknown) {
             const message = reason instanceof Error ? reason.message : String(reason);
-            mine((current) =>
-              setState(current, item.id, "failed", `запуск прервался: ${message}`),
-            );
-            outcome = { completed: 0, steps: 0, stopped: message };
+            mine((current) => stopRemaining(setState(current, item.id, "failed",
+              `запуск прервался: ${message}. Действие могло изменить данные; проверьте результат перед повтором.`)));
+            queueStopRef.current = true;
             return;
           }
           if (!report) {
-            mine((current) => setState(current, item.id, "failed", "запуск не состоялся: ядро не ответило"));
-            outcome = { completed: 0, steps: 0, stopped: "ядро не ответило" };
+            mine((current) => stopRemaining(setState(current, item.id, "failed", "ядро не ответило: результат неизвестен, проверьте изменения перед повтором")));
+            queueStopRef.current = true;
             return;
           }
 
@@ -1553,13 +1553,19 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
             return;
           }
 
-          // Остановились — запоминаем, где именно: при повторе и после перезапуска
-          // дело продолжается с этого шага, а не с начала.
+          // Номер из отчёта — подсказка для проверки, а не разрешение
+          // автоматически продолжить новый план с той же позиции.
           if (report.resume_at && report.resume_at > 1) {
             mine((current) => setResumeAt(current, item.id, report.resume_at));
           }
 
           const completed = report.steps.filter((step) => step.status === "ok").length;
+          if (report.steps.some((step) => step.status === "failed" || step.status === "cancelled")) {
+            mine((current) => stopRemaining(setState(current, item.id, "failed",
+              `шаг прервался: ${report.stopped}. Изменения могли произойти; проверьте результат перед повтором.`)));
+            queueStopRef.current = true;
+            return;
+          }
 
           // Сказал «стоп» — второй раз не пробуем: это уже не помощь, а спорт.
           const verdict = queueStopRef.current
@@ -6756,11 +6762,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
               size="small"
               appearance="primary"
               onClick={() => {
-                // Продолжить — значит вернуть прерванные дела в работу. Дела
-                // сами не начнутся, поэтому здесь только разрешение; очередь
-                // берёт их по обычным правилам, с точки продолжения.
+                // Только закрываем предупреждение, ничего не запускаем.
                 setInterrupted(0);
-                setQueueOn(true);
               }}
             >
               {voice.interruptedGo}
@@ -6772,7 +6775,9 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
                 setInterrupted(0);
                 // Убрать — убрать именно прерванные: остальные дела человека не
                 // трогаем, они его, а не наши.
-                setQueue((current) => current.filter((item) => !item.note?.startsWith("прервано перезапуском")));
+                const next = queueRef.current.filter((item) => !item.note?.startsWith("прервано перезапуском"));
+                queueRef.current = next;
+                setQueue(next);
               }}
             >
               {voice.interruptedDrop}
@@ -6831,11 +6836,14 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
                   size="small"
                   appearance="subtle"
                   onClick={() => {
-                    const next = revive(queueRef.current, item.id);
+                    const uncertain = item.note.startsWith("прервано перезапуском");
+                    const next = uncertain ? queueRef.current : revive(queueRef.current, item.id);
                     queueRef.current = next;
                     setQueue(next);
                     setText(item.goal);
-                    setSpoken(voice.queueRevived(item.goal));
+                    setSpoken(uncertain
+                      ? "Проверьте историю и изменения перед повтором: результат прерванного действия неизвестен."
+                      : voice.queueRevived(item.goal));
                     setQueueIdle(null);
                   }}
                 >

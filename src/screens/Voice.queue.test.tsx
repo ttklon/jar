@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   cancelTool,
@@ -122,6 +122,7 @@ const needsWord = {
   ],
 };
 
+beforeEach(() => localStorage.clear());
 afterEach(() => {
   cleanup();
   // Пауза — общая на файл: иначе тест о паузе оставил бы её следующему.
@@ -402,8 +403,8 @@ describe("очередь дел на экране", () => {
     expect(runPlan).not.toHaveBeenCalled(); expect(think).not.toHaveBeenCalled();
   });
 
-  // D-087: найденная точка передаётся в ядро; null по-прежнему разрешает первый шаг.
-  it.each([null, 2])("точка памяти %s корректно передаётся плану", async (point) => {
+  // D-089: даже число из старого ядра не считается совпадением плана.
+  it.each([null, 2])("ответ памяти %s не приводит к неподтверждённому пропуску", async (point) => {
     const plan = { ...safePlan, plan: { ...safePlan.plan, steps: [safePlan.plan.steps[0], safePlan.plan.steps[0]] } };
     vi.mocked(draftPlan).mockResolvedValue(plan as never);
     vi.mocked(planCheckpoint).mockResolvedValue(point);
@@ -411,8 +412,24 @@ describe("очередь дел на экране", () => {
     render(<Voice onOpen={() => {}} />);
     await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
     addToQueue("убавить громкость"); fireEvent.click(screen.getByText("Работать без меня"));
-    await waitFor(() => expect(runPlan).toHaveBeenCalledWith(JSON.stringify(plan.plan), [], point ?? undefined));
-    expect(planCheckpoint).toHaveBeenCalledWith("убавить громкость", 2);
+    if (point === null) {
+      await waitFor(() => expect(runPlan).toHaveBeenCalledWith(JSON.stringify(plan.plan), [], undefined));
+    } else {
+      await screen.findByText(/совпадение планов и результат действия не подтверждены/);
+      expect(runPlan).not.toHaveBeenCalled();
+    }
+    expect(planCheckpoint).toHaveBeenCalledWith(plan.plan.goal, 2);
+  });
+
+  // D-089: неуспех шага не доказывает отсутствие побочного эффекта.
+  it.each(["failed", "cancelled"])("%s шаг не запускается повторно автоматически", async (status) => {
+    vi.mocked(draftPlan).mockResolvedValue(safePlan as never);
+    vi.mocked(runPlan).mockResolvedValue({ goal: "убавить громкость", steps: [{ position: 1, registry: "test", status }], stopped: "ошибка шага", run_id: 1 } as never);
+    render(<Voice onOpen={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
+    addToQueue("убавить громкость"); fireEvent.click(screen.getByText("Работать без меня"));
+    await screen.findByText(/Изменения могли произойти/);
+    expect(runPlan).toHaveBeenCalledTimes(1); expect(think).not.toHaveBeenCalled();
   });
 
   // D-088: стоп при ожидании памяти отменяет ещё не начатый запуск, даже с поздним ответом.
@@ -843,7 +860,7 @@ describe("очередь дел на экране", () => {
     addToQueue("убавить громкость");
     fireEvent.click(screen.getByText("Работать без меня"));
 
-    await waitFor(() => expect(screen.getByText(/1 шаг уже сделано — второй прогон/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Изменения могли произойти/)).toBeTruthy());
     expect(vi.mocked(runPlan)).toHaveBeenCalledTimes(1);
   });
 

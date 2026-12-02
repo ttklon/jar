@@ -46,8 +46,9 @@ describe("очередь дел на диске", () => {
     const { items, interrupted } = load(store);
     expect(interrupted).toBe(1);
     // Процесса уже нет: считать, что дело бежит, значит врать.
-    expect(items[0]?.state).toBe("waiting");
+    expect(items[0]?.state).toBe("held");
     expect(items[0]?.note).toContain("перезапуск");
+    expect(items[0]?.note).toContain("результат не подтверждён");
     // Остальные не тронуты.
     expect(items[1]?.state).toBe("waiting");
   });
