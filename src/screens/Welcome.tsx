@@ -1,9 +1,9 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useState } from "react";
 import { Button, Input, makeStyles, Text, tokens } from "@fluentui/react-components";
 import { ReadinessCard } from "../components/ReadinessCard";
 import { welcome } from "../i18n/ru";
 import { cleanName, readName, saveName } from "../lib/person";
-import { checkFirstRun, summarizeFirstRun } from "../lib/firstRunCheck";
+import { checkFirstRun, summarizeFirstRun, type StepVerdict } from "../lib/firstRunCheck";
 import { groups as starterGroups, phrases as starterPhrases } from "../lib/starterPage";
 import { limits } from "../lib/whatItDoesnt";
 
@@ -85,9 +85,17 @@ export function Welcome({
   const [name, setName] = useState(() => readName());
   const [nameSaveFailed, setNameSaveFailed] = useState(false);
   const nameStatusId = useId();
-  const persistName = (value: string) => setNameSaveFailed(!saveName(value));
-  // Проверка пути первого запуска (шаг 27): что осталось непройденным.
-  const firstRun = useMemo(() => summarizeFirstRun(checkFirstRun()), []);
+  // Это снимок отметок, а не подтверждение выполненных действий.
+  const [firstRunVerdicts, setFirstRunVerdicts] = useState<StepVerdict[]>(() => checkFirstRun());
+  const refreshFirstRun = () => setFirstRunVerdicts(checkFirstRun());
+  const persistName = (value: string) => {
+    setNameSaveFailed(!saveName(value));
+    refreshFirstRun();
+  };
+  const firstRun = summarizeFirstRun(firstRunVerdicts);
+  const missing = firstRun.missing.filter((item) => item.state === "not-done");
+  const unknown = firstRun.missing.filter((item) => item.state === "unknown");
+  const describeSteps = (items: StepVerdict[]) => items.map((item) => welcome.firstRunStep[item.step] ?? item.step).join(", ");
 
   return (
     <div className={styles.root}>
@@ -169,20 +177,13 @@ export function Welcome({
         ) : null}
       </div>
 
-      {/*
-        Шаг 27: видно, что путь первого запуска остался пройденным. Строка стоит
-        над карточкой готовности, потому что говорит о человеке и его настройке,
-        а карточка — о железе. Показывается, только если есть чего не хватает:
-        «пройдено 3 из 3» на каждом открытии — это шум, а не проверка.
-      */}
-      {firstRun.missing.length > 0 ? (
-        <Text className={styles.note} block>
-          {welcome.firstRunCheck(firstRun.done, firstRun.total)}{" "}
-          {welcome.firstRunCheckMissing(
-            firstRun.missing.map((item) => welcome.firstRunStep[item.step] ?? item.step).join(", "),
-          )}
-        </Text>
-      ) : null}
+      <div className={styles.note} aria-live="polite">
+        <Text block>{welcome.firstRunCheck(firstRun.done, firstRun.total)}</Text>
+        {missing.length > 0 ? <Text block>{welcome.firstRunCheckMissing(describeSteps(missing))}</Text> : null}
+        {unknown.length > 0 ? <Text block>{welcome.firstRunCheckUnknown(describeSteps(unknown))}</Text> : null}
+        <Text block>Это снимок отметок, не подтверждение действий или состояния микрофона.</Text>
+        <Button size="small" onClick={refreshFirstRun}>Обновить отметки</Button>
+      </div>
 
       <ReadinessCard
         onToVoice={onStart}

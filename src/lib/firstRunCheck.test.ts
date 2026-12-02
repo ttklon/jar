@@ -69,8 +69,26 @@ describe("второй запуск проверяет, что первый ос
       },
     };
     const verdicts = checkFirstRun(broken);
-    // Хранилище есть, но не читается: «не сделано» было бы обвинением человека.
-    expect(verdicts.every((item) => item.state === "not-done")).toBe(true);
+    // D-081: исключение чтения не доказывает отсутствие отметки.
+    expect(verdicts.every((item) => item.state === "unknown")).toBe(true);
+  });
+
+  // D-081, шаг 180: только точная отметка подтверждает её наличие.
+  it("различает отсутствующий ключ, ошибку отдельных чтений и чужие значения", () => {
+    const storage = memoryStorage({ ...ALL_PASSED });
+    const get = storage.getItem;
+    storage.getItem = (key) => {
+      if (key === "zshelper.mic.explained") throw new Error("чтение запрещено");
+      return get(key);
+    };
+    storage.data["zshelper.person.asked"] = "0";
+    expect(checkFirstRun(storage).map((item) => item.state)).toEqual(["done", "unknown", "unknown"]);
+    delete storage.data["zshelper.welcome.seen"];
+    storage.data["zshelper.person.asked"] = "";
+    const verdicts = checkFirstRun(storage);
+    expect(verdicts.map((item) => item.state)).toEqual(["not-done", "unknown", "unknown"]);
+    expect(verdicts[0]?.advice).not.toMatch(/покажется снова/i);
+    expect(summarizeFirstRun(verdicts).done).toBe(0);
   });
 
   it("отказ называть имя не считается непройденным путём (шаг 38)", () => {

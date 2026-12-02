@@ -253,29 +253,87 @@ describe("экран знакомства", () => {
     } finally { ua.mockRestore(); }
   });
 
-  it("второй запуск называет, чего не хватает до пройденного пути (шаг 27)", () => {
+  // D-081: отсутствие отметки и ошибка чтения — разные состояния.
+  it("называет считанные и отсутствующие отметки без утверждения о пройденном пути", () => {
     localStorage.clear();
     localStorage.setItem("zshelper.welcome.seen", "1");
     render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
-
-    // Число, а не «всё хорошо»: пройдено 1 из 3, и названо, чего нет.
-    expect(screen.getByText(/Первый запуск пройден: 1 из 3/)).toBeTruthy();
-    expect(screen.getByText(/Не хватает: объяснения про микрофон, вопроса про имя/)).toBeTruthy();
+    expect(screen.getByText("Отметки первого запуска: найдено 1 из 3.")).toBeTruthy();
+    expect(screen.getByText("Не найдены: отметка объяснения про микрофон, отметка ответа про имя.")).toBeTruthy();
+    expect(screen.getByText(/Это снимок отметок, не подтверждение действий/)).toBeTruthy();
+    expect(screen.queryByText(/Первый запуск пройден/)).toBeNull();
   });
 
-  it("когда всё пройдено, проверка молчит", () => {
+  // D-082: снимок обновляется после сохранения и по запросу, не подтверждает действия.
+  it("обновляет отметки после ответа и вручную при внешнем изменении", () => {
     localStorage.clear();
-    for (const key of [
-      "zshelper.welcome.seen",
-      "zshelper.mic.explained",
-      "zshelper.person.asked",
-    ]) {
-      localStorage.setItem(key, "1");
-    }
     render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
+    expect(screen.getByText("Отметки первого запуска: найдено 0 из 3.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("как тебя называть?"), { target: { value: "Аня" } });
+    expect(screen.getByText("Отметки первого запуска: найдено 1 из 3.")).toBeTruthy();
+    expect(screen.getByText("Не найдены: отметка знакомства, отметка объяснения про микрофон.")).toBeTruthy();
+    localStorage.setItem("zshelper.welcome.seen", "1");
+    localStorage.setItem("zshelper.mic.explained", "1");
+    fireEvent.click(screen.getByRole("button", { name: "Обновить отметки" }));
+    expect(screen.getByText("Отметки первого запуска: найдено 3 из 3.")).toBeTruthy();
+    expect(screen.queryByText(/Первый запуск пройден|Не найдены:|Не удалось проверить:/)).toBeNull();
+  });
 
-    // «Пройдено 3 из 3» на каждом открытии — шум, а не проверка.
-    expect(screen.queryByText(/Первый запуск пройден/)).toBeNull();
+  // D-081: выборочный отказ чтения и неверное значение не становятся отсутствующими.
+  it("показывает отдельно ошибку чтения, неверную отметку и отсутствие", () => {
+    localStorage.clear();
+    localStorage.setItem("zshelper.person.asked", "0");
+    const original = Storage.prototype.getItem;
+    const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
+      if (key === "zshelper.mic.explained") throw new Error("нет доступа к ключу");
+      return original.call(this, key);
+    });
+    try {
+      render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
+      expect(screen.getByText("Отметки первого запуска: найдено 0 из 3.")).toBeTruthy();
+      expect(screen.getByText("Не найдены: отметка знакомства.")).toBeTruthy();
+      expect(screen.getByText("Не удалось проверить: отметка объяснения про микрофон, отметка ответа про имя.")).toBeTruthy();
+      get.mockRestore();
+      localStorage.setItem("zshelper.mic.explained", "1");
+      fireEvent.click(screen.getByRole("button", { name: "Обновить отметки" }));
+      expect(screen.getByText("Отметки первого запуска: найдено 1 из 3.")).toBeTruthy();
+      expect(screen.getByText("Не удалось проверить: отметка ответа про имя.")).toBeTruthy();
+    } finally { get.mockRestore(); }
+  });
+
+  // D-081: отказ доступа ко всему хранилищу не означает отсутствие отметок.
+  it("называет все отметки непроверенными при недоступном хранилище и позволяет повторить", () => {
+    localStorage.clear();
+    const getter = vi.spyOn(globalThis, "localStorage", "get").mockImplementation(() => { throw new Error("нет доступа"); });
+    try {
+      render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
+      expect(screen.getByText("Отметки первого запуска: найдено 0 из 3.")).toBeTruthy();
+      expect(screen.getByText("Не удалось проверить: отметка знакомства, отметка объяснения про микрофон, отметка ответа про имя.")).toBeTruthy();
+      expect(screen.queryByText(/Не найдены:/)).toBeNull();
+      getter.mockRestore();
+      fireEvent.click(screen.getByRole("button", { name: "Обновить отметки" }));
+      expect(screen.getByText("Не найдены: отметка знакомства, отметка объяснения про микрофон, отметка ответа про имя.")).toBeTruthy();
+      expect(screen.queryByText(/Не удалось проверить:/)).toBeNull();
+    } finally { getter.mockRestore(); }
+  });
+
+  // D-082: частичный отказ записи не превращает старый снимок в утверждение о результате.
+  it("повторно читает отметки даже после ошибки сохранения", () => {
+    localStorage.clear();
+    const original = Storage.prototype.setItem;
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+      if (key === "zshelper.person.asked") throw new Error("нет места");
+      return original.call(this, key, value);
+    });
+    try {
+      render(<Welcome source="ядро" onStart={() => {}} onOpen={() => {}} />);
+      fireEvent.change(screen.getByLabelText("как тебя называть?"), { target: { value: "Аня" } });
+      expect(screen.getByText(/Не удалось подтвердить сохранение имени/)).toBeTruthy();
+      expect(screen.getByText("Отметки первого запуска: найдено 0 из 3.")).toBeTruthy();
+      set.mockRestore();
+      fireEvent.click(screen.getByRole("button", { name: "Повторить сохранение имени" }));
+      expect(screen.getByText("Отметки первого запуска: найдено 1 из 3.")).toBeTruthy();
+    } finally { set.mockRestore(); }
   });
 
 
