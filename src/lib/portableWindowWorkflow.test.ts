@@ -1,0 +1,42 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { t } from "../i18n/ru";
+
+const workflow = readFileSync(new URL("../../.github/workflows/app.yml", import.meta.url), "utf8");
+const script = readFileSync(new URL("../../scripts/test-portable-window.ps1", import.meta.url), "utf8");
+const app = readFileSync(new URL("../app.tsx", import.meta.url), "utf8");
+
+// Шаг 182: проверка конструкции теста; настоящая проверка только в Windows job.
+describe("portable UI Automation в Windows CI", () => {
+  it("проверяет настоящий ZIP и найденный в нём exe, а не подставной UI", () => {
+    expect(script).toContain("Expand-Archive -LiteralPath 'dist/zshelper-portable.zip'");
+    expect(script).toContain("Get-FileHash -Algorithm SHA256");
+    expect(script).toContain("src-tauri/target/release/zshelper.exe");
+    expect(script).toContain("[Diagnostics.Process]::Start($psi)");
+    expect(script).toContain("$psi.Environment['APPDATA'] = $appdata");
+    expect(script).toContain("$psi.Environment['LOCALAPPDATA'] = $localdata");
+    expect(script).toContain("IsWindowVisible");
+    expect(script).toContain("[System.Windows.Automation.AutomationElement]::FromHandle");
+    expect(script).toContain("$proc.HasExited");
+    expect(script).toContain("$proc.Kill($true)");
+  });
+  it("ищет реальную подпись главного поля, а не только процесс или рамку окна", () => {
+    const match = script.match(/FromBase64String\('([^']+)'\)/);
+    expect(match).not.toBeNull();
+    expect(Buffer.from(match![1]!, "base64").toString("utf8")).toBe(t.entryPlaceholder);
+    expect(app).toContain("aria-label={t.entryPlaceholder}");
+    expect(script).toContain("$clock.Elapsed.TotalSeconds -lt 20");
+    expect(script).toContain("$until = $clock.Elapsed.TotalSeconds + 30");
+    expect(script).toContain("if (-not (VisibleEntry)) { throw");
+    expect(script).toContain("not human observation");
+  });
+  it("сохраняет отчёт об ошибке и блокирует релиз при провале", () => {
+    const bundle = workflow.slice(workflow.indexOf("\n  bundle:"), workflow.indexOf("\n  rust:"));
+    expect(bundle).toContain("runs-on: windows-latest");
+    expect(bundle).toContain("run: ./scripts/test-portable-window.ps1");
+    expect(bundle).toContain("id: portable_ui");
+    expect(bundle).toContain("steps.portable_ui.outcome != 'success'");
+    expect(bundle).toContain("name: portable-window-evidence");
+    expect(bundle.indexOf("- name: Portable window automation gate")).toBeLessThan(bundle.indexOf("- name: Publish GitHub pre-release"));
+  });
+});

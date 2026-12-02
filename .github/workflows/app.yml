@@ -345,6 +345,30 @@ jobs:
             dist/zshelper-portable.zip
             dist/zshelper-release.json
 
+      # Portable ZIP is launched on the Windows runner with isolated test data.
+      # UI Automation is not a human visual check or a complete first-run test.
+      - name: Portable window automation (Windows runner)
+        id: portable_ui
+        if: steps.bundle.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: ./scripts/test-portable-window.ps1
+      - name: Report portable window automation
+        if: always() && steps.bundle.outcome == 'success'
+        shell: pwsh
+        run: |
+          if (Test-Path portable-window-check.log) {
+            Get-Content portable-window-check.log | ForEach-Object { Write-Host ("::notice::{0}" -f $_) }
+          } else { Write-Host '::notice::Portable window check did not produce a log.' }
+      - name: Upload portable window evidence
+        if: always() && steps.bundle.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-window-evidence
+          path: portable-window-check.log
+          if-no-files-found: warn
+          retention-days: 14
+
       # Живой прогон на настоящей Windows: реестр, файловая система, WebView2 и —
       # если установщик собрался — установка, запуск без администратора, удаление.
       # Это не приёмка пользователем: микрофон, голос, OUTLOOK и сторонние
@@ -408,6 +432,11 @@ jobs:
             dist/zshelper-release.json
           if-no-files-found: error
           retention-days: 14
+
+      - name: Portable window automation gate
+        if: always() && steps.bundle.outcome == 'success' && steps.portable_ui.outcome != 'success'
+        shell: pwsh
+        run: exit 1
 
       - name: Publish GitHub pre-release
         if: github.event_name == 'workflow_dispatch' && inputs.publish_release
