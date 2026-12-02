@@ -47,6 +47,7 @@ import type {
   RegistrySnapshot,
   RoleView,
   RunRecord,
+  PlanReviewCandidate,
   SmokeResult,
   WakeReport,
   SpeechStatus,
@@ -366,11 +367,19 @@ export function checkPlan(json: string): Promise<PlanCheck> {
 }
 
 /**
- * Проверить, есть ли незавершённый запуск с этой целью. `null` — не найден;
+ * Проверить, есть ли блокирующий запуск с этой целью. `null` — не найден;
  * при найденном запуске или ошибке чтения ядро возвращает ошибку.
  */
 export function planCheckpoint(goal: string, total: number): Promise<number | null> {
   return invoke<number | null>("plan_checkpoint", { goal, total });
+}
+
+export function plansNeedingReview(goal: string): Promise<PlanReviewCandidate[]> {
+  return invoke<PlanReviewCandidate[]>("plans_needing_review", { goal });
+}
+
+export function acknowledgeStoppedPlan(runId: number, snapshot: string): Promise<void> {
+  return invoke<void>("acknowledge_stopped_plan", { runId, snapshot });
 }
 
 export function runPlan(

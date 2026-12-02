@@ -16,6 +16,7 @@ import { line as timingLine, mismatch as timingMismatch, slowest, sum as timingS
 import { ALL as ALL_FILTER, apply as applyFilter, caption as filterCaption, type Filter } from "../lib/feedFilters";
 import { fromJournal, line as refusalLine } from "../lib/refusal";
 import { DeedCard } from "../components/DeedCard";
+import { PlanReviewPanel } from "../components/PlanReviewPanel";
 import type { AuditEvent, Episode, RunRecord } from "../ipc";
 import type { Deed } from "../lib/deed";
 import { journal } from "../i18n/ru";
@@ -529,6 +530,8 @@ export function Journal({
             ))
           : null}
       </section>
+
+      <PlanReviewPanel />
 
       <section className={styles.runs}>
         <Text as="h3" size={500} weight="semibold">

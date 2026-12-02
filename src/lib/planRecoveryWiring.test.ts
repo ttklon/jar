@@ -17,6 +17,16 @@ describe("plan recovery wiring", () => {
     const checkpoint = source.slice(source.indexOf("pub async fn plan_checkpoint("), source.indexOf("pub async fn run_plan("));
     expect(checkpoint).toContain("plan::require_real_memory(state.inner.memory_note.is_some())?");
   });
+  // D-096: wiring checks complement SQLite and UI tests; they are not real actions.
+  it("does not use fallback memory for review and registers the exact commands", () => {
+    for (const name of ["plans_needing_review", "acknowledge_stopped_plan"]) {
+      const begin = source.indexOf(`pub async fn ${name}(`);
+      const end = source.indexOf("\n}", begin);
+      expect(begin).toBeGreaterThan(-1);
+      expect(source.slice(begin, end)).toContain("plan::require_real_memory(inner.memory_note.is_some())?");
+      expect(readFileSync(new URL("../../src-tauri/src/lib.rs", import.meta.url), "utf8")).toContain(`ipc::${name},`);
+    }
+  });
   it("validates a requested resume point before writing or executing", () => {
     const check = plan.indexOf("plan::verified_start(from_step)?");
     expect(check).toBeGreaterThan(-1);

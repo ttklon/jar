@@ -18,9 +18,10 @@ use std::sync::Mutex;
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 /// Версия схемы. Поднимается вместе с новой миграцией в `migrate`.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MemoryError {
@@ -28,10 +29,14 @@ pub enum MemoryError {
     Open(#[from] rusqlite::Error),
     #[error("путь базы не создан: {0}")]
     Path(String),
-    #[error("найден незавершённый запуск с этой целью: он может ещё идти, а результат прерванного действия неизвестен. Проверьте историю и изменения; повтор недоступен, пока запись не закрыта. Если процесс прервался, закрыть запись в интерфейсе пока нельзя")]
+    #[error("найден незавершённый или нерассмотренный остановленный запуск с этой целью. Результат может быть неизвестен: проверьте изменения и откройте раздел «Проверка остановленных планов» в журнале. Незавершённый запуск может ещё идти, его нельзя разрешить в интерфейсе")]
     RecoveryUncertain,
-    #[error("запись запуска не найдена")]
+    #[error("запись запуска не найдена или уже завершена")]
     RunMissing,
+    #[error("запись изменилась, не завершена или уже отмечена: перечитайте её перед решением")]
+    ReviewChanged,
+    #[error("не удалось подготовить снимок записи: {0}")]
+    Snapshot(String),
     /// Файл открылся, но база внутри битая. Отдельная ошибка, потому что действие
     /// человека другое: не «проверьте путь», а «база повреждена, вот копия».
     #[error("база повреждена: {0}")]
@@ -62,6 +67,14 @@ pub struct RunRecord {
     /// Сессия, в которой шло дело. По ней откат знает, что отменять; пусто у
     /// запусков, записанных до этой возможности.
     pub session: String,
+}
+
+/// Запись для решения человека. Снимок защищает от подтверждения устаревших данных,
+/// но не удостоверяет, что проверка изменений в мире действительно проведена.
+#[derive(Debug, Serialize)]
+pub struct PlanReviewCandidate {
+    pub run: RunRecord,
+    pub snapshot: String,
 }
 
 /// Найденный эпизод: запуск и слова запроса, которые в нём действительно есть.
@@ -137,16 +150,12 @@ impl Memory {
     }
 
     /// D-091: проверка и создание выполняются в одной транзакции SQLite.
-    /// Совпадение цели не доказывает совпадения планов; незакрытый запуск
-    /// блокирует новый, в том числе из другого соединения с той же базой.
+    /// Совпадение цели не доказывает совпадения планов; незавершённый или
+    /// нерассмотренный остановленный запуск блокирует новый в той же базе.
     pub fn start_plan_checked(&self, goal: &str, session: &str) -> Result<i64, MemoryError> {
         let mut conn = self.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM runs WHERE kind = 'plan' AND finished_ms IS NULL AND TRIM(subject) = TRIM(?1))",
-            params![goal], |row| row.get(0),
-        )?;
-        if exists {
+        if blocking_plan(&tx, goal)?.is_some() {
             return Err(MemoryError::RecoveryUncertain);
         }
         tx.execute(
@@ -165,7 +174,7 @@ impl Memory {
         let mut conn = self.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let updated = tx.execute(
-            "UPDATE runs SET finished_ms = ?2, outcome = ?3 WHERE id = ?1",
+            "UPDATE runs SET finished_ms = ?2, outcome = ?3 WHERE id = ?1 AND finished_ms IS NULL",
             params![run_id, now_ms(), outcome],
         )?;
         if updated != 1 {
@@ -187,11 +196,14 @@ impl Memory {
         evidence: &str,
     ) -> Result<(), MemoryError> {
         let conn = self.lock();
-        conn.execute(
+        let inserted = conn.execute(
             "INSERT INTO steps (run_id, position, tool, ok, reason, evidence)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+             SELECT id, ?2, ?3, ?4, ?5, ?6 FROM runs WHERE id = ?1 AND finished_ms IS NULL",
             params![run_id, position, tool, ok as i64, reason, evidence],
         )?;
+        if inserted != 1 {
+            return Err(MemoryError::RunMissing);
+        }
         Ok(())
     }
 
@@ -324,30 +336,74 @@ impl Memory {
         Ok(runs)
     }
 
-    /// Проверить, есть ли незавершённый запуск с той же целью.
+    /// Проверить, есть ли незавершённый или нерассмотренный запуск с той же целью.
     ///
     /// По одной цели и записанным после выполнения шагам нельзя доказать, что
     /// новый план совпадает со старым, или что текущий шаг не изменил мир до
-    /// сбоя. Поэтому любой незавершённый запуск требует проверки человеком.
+    /// сбоя. Поэтому такие запуски требуют проверки человеком.
     /// `total` остаётся в API для совместимости, но не доказывает идентичность.
     pub fn checkpoint_for(&self, goal: &str, _total: usize) -> Result<Option<usize>, MemoryError> {
         let conn = self.lock();
-        let run_id: Option<i64> = {
-            let mut statement = conn.prepare(
-                "SELECT id FROM runs
-                 WHERE kind = 'plan' AND finished_ms IS NULL AND TRIM(subject) = TRIM(?1)
-                 ORDER BY id DESC LIMIT 1",
-            )?;
-            statement
-                .query_row(params![goal], |row| row.get(0))
-                .optional()?
-        };
+        let run_id = blocking_plan(&conn, goal)?;
         let Some(run_id) = run_id else {
             return Ok(None);
         };
         // Сохраняем различие ошибок чтения и неизвестного результата запуска.
         let _ = steps_for(&conn, run_id)?;
         Err(MemoryError::RecoveryUncertain)
+    }
+
+    /// D-096: поиск именно блокирующих записей, а не последних N дел вообще.
+    /// Снимок включает шаги и нужен для отказа при изменении между показом и решением.
+    pub fn plans_needing_review(
+        &self,
+        goal: &str,
+    ) -> Result<Vec<PlanReviewCandidate>, MemoryError> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let ids: Vec<i64> = {
+            let mut statement = tx.prepare(
+                "SELECT r.id FROM runs r WHERE r.kind = 'plan' AND TRIM(r.subject) = TRIM(?1)
+                 AND (r.finished_ms IS NULL OR (r.outcome <> 'ok' AND NOT EXISTS
+                    (SELECT 1 FROM plan_reviews p WHERE p.run_id = r.id)))
+                 ORDER BY r.id DESC LIMIT 100",
+            )?;
+            let rows = statement.query_map(params![goal], |row| row.get(0))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let mut result = Vec::with_capacity(ids.len());
+        for id in ids {
+            let run = run_by_id(&tx, id)?.ok_or(MemoryError::ReviewChanged)?;
+            let snapshot = plan_snapshot(&run)?;
+            result.push(PlanReviewCandidate { run, snapshot });
+        }
+        tx.commit()?;
+        Ok(result)
+    }
+
+    /// Только завершённый неуспешный запуск можно отметить как рассмотренный.
+    /// Незавершённый может ещё работать: его нельзя разрешить этой командой.
+    /// Снимок и запись отметки проверяются в одной write-транзакции.
+    pub fn acknowledge_stopped_plan(&self, id: i64, snapshot: &str) -> Result<(), MemoryError> {
+        let mut conn = self.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let run = run_by_id(&tx, id)?.ok_or(MemoryError::ReviewChanged)?;
+        if run.kind != "plan"
+            || run.finished_ms.is_none()
+            || run.outcome == "ok"
+            || plan_snapshot(&run)? != snapshot
+        {
+            return Err(MemoryError::ReviewChanged);
+        }
+        let changed = tx.execute(
+            "INSERT INTO plan_reviews (run_id, reviewed_ms) VALUES (?1, ?2) ON CONFLICT(run_id) DO NOTHING",
+            params![id, now_ms()],
+        )?;
+        if changed != 1 {
+            return Err(MemoryError::ReviewChanged);
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Ищет прошлые запуски по словам: «что я делал с этой папкой?».
@@ -446,7 +502,7 @@ pub fn check_integrity(conn: &Connection) -> Result<(), MemoryError> {
 fn steps_for(conn: &Connection, run_id: i64) -> Result<Vec<RunStep>, MemoryError> {
     let mut statement = conn.prepare(
         "SELECT position, tool, ok, reason, evidence FROM steps
-         WHERE run_id = ?1 ORDER BY position",
+         WHERE run_id = ?1 ORDER BY position, id",
     )?;
     let rows = statement.query_map(params![run_id], |row| {
         Ok(RunStep {
@@ -461,9 +517,46 @@ fn steps_for(conn: &Connection, run_id: i64) -> Result<Vec<RunStep>, MemoryError
         .map_err(MemoryError::from)
 }
 
-/// Сколько завершённых запусков оставлять. Незавершённые не удаляются автоматически:
-/// пока их результат неизвестен, удаление сняло бы защиту от повторного действия.
-/// Поэтому общий размер базы может расти, если незавершённых запусков много.
+/// Неуспешный завершённый план блокирует ту же цель до явного решения;
+/// незавершённый блокирует всегда. Проверка используется и в транзакции старта.
+fn blocking_plan(conn: &Connection, goal: &str) -> Result<Option<i64>, MemoryError> {
+    conn.query_row(
+        "SELECT r.id FROM runs r WHERE r.kind = 'plan' AND TRIM(r.subject) = TRIM(?1)
+         AND (r.finished_ms IS NULL OR (r.outcome <> 'ok' AND NOT EXISTS
+             (SELECT 1 FROM plan_reviews p WHERE p.run_id = r.id)))
+         ORDER BY r.id DESC LIMIT 1",
+        params![goal],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(MemoryError::from)
+}
+
+fn run_by_id(conn: &Connection, id: i64) -> Result<Option<RunRecord>, MemoryError> {
+    let run = conn.query_row(
+        "SELECT id, kind, subject, started_ms, finished_ms, outcome, session FROM runs WHERE id = ?1",
+        params![id], |row| Ok(RunRecord {
+            id: row.get(0)?, kind: row.get(1)?, subject: row.get(2)?, started_ms: row.get(3)?,
+            finished_ms: row.get(4)?, outcome: row.get(5)?, session: row.get(6)?, steps: Vec::new(),
+        }),
+    ).optional()?;
+    match run {
+        Some(mut run) => {
+            run.steps = steps_for(conn, id)?;
+            Ok(Some(run))
+        }
+        None => Ok(None),
+    }
+}
+
+fn plan_snapshot(run: &RunRecord) -> Result<String, MemoryError> {
+    let data = serde_json::to_vec(run).map_err(|error| MemoryError::Snapshot(error.to_string()))?;
+    Ok(format!("{:x}", Sha256::digest(data)))
+}
+
+/// Сколько обычных завершённых запусков оставлять. Незавершённые и нерассмотренные
+/// неуспешные планы не удаляются автоматически: это сняло бы блокировку повтора.
+/// Поэтому общий размер базы может расти.
 pub const MAX_RUNS: i64 = 1000;
 
 /// Убрать старые запуски вместе с их шагами.
@@ -473,13 +566,19 @@ pub const MAX_RUNS: i64 = 1000;
 fn prune(conn: &rusqlite::Connection, keep: i64) -> Result<usize, rusqlite::Error> {
     let removed = conn.execute(
         "DELETE FROM steps WHERE run_id IN (
-           SELECT id FROM runs WHERE finished_ms IS NOT NULL ORDER BY id DESC LIMIT -1 OFFSET ?1
+           SELECT r.id FROM runs r WHERE r.finished_ms IS NOT NULL
+             AND (r.kind <> 'plan' OR r.outcome = 'ok' OR EXISTS
+                 (SELECT 1 FROM plan_reviews p WHERE p.run_id = r.id))
+           ORDER BY r.id DESC LIMIT -1 OFFSET ?1
          )",
         params![keep],
     )?;
     conn.execute(
         "DELETE FROM runs WHERE id IN (
-           SELECT id FROM runs WHERE finished_ms IS NOT NULL ORDER BY id DESC LIMIT -1 OFFSET ?1
+           SELECT r.id FROM runs r WHERE r.finished_ms IS NOT NULL
+             AND (r.kind <> 'plan' OR r.outcome = 'ok' OR EXISTS
+                 (SELECT 1 FROM plan_reviews p WHERE p.run_id = r.id))
+           ORDER BY r.id DESC LIMIT -1 OFFSET ?1
          )",
         params![keep],
     )?;
@@ -531,6 +630,18 @@ fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
             "BEGIN;
              ALTER TABLE runs ADD COLUMN session TEXT NOT NULL DEFAULT '';
              PRAGMA user_version = 2;
+             COMMIT;",
+        )?;
+    }
+
+    if version < 3 {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE plan_reviews (
+               run_id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+               reviewed_ms INTEGER NOT NULL
+             );
+             PRAGMA user_version = 3;
              COMMIT;",
         )?;
     }
@@ -724,6 +835,190 @@ mod tests {
         assert_eq!(memory.checkpoint_for("другое дело", 7).unwrap(), None);
         memory.finish_run(run, "ok").unwrap();
         assert_eq!(memory.checkpoint_for("Разбери загрузки", 7).unwrap(), None);
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-096, шаг 188: остановленный запуск блокирует повтор до отдельного решения.
+    #[test]
+    fn stopped_plan_requires_explicit_review_before_new_start() {
+        let (memory, dir) = temp_memory("review-stopped");
+        let run = memory.start_plan_checked("цель", "сессия").unwrap();
+        memory
+            .add_step(run, 1, "tool", false, "ошибка", "none")
+            .unwrap();
+        memory.finish_run(run, "stopped").unwrap();
+        assert!(matches!(
+            memory.checkpoint_for(" цель ", 1),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        assert!(matches!(
+            memory.start_plan_checked("цель", ""),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        let review = memory.plans_needing_review("цель").unwrap();
+        assert_eq!(review.len(), 1);
+        assert_eq!(review[0].run.steps.len(), 1);
+        memory
+            .acknowledge_stopped_plan(run, &review[0].snapshot)
+            .unwrap();
+        assert!(matches!(
+            memory.acknowledge_stopped_plan(run, &review[0].snapshot),
+            Err(MemoryError::ReviewChanged)
+        ));
+        assert!(memory.plans_needing_review("цель").unwrap().is_empty());
+        assert!(memory.checkpoint_for("цель", 1).unwrap().is_none());
+        let next = memory.start_plan_checked("цель", "").unwrap();
+        assert_ne!(next, run);
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-096: работающий запуск, устаревший снимок и чужой тип нельзя подтвердить.
+    #[test]
+    fn review_rejects_running_stale_and_unrelated_records() {
+        let (memory, dir) = temp_memory("review-guards");
+        let running = memory.start_plan_checked("цель", "").unwrap();
+        let running_view = memory.plans_needing_review("цель").unwrap();
+        assert!(matches!(
+            memory.acknowledge_stopped_plan(running, &running_view[0].snapshot),
+            Err(MemoryError::ReviewChanged)
+        ));
+        memory.finish_run(running, "stopped").unwrap();
+        assert!(matches!(
+            memory.acknowledge_stopped_plan(running, &running_view[0].snapshot),
+            Err(MemoryError::ReviewChanged)
+        ));
+        let view = memory.plans_needing_review("цель").unwrap();
+        memory
+            .lock()
+            .execute(
+                "UPDATE runs SET outcome = 'failed' WHERE id = ?1",
+                params![running],
+            )
+            .unwrap();
+        assert!(matches!(
+            memory.acknowledge_stopped_plan(running, &view[0].snapshot),
+            Err(MemoryError::ReviewChanged)
+        ));
+        assert!(matches!(
+            memory.start_plan_checked("цель", ""),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        let tool = memory.start_run("tool", "цель").unwrap();
+        memory.finish_run(tool, "failed").unwrap();
+        let tool_record = run_by_id(&memory.lock(), tool).unwrap().unwrap();
+        assert!(matches!(
+            memory.acknowledge_stopped_plan(tool, &plan_snapshot(&tool_record).unwrap()),
+            Err(MemoryError::ReviewChanged)
+        ));
+        assert!(memory.add_step(running, 2, "tool", true, "", "").is_err());
+        assert!(memory.finish_run(running, "ok").is_err());
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-096: миграция v2 не выдаёт старый остановленный план за рассмотренный.
+    #[test]
+    fn migration_marks_old_stopped_runs_as_unreviewed() {
+        let (memory, dir) = temp_memory("review-migrate");
+        let id = memory.start_run_in("plan", "цель", "").unwrap();
+        memory.finish_run(id, "stopped").unwrap();
+        let path = memory.path().to_path_buf();
+        memory
+            .lock()
+            .execute_batch("DROP TABLE plan_reviews; PRAGMA user_version = 2;")
+            .unwrap();
+        drop(memory);
+        let upgraded = Memory::open(path).unwrap();
+        assert_eq!(upgraded.schema_version(), SCHEMA_VERSION);
+        assert!(matches!(
+            upgraded.start_plan_checked("цель", ""),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        let records = upgraded.plans_needing_review("цель").unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].run.id, id);
+        drop(upgraded);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-096: каждая старая остановленная запись требует собственного решения.
+    #[test]
+    fn each_historical_stopped_record_must_be_reviewed() {
+        let (memory, dir) = temp_memory("review-multiple");
+        for _ in 0..2 {
+            let id = memory.start_run_in("plan", "цель", "").unwrap();
+            memory.finish_run(id, "stopped").unwrap();
+        }
+        let records = memory.plans_needing_review("цель").unwrap();
+        assert_eq!(records.len(), 2);
+        memory
+            .acknowledge_stopped_plan(records[0].run.id, &records[0].snapshot)
+            .unwrap();
+        assert!(matches!(
+            memory.start_plan_checked("цель", ""),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        memory
+            .acknowledge_stopped_plan(records[1].run.id, &records[1].snapshot)
+            .unwrap();
+        assert!(memory.start_plan_checked("цель", "").is_ok());
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-096: отказ вставки отметки не снимает блокировку и не маскируется.
+    #[test]
+    fn failed_review_write_keeps_plan_blocked() {
+        let (memory, dir) = temp_memory("review-write-failure");
+        let id = memory.start_plan_checked("цель", "").unwrap();
+        memory.finish_run(id, "stopped").unwrap();
+        let snapshot = memory
+            .plans_needing_review("цель")
+            .unwrap()
+            .remove(0)
+            .snapshot;
+        memory.lock().execute_batch(
+            "CREATE TRIGGER refuse_review BEFORE INSERT ON plan_reviews BEGIN SELECT RAISE(ABORT, 'no review'); END;"
+        ).unwrap();
+        assert!(memory.acknowledge_stopped_plan(id, &snapshot).is_err());
+        assert!(matches!(
+            memory.start_plan_checked("цель", ""),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        assert_eq!(memory.plans_needing_review("цель").unwrap().len(), 1);
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-097: уборка не удаляет нерассмотренные неуспешные планы и их шаги.
+    #[test]
+    fn prune_keeps_unreviewed_stopped_plan_and_removes_review_after_pruning() {
+        let (memory, dir) = temp_memory("review-prune");
+        let run = memory.start_plan_checked("цель", "").unwrap();
+        memory
+            .add_step(run, 1, "tool", false, "ошибка", "none")
+            .unwrap();
+        memory.finish_run(run, "stopped").unwrap();
+        for _ in 0..4 {
+            let tool = memory.start_run("tool", "другое").unwrap();
+            memory.finish_run(tool, "ok").unwrap();
+        }
+        prune(&memory.lock(), 2).unwrap();
+        let view = memory.plans_needing_review("цель").unwrap();
+        assert_eq!(view.len(), 1);
+        assert_eq!(view[0].run.steps.len(), 1);
+        memory
+            .acknowledge_stopped_plan(run, &view[0].snapshot)
+            .unwrap();
+        prune(&memory.lock(), 2).unwrap();
+        assert!(run_by_id(&memory.lock(), run).unwrap().is_none());
+        let reviews: i64 = memory
+            .lock()
+            .query_row("SELECT COUNT(*) FROM plan_reviews", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(reviews, 0);
         drop(memory);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1048,7 +1343,7 @@ mod tests {
         }
 
         let memory = Memory::open(path).expect("база открывается и мигрирует");
-        assert_eq!(memory.schema_version(), 2, "схема поднята");
+        assert_eq!(memory.schema_version(), SCHEMA_VERSION, "схема поднята");
         let runs = memory.recent_runs(10).expect("чтение");
         assert_eq!(runs.len(), 1, "старый запуск на месте");
         assert_eq!(runs[0].subject, "Старое дело");

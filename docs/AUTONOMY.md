@@ -35,8 +35,8 @@
 * `src/screens/Flows.tsx:27` — useEffect(() => {
 * `src/screens/Hands.tsx:58` — useEffect(() => {
 * `src/screens/Hands.tsx:72` — useEffect(() => {
-* `src/screens/Journal.tsx:229` — useEffect(() => {
-* `src/screens/Journal.tsx:433` — useEffect(() => {
+* `src/screens/Journal.tsx:230` — useEffect(() => {
+* `src/screens/Journal.tsx:434` — useEffect(() => {
 * `src/screens/Models.tsx:221` — useEffect(load, [load]);
 * `src/screens/People.tsx:55` — useEffect(() => {
 * `src/screens/Schedule.tsx:242` — useEffect(() => {
@@ -85,6 +85,7 @@
 * `src/components/NetworkCard.tsx:78` — useEffect(() => {
 * `src/components/PauseSwitch.tsx:21` — useEffect(() => {
 * `src/components/PauseSwitch.tsx:37` — useEffect(() => {
+* `src/components/PlanReviewPanel.tsx:25` — useEffect(() => () => { request.current++; }, []);
 * `src/components/ReadinessCard.tsx:116` — useEffect(() => {
 * `src/components/ReadinessCard.tsx:167` — useEffect(() => {
 * `src/components/ReadinessCard.tsx:188` — useEffect(() => {

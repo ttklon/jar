@@ -89,7 +89,7 @@ describe("аудит опасных рук в журнале", () => {
     await screen.findByText("Что проверено из опасного");
     expect(screen.getByText("опасных рук: 2, проверено запуском: 1, ни разу не запускали: 1")).toBeTruthy();
     // И по строке на руку: «не проверено» — так и сказано, а не пустое место.
-    expect(screen.getByText(/файлы|files\|удалить\|папку: запускали 1 раз, удачно 1/)).toBeTruthy();
+    expect(screen.getByText(/files\|удалить\|папку: запускали 1 раз, удачно 1/)).toBeTruthy();
     expect(screen.getByText(/money\|оплатить\|счёт: не проверено — политика отказала 1 раз/)).toBeTruthy();
   });
 

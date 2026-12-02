@@ -662,6 +662,12 @@ export interface RunRecord {
   session?: string;
 }
 
+/** Снимок записи, а не доказательство результата внешнего действия. */
+export interface PlanReviewCandidate {
+  run: RunRecord;
+  snapshot: string;
+}
+
 /** Доказательство того, что шаг действительно выполнен. */
 export type Evidence =
   | { kind: "exit_code"; code: number }

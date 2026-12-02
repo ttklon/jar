@@ -29,7 +29,7 @@ use crate::learn::{self, Learning};
 use crate::llama;
 use crate::llm;
 use crate::machine;
-use crate::memory::{Episode, Memory, MemoryError, RunRecord};
+use crate::memory::{Episode, Memory, MemoryError, PlanReviewCandidate, RunRecord};
 use crate::models::{self, ModelFile};
 use crate::people;
 use crate::places;
@@ -3466,7 +3466,7 @@ pub struct PlanReport {
     pub ask_on_resume: Option<usize>,
 }
 
-/// Не возвращает автоматическую точку для незавершённого запуска: по цели и
+/// Не возвращает автоматическую точку для блокирующего запуска: по цели и
 /// результатам шагов нельзя доказать идентичность плана и отсутствие побочных
 /// эффектов в момент сбоя. Ошибка требует проверки человеком.
 #[tauri::command]
@@ -3481,6 +3481,43 @@ pub async fn plan_checkpoint(
         .memory
         .checkpoint_for(&goal, total)
         .map_err(|error| error.to_string())
+}
+
+/// Показать записи, блокирующие эту цель; данные могут не отражать внешние эффекты.
+#[tauri::command]
+pub async fn plans_needing_review(
+    state: State<'_, AppState>,
+    goal: String,
+) -> Result<Vec<PlanReviewCandidate>, String> {
+    let inner = Arc::clone(&state.inner);
+    plan::require_real_memory(inner.memory_note.is_some())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        inner
+            .memory
+            .plans_needing_review(&goal)
+            .map_err(|error| format!("записи не прочитаны: {error}"))
+    })
+    .await
+    .map_err(|error| format!("записи не прочитаны: {error}"))?
+}
+
+/// Отметка решения не запускает план и не удостоверяет состояние внешних данных.
+#[tauri::command]
+pub async fn acknowledge_stopped_plan(
+    state: State<'_, AppState>,
+    run_id: i64,
+    snapshot: String,
+) -> Result<(), String> {
+    let inner = Arc::clone(&state.inner);
+    plan::require_real_memory(inner.memory_note.is_some())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        inner
+            .memory
+            .acknowledge_stopped_plan(run_id, &snapshot)
+            .map_err(|error| format!("решение не подтверждено: {error}"))
+    })
+    .await
+    .map_err(|error| format!("решение не подтверждено: {error}"))?
 }
 
 #[tauri::command]

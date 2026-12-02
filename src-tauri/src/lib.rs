@@ -436,6 +436,8 @@ pub fn run() {
             ipc::learning_requests,
             ipc::search_episodes,
             ipc::plan_checkpoint,
+            ipc::plans_needing_review,
+            ipc::acknowledge_stopped_plan,
             ipc::run_plan,
             ipc::speech_status,
             ipc::set_voice_tray_status,
