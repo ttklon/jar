@@ -19,7 +19,7 @@ describe("plan recovery wiring", () => {
   });
   // D-096: wiring checks complement SQLite and UI tests; they are not real actions.
   it("does not use fallback memory for review and registers the exact commands", () => {
-    for (const name of ["plans_needing_review", "acknowledge_stopped_plan"]) {
+    for (const name of ["plans_needing_review", "all_plans_needing_review", "acknowledge_stopped_plan"]) {
       const begin = source.indexOf(`pub async fn ${name}(`);
       const end = source.indexOf("\n}", begin);
       expect(begin).toBeGreaterThan(-1);

@@ -23,3 +23,13 @@ test("explicit review marks only the stopped record and never runs a plan", asyn
   expect(state.reviewed).toBe(true);
   expect(state.commands).toEqual(["plans_needing_review", "acknowledge_stopped_plan", "plans_needing_review"]);
 });
+
+// D-098: fixture-only overview, no database or external action.
+test("overview finds a blocking record without knowing its goal", async ({ page }) => {
+  await page.goto("/e2e/review.html");
+  await page.getByRole("button", { name: "Показать блокирующие записи по всем целям" }).click();
+  await expect(page.getByText("Запуск 6: тестовая цель")).toBeVisible();
+  await expect(page.getByText(/он может ещё работать/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Следующая страница" })).toBeDisabled();
+  expect((await page.evaluate(() => window.reviewSimulation)).commands).toEqual(["all_plans_needing_review"]);
+});

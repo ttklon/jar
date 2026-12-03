@@ -668,6 +668,11 @@ export interface PlanReviewCandidate {
   snapshot: string;
 }
 
+export interface PlanReviewPage {
+  records: PlanReviewCandidate[];
+  next_before: number | null;
+}
+
 /** Доказательство того, что шаг действительно выполнен. */
 export type Evidence =
   | { kind: "exit_code"; code: number }

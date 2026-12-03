@@ -48,6 +48,7 @@ import type {
   RoleView,
   RunRecord,
   PlanReviewCandidate,
+  PlanReviewPage,
   SmokeResult,
   WakeReport,
   SpeechStatus,
@@ -376,6 +377,10 @@ export function planCheckpoint(goal: string, total: number): Promise<number | nu
 
 export function plansNeedingReview(goal: string): Promise<PlanReviewCandidate[]> {
   return invoke<PlanReviewCandidate[]>("plans_needing_review", { goal });
+}
+
+export function allPlansNeedingReview(before: number | null): Promise<PlanReviewPage> {
+  return invoke<PlanReviewPage>("all_plans_needing_review", { before });
 }
 
 export function acknowledgeStoppedPlan(runId: number, snapshot: string): Promise<void> {

@@ -77,6 +77,13 @@ pub struct PlanReviewCandidate {
     pub snapshot: String,
 }
 
+/// Одна страница блокирующих записей; курсор — id последней показанной записи.
+#[derive(Debug, Serialize)]
+pub struct PlanReviewPage {
+    pub records: Vec<PlanReviewCandidate>,
+    pub next_before: Option<i64>,
+}
+
 /// Найденный эпизод: запуск и слова запроса, которые в нём действительно есть.
 ///
 /// `matched` возвращается, чтобы интерфейс мог сказать, *почему* запуск нашёлся. Без
@@ -379,6 +386,44 @@ impl Memory {
         }
         tx.commit()?;
         Ok(result)
+    }
+
+    /// D-098: поиск всех блокирующих записей не зависит от знания цели и
+    /// не ограничен последними запусками истории. Страницы — живые снимки.
+    pub fn all_plans_needing_review(
+        &self,
+        before: Option<i64>,
+    ) -> Result<PlanReviewPage, MemoryError> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let mut ids: Vec<i64> = {
+            let mut statement = tx.prepare(
+                "SELECT r.id FROM runs r WHERE r.kind = 'plan' AND (?1 IS NULL OR r.id < ?1)
+                 AND (r.finished_ms IS NULL OR (r.outcome <> 'ok' AND NOT EXISTS
+                   (SELECT 1 FROM plan_reviews p WHERE p.run_id = r.id)))
+                 ORDER BY r.id DESC LIMIT 51",
+            )?;
+            let rows = statement.query_map(params![before], |row| row.get(0))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let has_more = ids.len() > 50;
+        ids.truncate(50);
+        let mut records = Vec::with_capacity(ids.len());
+        for id in ids {
+            let run = run_by_id(&tx, id)?.ok_or(MemoryError::ReviewChanged)?;
+            let snapshot = plan_snapshot(&run)?;
+            records.push(PlanReviewCandidate { run, snapshot });
+        }
+        let next_before = if has_more {
+            records.last().map(|item| item.run.id)
+        } else {
+            None
+        };
+        tx.commit()?;
+        Ok(PlanReviewPage {
+            records,
+            next_before,
+        })
     }
 
     /// Только завершённый неуспешный запуск можно отметить как рассмотренный.
@@ -870,6 +915,57 @@ mod tests {
         assert!(memory.checkpoint_for("цель", 1).unwrap().is_none());
         let next = memory.start_plan_checked("цель", "").unwrap();
         assert_ne!(next, run);
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-098, шаг 189: все блокирующие записи находятся страницами без знания цели.
+    #[test]
+    fn review_browse_pages_include_old_blockers_and_skip_reviewed_or_ok() {
+        let (memory, dir) = temp_memory("review-browse-pages");
+        let first = memory.start_plan_checked("ранняя цель", "").unwrap();
+        memory.finish_run(first, "stopped").unwrap();
+        for i in 0..52 {
+            let id = memory
+                .start_run_in("plan", &format!("цель {i}"), "")
+                .unwrap();
+            memory.finish_run(id, "stopped").unwrap();
+        }
+        let done = memory.start_run_in("plan", "успех", "").unwrap();
+        memory.finish_run(done, "ok").unwrap();
+        let page = memory.all_plans_needing_review(None).unwrap();
+        assert_eq!(page.records.len(), 50);
+        assert!(page.records.iter().all(|item| item.run.id != done));
+        let cursor = page.next_before.unwrap();
+        let rest = memory.all_plans_needing_review(Some(cursor)).unwrap();
+        assert_eq!(rest.records.len(), 3);
+        assert_eq!(rest.records.last().unwrap().run.id, first);
+        assert!(rest.next_before.is_none());
+        let target = &rest.records[0];
+        memory
+            .acknowledge_stopped_plan(target.run.id, &target.snapshot)
+            .unwrap();
+        assert_eq!(
+            memory
+                .all_plans_needing_review(Some(cursor))
+                .unwrap()
+                .records
+                .len(),
+            2
+        );
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-098: SQLite failure is not an empty page.
+    #[test]
+    fn review_browse_reports_storage_errors() {
+        let (memory, dir) = temp_memory("review-browse-failure");
+        memory
+            .lock()
+            .execute_batch("DROP TABLE plan_reviews;")
+            .unwrap();
+        assert!(memory.all_plans_needing_review(None).is_err());
         drop(memory);
         let _ = std::fs::remove_dir_all(&dir);
     }

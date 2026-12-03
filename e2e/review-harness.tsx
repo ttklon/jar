@@ -13,6 +13,8 @@ mockIPC((command, payload) => {
   state.commands.push(command);
   const args = payload as Record<string, unknown> | undefined;
   switch (command) {
+    case "all_plans_needing_review":
+      return { records: [{ run: { ...run, id: 6, finished_ms: null, outcome: "running", steps: [] }, snapshot: "running-snapshot" }], next_before: null };
     case "plans_needing_review":
       if (args?.goal !== "тестовая цель") return [];
       return [

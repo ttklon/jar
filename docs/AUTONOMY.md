@@ -85,7 +85,7 @@
 * `src/components/NetworkCard.tsx:78` — useEffect(() => {
 * `src/components/PauseSwitch.tsx:21` — useEffect(() => {
 * `src/components/PauseSwitch.tsx:37` — useEffect(() => {
-* `src/components/PlanReviewPanel.tsx:25` — useEffect(() => () => { request.current++; }, []);
+* `src/components/PlanReviewPanel.tsx:29` — useEffect(() => () => { request.current++; }, []);
 * `src/components/ReadinessCard.tsx:116` — useEffect(() => {
 * `src/components/ReadinessCard.tsx:167` — useEffect(() => {
 * `src/components/ReadinessCard.tsx:188` — useEffect(() => {

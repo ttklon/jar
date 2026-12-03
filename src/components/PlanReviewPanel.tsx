@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Input, makeStyles, Text, tokens } from "@fluentui/react-components";
-import { acknowledgeStoppedPlan, isTauri, plansNeedingReview } from "../ipc";
+import { acknowledgeStoppedPlan, allPlansNeedingReview, isTauri, plansNeedingReview } from "../ipc";
 import type { PlanReviewCandidate } from "../ipc";
 
 const useStyles = makeStyles({
@@ -17,6 +17,10 @@ export function PlanReviewPanel() {
   const [goal, setGoal] = useState("");
   const [records, setRecords] = useState<PlanReviewCandidate[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<"goal" | "all">("goal");
+  const [before, setBefore] = useState<number | null>(null);
+  const [history, setHistory] = useState<(number | null)[]>([]);
+  const [nextBefore, setNextBefore] = useState<number | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,12 +28,17 @@ export function PlanReviewPanel() {
   const request = useRef(0);
   useEffect(() => () => { request.current++; }, []);
 
-  const load = async (text: string) => {
+  // D-098, шаг 189: страницы читаются заново; отказы не становятся пустыми списками.
+  const load = async (view: "goal" | "all", text: string, cursor: number | null) => {
     const current = ++request.current;
-    setBusy(true); setError(null); setRecords(null); setSelected(null); setChecked(false);
+    setBusy(true); setError(null); setRecords(null); setSelected(null); setChecked(false); setNextBefore(null);
     try {
-      const result = await plansNeedingReview(text);
-      if (request.current === current) setRecords(result);
+      const page = view === "all"
+        ? await allPlansNeedingReview(cursor)
+        : { records: await plansNeedingReview(text), next_before: null };
+      if (request.current === current) {
+        setMode(view); setBefore(cursor); setRecords(page.records); setNextBefore(page.next_before);
+      }
     } catch (reason) {
       if (request.current === current) setError(`Не удалось прочитать записи: ${reason instanceof Error ? reason.message : String(reason)}`);
     } finally {
@@ -46,7 +55,7 @@ export function PlanReviewPanel() {
       if (request.current !== current) return;
       setMessage("Решение записано для этой записи. Другие записи могут продолжать блокировать цель. Ничего не запускалось.");
       // Обновляем весь список: отметка одного запуска не снимает остальные блокировки.
-      await load(goal);
+      await load(mode, goal, before);
     } catch (reason) {
       if (request.current !== current) return;
       setRecords(null);
@@ -58,17 +67,19 @@ export function PlanReviewPanel() {
   return (
     <section className={styles.root} aria-label="Проверка остановленных планов">
       <Text as="h3" size={500} weight="semibold">Проверка остановленных планов</Text>
-      <Text className={styles.note}>Введите точную цель плана. История может не содержать параметры и все изменения: самостоятельно проверьте файлы, приложения и последствия, прежде чем разрешать новый запуск. Отметка не отменяет действия и не доказывает результат.</Text>
+      <Text className={styles.note}>Найдите записи по точной цели или просмотрите все блокирующие записи. История может не содержать параметры и все изменения: самостоятельно проверьте файлы, приложения и последствия, прежде чем разрешать новый запуск. Отметка не отменяет действия и не доказывает результат.</Text>
       {!isTauri() ? <Text className={styles.note}>В браузере память приложения недоступна.</Text> : null}
-      <form className={styles.form} onSubmit={(event) => { event.preventDefault(); setMessage(null); void load(goal); }}>
+      <form className={styles.form} onSubmit={(event) => { event.preventDefault(); setMessage(null); setHistory([]); void load("goal", goal, null); }}>
         <Input aria-label="Цель плана для проверки" value={goal} disabled={busy || !isTauri()} onChange={(_event, data) => { request.current++; setGoal(data.value); setRecords(null); setSelected(null); setChecked(false); setError(null); setMessage(null); }} />
         <Button type="submit" disabled={busy || !goal.trim() || !isTauri()}>Найти записи</Button>
       </form>
+      <Button disabled={busy || !isTauri()} onClick={() => { setMessage(null); setHistory([]); void load("all", goal, null); }}>Показать блокирующие записи по всем целям</Button>
       {busy ? <Text role="status">Читаю или сохраняю решение…</Text> : null}
       {error ? <Text role="alert" className={styles.error}>{error}</Text> : null}
       {message ? <Text role="status">{message}</Text> : null}
-      {records?.length === 0 ? <Text>Блокирующих записей по этой точной цели не найдено. Это не доказывает, что изменений не было.</Text> : null}
-      {records && records.length >= 100 ? <Text className={styles.note}>Показаны не более 100 записей; после рассмотрения перечитайте список.</Text> : null}
+      {records?.length === 0 ? <Text>{mode === "goal" ? "Блокирующих записей по этой точной цели не найдено." : "На этой странице блокирующих записей нет."} Это не доказывает, что изменений не было.</Text> : null}
+      {records && mode === "all" ? <Text className={styles.note}>Список меняется со временем: новые записи могут появиться на первой странице. После проверки обновите список с начала.</Text> : null}
+      {records && mode === "goal" && records.length >= 100 ? <Text className={styles.note}>Показаны не более 100 записей; после рассмотрения перечитайте список.</Text> : null}
       {records?.map((candidate) => {
         const run = candidate.run;
         return (
@@ -91,6 +102,16 @@ export function PlanReviewPanel() {
           </div>
         );
       })}
+      {records && mode === "all" ? <div className={styles.form}>
+        <Button disabled={busy || history.length === 0} onClick={() => {
+          const previous = history[history.length - 1] ?? null;
+          setHistory(history.slice(0, -1)); setMessage(null); void load("all", goal, previous);
+        }}>Предыдущая страница</Button>
+        <Button disabled={busy || nextBefore === null} onClick={() => {
+          if (nextBefore === null) return;
+          setHistory([...history, before]); setMessage(null); void load("all", goal, nextBefore);
+        }}>Следующая страница</Button>
+      </div> : null}
     </section>
   );
 }

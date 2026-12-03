@@ -29,7 +29,7 @@ use crate::learn::{self, Learning};
 use crate::llama;
 use crate::llm;
 use crate::machine;
-use crate::memory::{Episode, Memory, MemoryError, PlanReviewCandidate, RunRecord};
+use crate::memory::{Episode, Memory, MemoryError, PlanReviewCandidate, PlanReviewPage, RunRecord};
 use crate::models::{self, ModelFile};
 use crate::people;
 use crate::places;
@@ -3495,6 +3495,24 @@ pub async fn plans_needing_review(
         inner
             .memory
             .plans_needing_review(&goal)
+            .map_err(|error| format!("записи не прочитаны: {error}"))
+    })
+    .await
+    .map_err(|error| format!("записи не прочитаны: {error}"))?
+}
+
+/// Блокирующие записи по всем целям, страница не является полной историей.
+#[tauri::command]
+pub async fn all_plans_needing_review(
+    state: State<'_, AppState>,
+    before: Option<i64>,
+) -> Result<PlanReviewPage, String> {
+    let inner = Arc::clone(&state.inner);
+    plan::require_real_memory(inner.memory_note.is_some())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        inner
+            .memory
+            .all_plans_needing_review(before)
             .map_err(|error| format!("записи не прочитаны: {error}"))
     })
     .await

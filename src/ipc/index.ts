@@ -51,6 +51,7 @@ export type {
   PlanProblem,
   PlanReport,
   PlanReviewCandidate,
+  PlanReviewPage,
   ProfileOpView,
   ProfileView,
   ReadinessStatus,
@@ -88,7 +89,7 @@ export type {
 } from "./types";
 export { RISK_ORDER, STATUS_ORDER, TIER_ORDER } from "./types";
 
-import type { Autostart, AuditEvent, DataPlace, DataTotals, ResourceReport, SelfCheckVerdict, ConfirmToken, CustomHand, Downloaded, EngineStatus, Episode, Fact, FlowView, ForegroundWindow, HandDraft, HashCheck, HotkeyView, PauseExplains, PeopleBook, RollbackFile, StartupStatus, UnfinishedNeed, UnfinishedSaved, ScheduleRow, WhenThenRow, IsolationStatus, Learning, MachineState, Presence, UiPress, UiTyped, ModelsView, Plan, PlanAnswer, PlanCheck, PlanItem, PlanReport, PlanReviewCandidate, ProfileView, NetworkAddress, AddressProbe, ReadinessStatus, RemovedAll, RoleView, RunRecord, SmokeResult, WakeReport, SpeechStatus, StepResult, Thought, ToolView, TrialReport, UiDump, UndoPreview, UndoReport, VoiceTrayStatus } from "./types";
+import type { Autostart, AuditEvent, DataPlace, DataTotals, ResourceReport, SelfCheckVerdict, ConfirmToken, CustomHand, Downloaded, EngineStatus, Episode, Fact, FlowView, ForegroundWindow, HandDraft, HashCheck, HotkeyView, PauseExplains, PeopleBook, RollbackFile, StartupStatus, UnfinishedNeed, UnfinishedSaved, ScheduleRow, WhenThenRow, IsolationStatus, Learning, MachineState, Presence, UiPress, UiTyped, ModelsView, Plan, PlanAnswer, PlanCheck, PlanItem, PlanReport, PlanReviewCandidate, PlanReviewPage, ProfileView, NetworkAddress, AddressProbe, ReadinessStatus, RemovedAll, RoleView, RunRecord, SmokeResult, WakeReport, SpeechStatus, StepResult, Thought, ToolView, TrialReport, UiDump, UndoPreview, UndoReport, VoiceTrayStatus } from "./types";
 
 /** Ядро Tauri ставит это поле на window до загрузки фронтенда. */
 export function isTauri(): boolean {
@@ -590,6 +591,13 @@ export async function plansNeedingReview(goal: string): Promise<PlanReviewCandid
   if (!isTauri()) throw new Error("память приложения в браузере недоступна");
   const { plansNeedingReview: fromCore } = await import("./tauri");
   return fromCore(goal);
+}
+
+/** Страница блокирующих записей по всем целям; ошибки чтения не превращаются в пустоту. */
+export async function allPlansNeedingReview(before: number | null = null): Promise<PlanReviewPage> {
+  if (!isTauri()) throw new Error("память приложения в браузере недоступна");
+  const { allPlansNeedingReview: fromCore } = await import("./tauri");
+  return fromCore(before);
 }
 
 /** Отметка решения не запускает действие и не проверяет его результат. */
