@@ -16,8 +16,8 @@ import { t } from "../i18n/ru";
  *
  *  * **карточки нет, когда всё хорошо.** Постоянное «память в порядке» — шум,
  *    который приучает не читать предупреждения;
- *  * **файл не трогаем.** В тексте прямо сказано, что база цела: её можно
- *    сохранить и разобрать, и приложение её не перезаписывает;
+ *  * **не выдаём неизвестную схему за повреждение.** Кнопка ремонта доступна
+ *    только когда ядро явно разрешило её;
  *  * **в браузере карточки нет.** Там ядра нет, и «база не открылась» было бы
  *    выдумкой.
  */
@@ -42,6 +42,7 @@ const useStyles = makeStyles({
 export function MemoryNote() {
   const styles = useStyles();
   const [note, setNote] = useState<string | null>(null);
+  const [repairAllowed, setRepairAllowed] = useState(false);
   // Ремонт: одна кнопка здесь, а не путь «настройки → копии → выбрать копию».
   // В момент беды человеку не до выбора: годная копия уже есть, и её выбирает
   // ядро, а не он.
@@ -68,7 +69,7 @@ export function MemoryNote() {
     void import("../ipc/tauri")
       .then((ipc) => ipc.appStatus())
       .then((status) => {
-        if (alive) setNote(status.memory_note ?? null);
+        if (alive) { setNote(status.memory_note ?? null); setRepairAllowed(status.memory_repair_allowed === true); }
       })
       .catch(() => undefined);
     return () => {
@@ -82,11 +83,11 @@ export function MemoryNote() {
     <div className={styles.card} role="status" aria-live="polite">
       <Text weight="semibold">{t.settingsMemoryNote}</Text>
       <Text className={styles.detail}>{note}</Text>
-      <div className={styles.actions}>
+      {repairAllowed ? <div className={styles.actions}>
         <Button size="small" appearance="secondary" onClick={fixMemory} disabled={fixing}>
           {fixing ? t.settingsMemoryFixBusy : t.settingsMemoryFix}
         </Button>
-      </div>
+      </div> : null}
       {fixed ? (
         <Text role="status" aria-live="polite" className={styles.done}>
           {fixed}

@@ -39,10 +39,26 @@ pub enum MemoryError {
     Snapshot(String),
     #[error("записанные шаги не подтверждают полный отчёт плана")]
     PlanIncomplete,
+    #[error("схема памяти {found} новее поддерживаемой {supported}; откройте базу более новой версией приложения")]
+    SchemaTooNew { found: i64, supported: i64 },
+    #[error("в непустой базе отсутствует номер схемы; её происхождение неизвестно")]
+    SchemaUnversioned,
+    #[error("не удалось проверить версию схемы памяти: {0}")]
+    SchemaUnknown(String),
     /// Файл открылся, но база внутри битая. Отдельная ошибка, потому что действие
     /// человека другое: не «проверьте путь», а «база повреждена, вот копия».
     #[error("база повреждена: {0}")]
     Corrupt(String),
+}
+
+impl MemoryError {
+    /// Не заменять базу, если версию не удалось надёжно определить.
+    pub fn permits_automatic_repair(&self) -> bool {
+        !matches!(
+            self,
+            Self::SchemaTooNew { .. } | Self::SchemaUnversioned | Self::SchemaUnknown(_)
+        )
+    }
 }
 
 /// Один шаг запуска: что сделали, чем кончилось, чем это подтверждено.
@@ -120,6 +136,7 @@ impl Memory {
         // «повреждён один индекс» в «файл не открывается вовсе». Проверка
         // быстрая (`quick_check`), а не `integrity_check`: полный проход по
         // гигабайтной базе задерживал бы запуск на секунды.
+        check_schema_compatibility(&conn)?;
         check_integrity(&conn)?;
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")?;
         migrate(&conn)?;
@@ -674,6 +691,39 @@ fn prune(conn: &rusqlite::Connection, keep: i64) -> Result<usize, rusqlite::Erro
         params![keep],
     )?;
     Ok(removed)
+}
+
+/// D-101: до переключения журнала или миграций отказываемся от неизвестной схемы.
+/// SQLite и операции резервного копирования могут обрабатывать WAL: это не
+/// побайтовая гарантия и не межпроцессная блокировка другого приложения.
+fn check_schema_compatibility(conn: &Connection) -> Result<(), MemoryError> {
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(|error| MemoryError::SchemaUnknown(error.to_string()))?;
+    if version < 0 {
+        return Err(MemoryError::SchemaUnknown(format!(
+            "отрицательный номер схемы: {version}"
+        )));
+    }
+    if version > SCHEMA_VERSION {
+        return Err(MemoryError::SchemaTooNew {
+            found: version,
+            supported: SCHEMA_VERSION,
+        });
+    }
+    if version == 0 {
+        let objects: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|error| MemoryError::SchemaUnknown(error.to_string()))?;
+        if objects > 0 {
+            return Err(MemoryError::SchemaUnversioned);
+        }
+    }
+    Ok(())
 }
 
 /// Миграции. `user_version` — единственный источник правды о том, что уже применено.
@@ -1798,6 +1848,110 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// D-101, шаг 191: несовместимую базу не открываем для работы и миграции.
+    #[test]
+    fn newer_and_unversioned_nonempty_schemas_are_rejected_before_wal() {
+        for (suffix, version) in [
+            ("newer", SCHEMA_VERSION + 1),
+            ("unversioned", 0),
+            ("negative", -1),
+        ] {
+            let dir = std::env::temp_dir().join(format!("zshelper-schema-{suffix}-{}", now_ms()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("memory.db");
+            {
+                let conn = Connection::open(&path).unwrap();
+                conn.execute_batch(&format!("CREATE TABLE future_data(value TEXT); INSERT INTO future_data VALUES ('kept'); PRAGMA user_version = {version};")).unwrap();
+            }
+            let before = std::fs::read(&path).unwrap();
+            let error = match Memory::open(path.clone()) {
+                Ok(_) => panic!("unknown schema opened"),
+                Err(error) => error,
+            };
+            if version == 0 {
+                assert!(matches!(error, MemoryError::SchemaUnversioned));
+            } else if version < 0 {
+                assert!(matches!(error, MemoryError::SchemaUnknown(_)));
+            } else {
+                assert!(
+                    matches!(error, MemoryError::SchemaTooNew { found, supported } if found == version && supported == SCHEMA_VERSION)
+                );
+            }
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+            let conn = Connection::open(&path).unwrap();
+            assert_eq!(
+                conn.query_row("PRAGMA journal_mode", [], |row| row.get::<_, String>(0))
+                    .unwrap(),
+                "delete"
+            );
+            assert_eq!(
+                conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
+                    .unwrap(),
+                version
+            );
+            assert_eq!(
+                conn.query_row("SELECT value FROM future_data", [], |row| row
+                    .get::<_, String>(0))
+                    .unwrap(),
+                "kept"
+            );
+            drop(conn);
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    /// D-101: sqliteX не является зарезервированным именем sqlite_ и не скрывается фильтром.
+    #[test]
+    fn unversioned_user_table_with_similar_prefix_is_not_empty() {
+        let dir = std::env::temp_dir().join(format!("zshelper-schema-prefix-{}", now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("memory.db");
+        Connection::open(&path)
+            .unwrap()
+            .execute("CREATE TABLE sqliteXdata(value TEXT)", [])
+            .unwrap();
+        assert!(matches!(
+            Memory::open(path),
+            Err(MemoryError::SchemaUnversioned)
+        ));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// D-101: несовместимость или ошибка определения схемы — не повреждение.
+    #[test]
+    fn unknown_schema_never_allows_automatic_replacement() {
+        assert!(!MemoryError::SchemaTooNew {
+            found: 4,
+            supported: 3
+        }
+        .permits_automatic_repair());
+        assert!(!MemoryError::SchemaUnversioned.permits_automatic_repair());
+        assert!(!MemoryError::SchemaUnknown("read error".into()).permits_automatic_repair());
+        assert!(MemoryError::Corrupt("corrupt".into()).permits_automatic_repair());
+    }
+
+    /// D-101: данные и версия в WAL учитываются; открытое соединение не заменяет межпроцессную защиту.
+    #[test]
+    fn newer_schema_in_wal_is_rejected() {
+        let dir = std::env::temp_dir().join(format!("zshelper-schema-wal-{}", now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("memory.db");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(&format!("PRAGMA journal_mode=WAL; CREATE TABLE future_data(value TEXT); INSERT INTO future_data VALUES ('in wal'); PRAGMA user_version = {};", SCHEMA_VERSION + 1)).unwrap();
+        assert!(matches!(
+            Memory::open(path),
+            Err(MemoryError::SchemaTooNew { .. })
+        ));
+        assert_eq!(
+            conn.query_row("SELECT value FROM future_data", [], |row| row
+                .get::<_, String>(0))
+                .unwrap(),
+            "in wal"
+        );
+        drop(conn);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn schema_is_created_and_versioned() {
         let (memory, dir) = temp_memory("schema");
@@ -2104,7 +2258,9 @@ mod tests {
         let text = error.to_string();
         // Действие человека другое: не «проверьте путь», а «база повреждена».
         assert!(
-            text.contains("повреждена") || text.contains("не открылась"),
+            text.contains("повреждена")
+                || text.contains("не открылась")
+                || text.contains("не удалось проверить версию"),
             "{text}"
         );
         let _ = std::fs::remove_dir_all(dir);

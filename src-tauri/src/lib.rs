@@ -288,6 +288,7 @@ pub fn run() {
     // Копия делается ДО открытия: если открыть битую базу и копировать после,
     // копия будет битой. Пять копий — предел, чтобы папка данных не стала складом.
     let mut memory_note: Option<String> = None;
+    let mut memory_repair_allowed = false;
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|value| value.as_secs())
@@ -320,24 +321,22 @@ pub fn run() {
             // теперь будет и что можно сделать. Строки собираются по одной:
             // длинный литерал с переносами однажды уже превратился в текст с
             // тридцатью шестью пробелами посреди фразы, и человек это прочитал.
+            memory_repair_allowed = error.permits_automatic_repair();
+            let schema_unknown = !memory_repair_allowed;
             let mut note = format!(
-                "База памяти не открылась: {error}. Работаю на временной — прошлые \
-настройки и история этого запуска не сохранятся, сам файл базы не тронут."
+                "База памяти не открылась: {error}. История основной базы недоступна; используется \
+временная база, данные которой могут сохраниться в системной временной папке. Запуск планов запрещён."
             );
-            match backup::best_usable(&backup::dir(&base)) {
-                // Имя кнопки — настоящее: в настройках она подписана «Вернуть».
-                // Текст, который называет несуществующую кнопку, хуже молчания:
-                // человек ищет её и не находит.
-                Some(copy) => note.push_str(&format!(
-                    "\n\nЕсть целая копия ({}, {} КБ): в настройках, в разделе \
+            if schema_unknown {
+                note.push_str("\n\nНе заменяйте и не восстанавливайте базу наугад. Откройте приложение совместимой версии и сохраните копию данных; автоматический ремонт отключён.");
+            } else {
+                match backup::best_usable(&backup::dir(&base)) {
+                    Some(copy) => note.push_str(&format!(
+                        "\n\nЕсть проверенная на целостность копия ({}, {} КБ): в настройках, в разделе \
 «Резервные копии памяти», у неё есть кнопка «Вернуть».",
-                    copy.file,
-                    copy.bytes / 1024
-                )),
-                None => {
-                    note.push_str(
-                        "\n\nЦелых копий нет: восстанавливать не из чего, файл оставлен для разбора.",
-                    );
+                        copy.file, copy.bytes / 1024
+                    )),
+                    None => note.push_str("\n\nПроверенных копий нет: восстанавливать не из чего, файл оставлен для разбора."),
                 }
             }
             memory_note = Some(note);
@@ -376,6 +375,7 @@ pub fn run() {
             presence: std::sync::Mutex::new(None),
             engine_idle: std::sync::Mutex::new(crate::idle::Idle::default()),
             memory_note,
+            memory_repair_allowed,
         }),
         log_file: log_file.display().to_string(),
     };

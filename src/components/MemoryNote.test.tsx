@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   tauri: true,
   repair: null as (() => Promise<string>) | null,
   repairs: 0,
+  repairAllowed: true as boolean | undefined,
 }));
 
 vi.mock("../ipc", () => ({
@@ -42,6 +43,7 @@ vi.mock("../ipc/tauri", () => ({
     flows: 0,
     profiles: 0,
     memory_note: mocks.note,
+    memory_repair_allowed: mocks.repairAllowed,
   }),
 }));
 
@@ -51,6 +53,7 @@ afterEach(() => {
   mocks.tauri = true;
   mocks.repair = null;
   mocks.repairs = 0;
+  mocks.repairAllowed = true;
 });
 
 describe("карточка «база памяти не открылась»", () => {
@@ -97,6 +100,25 @@ describe("карточка «база памяти не открылась»", (
   });
 
 
+
+  // D-101, шаг 191: несовместимая схема не чинится заменой базы.
+  it("показывает новую схему без кнопки автоматического восстановления", async () => {
+    mocks.note = "схема памяти 4 новее поддерживаемой 3; откройте совместимую версию";
+    mocks.repairAllowed = false;
+    render(<MemoryNote />);
+    expect(await screen.findByText(/схема памяти 4 новее/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: t.settingsMemoryFix })).toBeNull();
+    expect(mocks.repairs).toBe(0);
+  });
+
+  it("без признака разрешения ремонта не предлагает замену", async () => {
+    mocks.note = "схема не определена";
+    mocks.repairAllowed = undefined;
+    render(<MemoryNote />);
+    await screen.findByText(/схема не определена/);
+    expect(screen.queryByRole("button", { name: t.settingsMemoryFix })).toBeNull();
+    expect(mocks.repairs).toBe(0);
+  });
 
   it("чинит одной кнопкой, без выбора копии", async () => {
     // Шаг 349. В момент беды человеку не до выбора: годная копия уже есть, и

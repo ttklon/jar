@@ -27,6 +27,12 @@ describe("plan recovery wiring", () => {
       expect(readFileSync(new URL("../../src-tauri/src/lib.rs", import.meta.url), "utf8")).toContain(`ipc::${name},`);
     }
   });
+  // D-101, шаг 191: mock/source wiring supplements native SQLite tests.
+  it("checks schema repair permission before starting an automatic restore", () => {
+    const repair = source.slice(source.indexOf("pub async fn repair_memory("), source.indexOf("fn require_automatic_memory_repair("));
+    expect(repair.indexOf("require_automatic_memory_repair(state.inner.memory_repair_allowed)?")).toBeGreaterThan(-1);
+    expect(repair.indexOf("require_automatic_memory_repair(state.inner.memory_repair_allowed)?")).toBeLessThan(repair.indexOf("spawn_blocking"));
+  });
   it("validates a requested resume point before writing or executing", () => {
     const check = plan.indexOf("plan::verified_start(from_step)?");
     expect(check).toBeGreaterThan(-1);

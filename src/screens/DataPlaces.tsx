@@ -166,6 +166,7 @@ export function DataPlaces() {
         <Text weight="semibold" block>
           Схема данных: что будет при откате и обновлении
         </Text>
+        <Text className={styles.muted} block>Примеры ниже не показывают состояние вашей базы. Копия при запуске может не создаться; проверяйте её отдельно.</Text>
         {(() => {
           const cases = [
             { what: "файл той же версии", found: { schema: 3, supported: 3 } },

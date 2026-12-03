@@ -77,6 +77,7 @@ export interface AppStatus {
   profiles: number;
   /** Проблема с базой памяти на старте. Пусто или `null` — всё хорошо. */
   memory_note: string | null;
+  memory_repair_allowed: boolean;
 }
 
 export function registrySnapshot(): Promise<RegistrySnapshot> {

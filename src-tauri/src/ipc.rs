@@ -79,6 +79,7 @@ pub struct Inner {
     /// приложение переезжает на временную и молчит, а человек теряет прошлые
     /// параметры и не знает почему. Молчание тут — худший вариант из трёх.
     pub memory_note: Option<String>,
+    pub memory_repair_allowed: bool,
 }
 
 pub struct AppState {
@@ -100,6 +101,7 @@ pub struct AppStatus {
     /// Проблема с базой памяти, если она была: база повреждена, работаем на
     /// временной. Пусто — всё хорошо.
     pub memory_note: Option<String>,
+    pub memory_repair_allowed: bool,
 }
 
 /// Инструмент для экрана «Руки»: строка реестра + параметры + решение политики.
@@ -385,6 +387,7 @@ pub fn app_status(state: State<'_, AppState>) -> AppStatus {
         flows: flows::all().len(),
         profiles: profiles::all().len(),
         memory_note: state.inner.memory_note.clone(),
+        memory_repair_allowed: state.inner.memory_repair_allowed,
     }
 }
 
@@ -1773,6 +1776,7 @@ pub fn network_addresses() -> Vec<readiness::NetworkAddress> {
 /// смотреть, если восстановленное окажется не тем, что он ждал.
 #[tauri::command]
 pub async fn repair_memory(state: State<'_, AppState>) -> Result<String, String> {
+    require_automatic_memory_repair(state.inner.memory_repair_allowed)?;
     let base = state.inner.base_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let best = crate::backup::best_usable(&crate::backup::dir(&base)).ok_or_else(|| {
@@ -1798,6 +1802,15 @@ pub async fn repair_memory(state: State<'_, AppState>) -> Result<String, String>
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/// D-101: неподтверждённая схема не является повреждением и не заменяется автоматически.
+fn require_automatic_memory_repair(allowed: bool) -> Result<(), String> {
+    if allowed {
+        Ok(())
+    } else {
+        Err("автоматическое восстановление недоступно: схема не подтверждена или база не требует ремонта; сохраните данные и откройте совместимую версию".to_string())
+    }
 }
 
 /// Что сеть на самом деле отвечает про каждый адрес каталога.
@@ -3826,4 +3839,16 @@ pub async fn run_plan(
 pub fn cancel_tool(state: State<'_, AppState>) {
     state.inner.cancel.store(true, Ordering::Relaxed);
     tracing::info!("запрошена отмена текущего шага");
+}
+
+#[cfg(test)]
+mod memory_repair_schema_tests {
+    use super::require_automatic_memory_repair;
+
+    /// D-101, шаг 191: проверка проходит в ядре до запуска фонового восстановления.
+    #[test]
+    fn schema_guard_blocks_automatic_repair() {
+        assert!(require_automatic_memory_repair(false).is_err());
+        assert!(require_automatic_memory_repair(true).is_ok());
+    }
 }
