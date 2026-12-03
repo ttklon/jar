@@ -57,7 +57,7 @@ import type {
   UiTyped,
   VoiceTrayStatus,
 } from "../ipc";
-import { MicrophoneCheck } from "../components/MicrophoneCheck";
+import { MicrophoneCheck, type MicrophoneCheckHandle } from "../components/MicrophoneCheck";
 import { ReadinessCard } from "../components/ReadinessCard";
 import { RightNowCard } from "../components/RightNowCard";
 import { WhatNowCard } from "../components/WhatNowCard";
@@ -755,6 +755,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   const [cancelled, setCancelled] = useState(false);
   const [cancelledAsr, setCancelledAsr] = useState(false);
   const [micCheckBusy, setMicCheckBusy] = useState(false);
+  const micCheckRef = useRef<MicrophoneCheckHandle>(null);
   // Показано ли объяснение про микрофон (шаг 24). Не хранится в настройках:
   // это состояние экрана, а «уже объясняли» — в хранилище.
   const [micIntro, setMicIntro] = useState(false);
@@ -2886,17 +2887,19 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   }, [jobBusy]);
 
   // D-106: активный захват не маскируется декоративной паузой или ошибкой.
-  const micState: MicState = mic.listening
-    ? "listening"
-    : voiceError
-      ? "error"
-      : mic.processing
-        ? "parsing"
-        : waitingForConfirmation
-          ? "asking"
-          : busy || thinking
-            ? "thinking"
-            : "closed";
+  const micState: MicState = micCheckBusy
+    ? "testing"
+    : mic.listening
+      ? "listening"
+      : voiceError
+        ? "error"
+        : mic.processing
+          ? "parsing"
+          : waitingForConfirmation
+            ? "asking"
+            : busy || thinking
+              ? "thinking"
+              : "closed";
 
   // Шаг 52: у «слушаю» и «обрабатываю» разные звуки, а не только разные слова.
   // Тот, кто говорит и не смотрит на экран, должен слышать, его очередь или
@@ -2912,19 +2915,21 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     playCue(cue(next));
   }, [micState]);
 
-  const trayVoiceState: VoiceTrayStatus = voiceError
-    ? "error"
-    : mic.processing
-      ? "working"
-      : mic.listening
-        ? "listening"
-        : running
-          ? "executing"
-          : waitingForConfirmation
-            ? "awaiting-confirmation"
-            : busy || thinking
-              ? "working"
-              : "ready";
+  const trayVoiceState: VoiceTrayStatus = micCheckBusy
+    ? "microphone-test"
+    : mic.listening
+      ? "listening"
+      : voiceError
+        ? "error"
+        : mic.processing
+          ? "working"
+          : running
+            ? "executing"
+            : waitingForConfirmation
+              ? "awaiting-confirmation"
+              : busy || thinking
+                ? "working"
+                : "ready";
   /**
    * Состояние трея (шаги 9 и 98).
    *
@@ -2939,10 +2944,12 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       ? "deed-running"
       : null;
   useEffect(() => {
-    void setVoiceTrayStatus(trayDeedState ?? trayVoiceState).catch(() => {
+    // Активный запрос к микрофону важнее статуса дела; он не должен скрываться треем.
+    const status = micCheckBusy || mic.listening ? trayVoiceState : trayDeedState ?? trayVoiceState;
+    void setVoiceTrayStatus(status).catch(() => {
       // В браузере и при отсутствующей иконке трея UI продолжает работать.
     });
-  }, [trayDeedState, trayVoiceState]);
+  }, [trayDeedState, trayVoiceState, micCheckBusy, mic.listening]);
 
   useEffect(() => {
     frontRef.current = front;
@@ -3033,9 +3040,10 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       },
       stop: () => {
         const state = globalTalkState.current;
+        micCheckRef.current?.cancel();
         state.cancel();
         state.stop();
-        void setVoiceTrayStatus("ready").catch(() => undefined);
+        // Передача запроса и отмена не доказывают закрытие устройства ОС.
       },
     })
       .then((unsubscribe) => {
@@ -6294,7 +6302,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </Text>
       ) : null}
 
-      <MicrophoneCheck active={active} disabled={mic.listening || mic.processing} onBusyChange={setMicCheckBusy} />
+      <MicrophoneCheck ref={micCheckRef} active={active} disabled={mic.listening || mic.processing} onBusyChange={setMicCheckBusy} />
 
       {voiceError ? (
         <div className={styles.bar}>

@@ -162,6 +162,7 @@ Object.assign(window, { voiceSimulation: {
   state,
   resolveAsr: (text: string) => { resolveAsr?.(text); resolveAsr = null; },
   hold: (payload: "down" | "up") => emit("voice://hold", payload),
+  stopVoice: () => emit("voice://stop"),
   // Synthetic event on Chromium's virtual track, not an OS device unplug.
   loseTrack: () => {
     const stream = state.streams.at(-1);

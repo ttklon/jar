@@ -6,7 +6,7 @@ type SimState = {
   streams: MediaStream[]; asrError: boolean; delayAsr: boolean; micError: boolean; trayStates: string[]; queueSimulation: boolean; incompleteReport: boolean; checkpointError: boolean; checkpointPoint: number | null;
 };
 declare global {
-  interface Window { voiceSimulation: { state: SimState; resolveAsr(text: string): void; hold(payload: "down" | "up"): Promise<void>; loseTrack(): void } }
+  interface Window { voiceSimulation: { state: SimState; resolveAsr(text: string): void; hold(payload: "down" | "up"): Promise<void>; stopVoice(): Promise<void>; loseTrack(): void } }
 }
 async function hold(page: Page) {
   const button = page.getByRole("button", { name: "Держать и говорить", exact: true });
@@ -160,6 +160,20 @@ test("local diagnostic gets real Chromium frames and releases device", async ({ 
   await expect(page.getByText(/Звуковой сигнал получен/)).toBeVisible();
   await released(page);
   expect(await page.evaluate(() => window.voiceSimulation.state.wavs)).toEqual([]);
+});
+
+// D-107, шаг 196: mock tray event, real Chromium virtual audio track, no native tray.
+test("tray stop cancels the active diagnostic and its status is visible", async ({ page }) => {
+  await page.getByRole("button", { name: "Проверить микрофон локально", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.voiceSimulation.state.streams.filter(s => s.active).length)).toBe(1);
+  await expect(page.getByLabel("проверка микрофона: доступ к устройству запрошен")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.voiceSimulation.state.trayStates.at(-1))).toBe("microphone-test");
+  await page.evaluate(() => window.voiceSimulation.stopVoice());
+  await released(page);
+  await expect(page.getByText(/Проверка отменена/)).toBeVisible();
+  const state = await page.evaluate(() => window.voiceSimulation.state);
+  expect(state.asrRequests).toEqual([]);
+  expect(state.queries).toEqual([]);
 });
 
 // D-085: диагностика не объявляет неполный сигнал успешным.

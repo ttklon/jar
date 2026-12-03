@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Button, Text } from "@fluentui/react-components";
 import { checkMicrophone, type MicrophoneMeasurement } from "../lib/microphoneCheck";
 import { microphoneCheck as text } from "../i18n/ru";
@@ -9,8 +9,15 @@ interface Props {
   onBusyChange?: (busy: boolean) => void;
 }
 
+export interface MicrophoneCheckHandle {
+  /** Запросить отмену, в том числе из трея; это не подтверждение ОС. */
+  cancel(): void;
+}
+
 /** Only an explicit button opens the device. A stale permission grant cannot restart it. */
-export function MicrophoneCheck({ active = true, disabled = false, onBusyChange }: Props) {
+export const MicrophoneCheck = forwardRef<MicrophoneCheckHandle, Props>(function MicrophoneCheck(
+  { active = true, disabled = false, onBusyChange }, ref,
+) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<MicrophoneMeasurement | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,12 +69,15 @@ export function MicrophoneCheck({ active = true, disabled = false, onBusyChange 
   }
 
   function cancel() {
-    operation.current?.abort();
+    if (!operation.current) return;
+    operation.current.abort();
     operation.current = null;
     setBusy(false);
     setCancelled(true);
     notify.current?.(false);
   }
+
+  useImperativeHandle(ref, () => ({ cancel }));
 
   return <section aria-label={text.title}>
     <Text as="h2" size={400} block>{text.title}</Text>
@@ -85,4 +95,4 @@ export function MicrophoneCheck({ active = true, disabled = false, onBusyChange 
     </div> : null}
     <Text block>{text.boundary}</Text>
   </section>;
-}
+});

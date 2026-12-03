@@ -8,14 +8,14 @@ import { MIC_WORD, TRAY_WORD, allWordsDistinct, hears, sayWord, type MicState } 
  * слышит диктор, не замечает тот, кто смотрит в сторону. Поэтому у микрофона
  * всегда есть **слово**.
  */
-const ALL: MicState[] = ["closed", "listening", "parsing", "thinking", "asking", "error"];
+const ALL: MicState[] = ["closed", "testing", "listening", "parsing", "thinking", "asking", "error"];
 
 describe("слово у каждого состояния", () => {
-  it("шесть состояний — шесть разных слов", () => {
+  it("семь состояний — семь разных слов", () => {
     // Склеить «слушаю» и «разбираю» значит отнять у человека возможность понять,
     // что происходит: перебить словом можно только в первом.
     expect(allWordsDistinct()).toBe(true);
-    expect(ALL.map((state) => MIC_WORD[state]).length).toBe(6);
+    expect(ALL.map((state) => MIC_WORD[state]).length).toBe(7);
   });
 
   it("«слушаю» значит именно слушаю", () => {
@@ -41,7 +41,8 @@ describe("слово у каждого состояния", () => {
       const line = sayWord(state);
       expect(line.length).toBeGreaterThan(10);
     }
-    expect(sayWord("closed")).toContain("не слышит");
+    expect(sayWord("closed")).toContain("состояние устройства не проверено");
+    expect(sayWord("testing")).toContain("доступ к устройству запрошен");
     expect(sayWord("listening")).toContain("услышу");
   });
 

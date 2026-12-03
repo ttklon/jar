@@ -160,6 +160,7 @@ fn voice_tooltip(status: &str) -> Result<&'static str, String> {
         "key-down" => Ok("голосовая клавиша зажата"),
         "key-up" => Ok("клавиша отпущена"),
         "listening" => Ok("слушаю"),
+        "microphone-test" => Ok("проверка микрофона: доступ к устройству запрошен"),
         "working" => Ok("обрабатываю запрос"),
         "awaiting-confirmation" => Ok("жду подтверждения"),
         // Шаг 98: дело из памяти видно и в трее. Правило `runningGlobally`
@@ -177,7 +178,9 @@ fn voice_tooltip(status: &str) -> Result<&'static str, String> {
 /// Значок для голосового статуса: то же состояние, только пришло из окна.
 fn icon_for(status: &str) -> &'static str {
     match status {
-        "listening" | "working" | "executing" | "key-down" | "deed-running" => "running",
+        "listening" | "microphone-test" | "working" | "executing" | "key-down" | "deed-running" => {
+            "running"
+        }
         "awaiting-confirmation" | "deed-waiting" => "waiting",
         "paused" | "error" => "failed",
         _ => "idle",
@@ -247,6 +250,11 @@ mod tests {
             "общая пауза недоступна; работа могла продолжиться"
         );
         assert_eq!(voice_tooltip("listening").unwrap(), "слушаю");
+        assert_eq!(
+            voice_tooltip("microphone-test").unwrap(),
+            "проверка микрофона: доступ к устройству запрошен"
+        );
+        assert_eq!(icon_for("microphone-test"), "running");
         assert_eq!(voice_tooltip("working").unwrap(), "обрабатываю запрос");
         assert_eq!(
             voice_tooltip("awaiting-confirmation").unwrap(),

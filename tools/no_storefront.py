@@ -87,7 +87,8 @@ MONEY = re.compile(
     r"(?<![а-яё])цена(?![а-яё])(?!\s+(ошибк|отказ|бездейств|решени|доверия|молчани)))",
     re.I,
 )
-AFFILIATE = re.compile(r"(utm_|ref=|affiliate|partner_id)", re.I)
+# `ref` is also a React JSX attribute; only URL query parameters are affiliate tags.
+AFFILIATE = re.compile(r"(utm_|(?:[?&]|&amp;)ref=|affiliate|partner_id)", re.I)
 
 
 def excused(line: str) -> bool:
@@ -149,6 +150,10 @@ def selftest() -> int:
         ('const a = "Рекомендуем подключить OpenAI для лучших ответов";', True),
         ('const a = "Тариф Pro: 500 ₽/мес";', True),
         ('const a = "Ссылка: https://example.com/x?utm_source=app";', True),
+        ('const a = "https://example.com/?ref=partner";', True),
+        ('const a = "https://example.com/?x=1&ref=partner";', True),
+        ('const a = "https://example.com/?x=1&amp;ref=partner";', True),
+        ('<MicrophoneCheck ref={micCheckRef} />', False),
         ('const a = "Подписки нет и платить некому";', False),
         ('const a = "Списка «рекомендованных» ссылок нет намеренно";', False),
         ('const a = "Наружу не уходит ничего: запросы идут на 127.0.0.1";', False),

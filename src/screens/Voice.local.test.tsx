@@ -3649,6 +3649,20 @@ describe("локальное распознавание на экране", () =
     expect(idle.getAttribute("aria-label")).toBeTruthy();
   });
 
+  it("D-107, шаг 196: при диагностике экран не говорит, что микрофон не слушает", async () => {
+    vi.mocked(speechStatus).mockResolvedValue(FOUND);
+    vi.mocked(startRecording).mockImplementation((_rate, _onFrame, options) => new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener("abort", () => reject(new Error("cancelled")), { once: true });
+    }));
+    render(<Voice />);
+    await screen.findByText(/локальное распознавание работает здесь/);
+    fireEvent.click(screen.getByRole("button", { name: "Проверить микрофон локально" }));
+    expect(await screen.findByLabelText("проверка микрофона: доступ к устройству запрошен")).toBeTruthy();
+    expect(screen.queryByText("не слушаю")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Отменить проверку микрофона" }));
+    await screen.findByText(/Проверка отменена/);
+  });
+
   it("D-106, шаг 195: декоративная пауза не скрывает активную запись", async () => {
     vi.mocked(speechStatus).mockResolvedValue(FOUND);
     const stop = vi.fn().mockResolvedValue({ wav: new Uint8Array([1]), seconds: 1, sampleRate: 16000 });

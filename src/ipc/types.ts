@@ -367,6 +367,7 @@ export type VoiceTrayStatus =
   // Шаг 82: пауза видна значком, а не только словами в окне.
   | "paused"
   | "listening"
+  | "microphone-test"
   | "working"
   | "awaiting-confirmation"
   | "executing"

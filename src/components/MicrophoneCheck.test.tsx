@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MicrophoneCheck } from "./MicrophoneCheck";
+import { createRef } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MicrophoneCheck, type MicrophoneCheckHandle } from "./MicrophoneCheck";
 import { checkMicrophone, type MicrophoneMeasurement } from "../lib/microphoneCheck";
 import { microphoneCheck as text } from "../i18n/ru";
 
@@ -66,6 +67,24 @@ describe("явная диагностика микрофона", () => {
     const signal = vi.mocked(checkMicrophone).mock.calls[0]![0];
     unmount();
     expect(signal.aborted).toBe(true);
+  });
+
+  it("D-107, шаг 196: внешняя остановка отменяет диагностику, старый результат не принимается", async () => {
+    const first = deferred(); const second = deferred();
+    vi.mocked(checkMicrophone).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const ref = createRef<MicrophoneCheckHandle>(); const busy = vi.fn();
+    render(<MicrophoneCheck ref={ref} onBusyChange={busy} />);
+    fireEvent.click(screen.getByRole("button", { name: text.start }));
+    const signal = vi.mocked(checkMicrophone).mock.calls[0]![0];
+    act(() => ref.current?.cancel());
+    expect(signal.aborted).toBe(true);
+    expect(busy).toHaveBeenLastCalledWith(false);
+    expect(screen.getByText(text.cancelled)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: text.start }));
+    await act(async () => first.resolve(signalResult));
+    expect(screen.queryByText(text.signal)).toBeNull();
+    await act(async () => second.resolve({ ...signalResult, kind: "quiet" }));
+    expect(screen.getByText(text.quiet)).toBeTruthy();
   });
 
   it("не конкурирует с разговорным захватом", () => {
