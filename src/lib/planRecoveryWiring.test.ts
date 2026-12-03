@@ -56,7 +56,8 @@ describe("plan recovery wiring", () => {
     expect(plan).toContain("Действие могло изменить данные; проверьте результат перед повтором");
   });
   it("does not silently ignore the final record failure", () => {
-    expect(plan).toContain(".finish_run(run_id, summary).map_err(");
+    expect(plan).toContain(".finish_plan_checked(run_id, &expected)");
+    expect(plan).toContain("finished.map_err(");
     expect(plan).toContain("итог запуска не подтверждён");
   });
 });

@@ -293,7 +293,7 @@ describe("очередь дел на экране", () => {
       () =>
         new Promise((resolve) => {
           releases.push(() =>
-            resolve({ goal: "нажать", steps: [], stopped: null, run_id: 1 } as never),
+            resolve({ goal: "нажать", steps: [{ position: 1, registry: "apps-windows|нажать|кнопку", status: "ok" }], stopped: null, run_id: 1 } as never),
           );
         }),
     );
@@ -594,7 +594,7 @@ describe("очередь дел на экране", () => {
   /** D-038, шаг 154: ошибка памяти при продолжении — не молчание модели. */
   it("очередь называет отказ памяти и не придумывает продолжение", async () => {
     vi.mocked(draftPlan).mockResolvedValue(safePlan as never);
-    vi.mocked(runPlan).mockResolvedValue({ goal: "первое дело", steps: [], stopped: null, run_id: 1 } as never);
+    vi.mocked(runPlan).mockResolvedValue({ goal: "первое дело", steps: [{ position: 1, registry: "звук|убавить|громкость", status: "ok" }], stopped: null, run_id: 1 } as never);
     vi.mocked(think)
       .mockResolvedValueOnce({
         prompt: "…", answer: "…",
@@ -666,8 +666,12 @@ describe("очередь дел на экране", () => {
     expect(screen.queryByText(/модель не сказала, что делать дальше/)).toBeNull();
   });
 
+  // D-099, шаг 190: неполный «успех» не запускает повтор или продолжение.
   // D-094: мнимо пустой отчёт и ответ с неполными шагами не дают права на повтор.
   it.each([
+    { steps: [], stopped: null },
+    { steps: [{ position: 1, registry: "не тот инструмент", status: "ok" }], stopped: null },
+    { steps: [{ position: 1, registry: "звук|убавить|громкость", status: "ok" }, { position: 1, registry: "звук|убавить|громкость", status: "ok" }], stopped: null },
     { steps: [], stopped: "шаг 1: нет доступа" },
     { steps: [{ position: 1, registry: "test", status: "ok" }], stopped: "отмена перед следующим шагом" },
     { steps: [{ position: 1, registry: "test", status: "failed" }], stopped: null },

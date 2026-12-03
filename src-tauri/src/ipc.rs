@@ -3719,7 +3719,7 @@ pub async fn run_plan(
             run_id,
             position as i64,
             &key,
-            outcome.ok,
+            outcome.ok && !outcome.cancelled,
             &outcome.reason,
             outcome.evidence.kind(),
         ).map_err(|error| format!(
@@ -3745,8 +3745,17 @@ pub async fn run_plan(
         }
     }
 
-    let summary = if stopped.is_some() { "stopped" } else { "ok" };
-    inner.memory.finish_run(run_id, summary).map_err(|error| format!(
+    let finished = if stopped.is_some() {
+        inner.memory.finish_run(run_id, "stopped")
+    } else {
+        let expected: Vec<&str> = plan
+            .steps
+            .iter()
+            .map(|step| step.registry.as_str())
+            .collect();
+        inner.memory.finish_plan_checked(run_id, &expected)
+    };
+    finished.map_err(|error| format!(
         "план мог изменить данные, но итог запуска не подтверждён: {error}; проверьте результат перед повтором"
     ))?;
 

@@ -1,3 +1,4 @@
+import { completePlanReport } from "../lib/planReport";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, makeStyles, Switch, Text, Textarea, tokens } from "@fluentui/react-components";
 import { MicRegular } from "@fluentui/react-icons";
@@ -1537,8 +1538,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
             return;
           }
 
-          if (report.stopped === null && report.steps.every((step) => step.status === "ok")) {
-            mine((current) => setState(current, item.id, "done", `шагов: ${report.steps.length}, всё выполнено`));
+          if (completePlanReport(check.plan, report)) {
+            mine((current) => setState(current, item.id, "done", `шагов с отметкой успеха: ${report.steps.length}; результат в мире не подтверждён`));
             outcome = {
               completed: report.steps.length,
               steps: report.steps.length,
@@ -1550,7 +1551,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           // D-094: даже пустой или противоречивый отчёт не доказывает,
           // что действие не изменило данные. Не повторяем и не просим модель
           // придумать «поправку»; остальные ожидающие дела останавливаются.
-          const reason = report.stopped || "отчёт противоречив: неуспешный шаг без причины остановки";
+          const reason = report.stopped || "отчёт не подтверждает выполнение всех шагов";
           mine((current) => stopRemaining(setState(current, item.id, "failed",
             `план остановлен: ${reason}. Изменения могли произойти; проверьте результат перед повтором.`),
             "очередь остановлена из-за неизвестного результата: не начиналось"));

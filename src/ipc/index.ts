@@ -89,6 +89,8 @@ export type {
 } from "./types";
 export { RISK_ORDER, STATUS_ORDER, TIER_ORDER } from "./types";
 
+import { completePlanReport, UNCONFIRMED_REPORT } from "../lib/planReport";
+
 import type { Autostart, AuditEvent, DataPlace, DataTotals, ResourceReport, SelfCheckVerdict, ConfirmToken, CustomHand, Downloaded, EngineStatus, Episode, Fact, FlowView, ForegroundWindow, HandDraft, HashCheck, HotkeyView, PauseExplains, PeopleBook, RollbackFile, StartupStatus, UnfinishedNeed, UnfinishedSaved, ScheduleRow, WhenThenRow, IsolationStatus, Learning, MachineState, Presence, UiPress, UiTyped, ModelsView, Plan, PlanAnswer, PlanCheck, PlanItem, PlanReport, PlanReviewCandidate, PlanReviewPage, ProfileView, NetworkAddress, AddressProbe, ReadinessStatus, RemovedAll, RoleView, RunRecord, SmokeResult, WakeReport, SpeechStatus, StepResult, Thought, ToolView, TrialReport, UiDump, UndoPreview, UndoReport, VoiceTrayStatus } from "./types";
 
 /** Ядро Tauri ставит это поле на window до загрузки фронтенда. */
@@ -916,7 +918,16 @@ export async function runPlan(
 ): Promise<PlanReport> {
   if (isTauri()) {
     const { runPlan: fromCore } = await import("./tauri");
-    return fromCore(json, approved, fromStep ?? null);
+    const report = await fromCore(json, approved, fromStep ?? null);
+    if (!report || !Array.isArray(report.steps)) throw new Error(UNCONFIRMED_REPORT);
+    if (report.stopped === null) {
+      let plan: Plan;
+      try { plan = JSON.parse(json) as Plan; } catch { throw new Error(UNCONFIRMED_REPORT); }
+      if (!plan || !completePlanReport(plan, report)) throw new Error(UNCONFIRMED_REPORT);
+    } else if (typeof report.stopped !== "string" || !report.stopped.trim()) {
+      throw new Error(UNCONFIRMED_REPORT);
+    }
+    return report;
   }
   const { runPlan: fromData } = await import("./dev");
   return fromData(json, approved);

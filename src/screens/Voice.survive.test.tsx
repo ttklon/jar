@@ -56,7 +56,7 @@ vi.mock("../ipc", async () => {
     ...actual,
     isTauri: () => true,
     draftPlan: async (goal: string) => ({
-      plan: { goal, steps: [] },
+      plan: { goal, steps: [{ registry: "test|работа|шаг", params: {} }] },
       problems: [],
       gates: [],
       questions: [],
@@ -71,7 +71,7 @@ vi.mock("../ipc", async () => {
     runPlan: async () => {
       mocks.runs += 1;
       await new Promise((resolve) => setTimeout(resolve, 700));
-      return { stopped: null, steps: [{ status: "ok" }] };
+      return { stopped: null, steps: [{ position: 1, registry: "test|работа|шаг", status: "ok" }] };
     },
     facts: async () => [],
     speechStatus: async () => null,

@@ -37,6 +37,8 @@ pub enum MemoryError {
     ReviewChanged,
     #[error("не удалось подготовить снимок записи: {0}")]
     Snapshot(String),
+    #[error("записанные шаги не подтверждают полный отчёт плана")]
+    PlanIncomplete,
     /// Файл открылся, но база внутри битая. Отдельная ошибка, потому что действие
     /// человека другое: не «проверьте путь», а «база повреждена, вот копия».
     #[error("база повреждена: {0}")]
@@ -185,6 +187,50 @@ impl Memory {
             params![run_id, now_ms(), outcome],
         )?;
         if updated != 1 {
+            return Err(MemoryError::RunMissing);
+        }
+        prune(&tx, MAX_RUNS)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// D-100: успешный итог и сверка записанных шагов фиксируются в одной
+    /// транзакции. Неполный отчёт оставляет запуск незавершённым и блокирующим.
+    pub fn finish_plan_checked(&self, run_id: i64, expected: &[&str]) -> Result<(), MemoryError> {
+        let mut conn = self.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let run = run_by_id(&tx, run_id)?.ok_or(MemoryError::RunMissing)?;
+        if run.kind != "plan" || run.finished_ms.is_some() {
+            return Err(MemoryError::RunMissing);
+        }
+        let matching = {
+            let mut statement =
+                tx.prepare("SELECT position, tool, ok FROM steps WHERE run_id = ?1 ORDER BY id")?;
+            let rows = statement
+                .query_map(params![run_id], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            !expected.is_empty()
+                && rows.len() == expected.len()
+                && rows.iter().zip(expected).enumerate().all(
+                    |(index, ((position, tool, ok), key))| {
+                        *position == (index + 1) as i64 && *ok == 1 && tool == key.trim()
+                    },
+                )
+        };
+        if !matching {
+            return Err(MemoryError::PlanIncomplete);
+        }
+        let changed = tx.execute(
+            "UPDATE runs SET finished_ms = ?2, outcome = 'ok' WHERE id = ?1 AND finished_ms IS NULL",
+            params![run_id, now_ms()],
+        )?;
+        if changed != 1 {
             return Err(MemoryError::RunMissing);
         }
         prune(&tx, MAX_RUNS)?;
@@ -915,6 +961,124 @@ mod tests {
         assert!(memory.checkpoint_for("цель", 1).unwrap().is_none());
         let next = memory.start_plan_checked("цель", "").unwrap();
         assert_ne!(next, run);
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-100, шаг 190: неполная, неверная или неуспешная запись не закрывается как ok.
+    #[test]
+    fn successful_plan_finish_requires_all_matching_recorded_steps() {
+        let (memory, dir) = temp_memory("finish-plan-consistency");
+        let run = memory.start_plan_checked("цель", "").unwrap();
+        let expected = ["a", "b"];
+        assert!(matches!(
+            memory.finish_plan_checked(run, &expected),
+            Err(MemoryError::PlanIncomplete)
+        ));
+        memory.add_step(run, 1, "a", true, "", "ok").unwrap();
+        assert!(matches!(
+            memory.finish_plan_checked(run, &expected),
+            Err(MemoryError::PlanIncomplete)
+        ));
+        memory.add_step(run, 2, "wrong", true, "", "ok").unwrap();
+        assert!(matches!(
+            memory.finish_plan_checked(run, &expected),
+            Err(MemoryError::PlanIncomplete)
+        ));
+        assert!(matches!(
+            memory.start_plan_checked("цель", ""),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        memory
+            .lock()
+            .execute(
+                "UPDATE steps SET tool = 'b', ok = 0 WHERE run_id = ?1 AND position = 2",
+                params![run],
+            )
+            .unwrap();
+        assert!(matches!(
+            memory.finish_plan_checked(run, &expected),
+            Err(MemoryError::PlanIncomplete)
+        ));
+        memory
+            .lock()
+            .execute(
+                "UPDATE steps SET ok = 1, position = 3 WHERE run_id = ?1 AND position = 2",
+                params![run],
+            )
+            .unwrap();
+        assert!(matches!(
+            memory.finish_plan_checked(run, &expected),
+            Err(MemoryError::PlanIncomplete)
+        ));
+        memory
+            .lock()
+            .execute(
+                "UPDATE steps SET position = 2 WHERE run_id = ?1 AND position = 3",
+                params![run],
+            )
+            .unwrap();
+        memory.finish_plan_checked(run, &expected).unwrap();
+        let record = run_by_id(&memory.lock(), run).unwrap().unwrap();
+        assert!(record.finished_ms.is_some());
+        assert_eq!(record.outcome, "ok");
+        assert!(memory.finish_plan_checked(run, &expected).is_err());
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-100: сортировка по позиции не скрывает неправильный порядок записи и дубликаты.
+    #[test]
+    fn checked_success_rejects_reordered_and_duplicate_steps() {
+        let (memory, dir) = temp_memory("finish-plan-order");
+        let reordered = memory.start_plan_checked("порядок", "").unwrap();
+        memory.add_step(reordered, 2, "b", true, "", "ok").unwrap();
+        memory.add_step(reordered, 1, "a", true, "", "ok").unwrap();
+        assert!(matches!(
+            memory.finish_plan_checked(reordered, &["a", "b"]),
+            Err(MemoryError::PlanIncomplete)
+        ));
+        let duplicate = memory.start_plan_checked("дубликат", "").unwrap();
+        memory.add_step(duplicate, 1, "a", true, "", "ok").unwrap();
+        memory.add_step(duplicate, 1, "a", true, "", "ok").unwrap();
+        assert!(matches!(
+            memory.finish_plan_checked(duplicate, &["a", "b"]),
+            Err(MemoryError::PlanIncomplete)
+        ));
+        assert!(matches!(
+            memory.start_plan_checked("порядок", ""),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        assert!(matches!(
+            memory.start_plan_checked("дубликат", ""),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        drop(memory);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-100: отказ уборки откатывает закрытие и сохраняет блокировку.
+    #[test]
+    fn checked_success_finish_rolls_back_on_prune_failure() {
+        let (memory, dir) = temp_memory("finish-plan-rollback");
+        let run = memory.start_plan_checked("цель", "").unwrap();
+        memory.add_step(run, 1, "a", true, "", "ok").unwrap();
+        memory.lock().execute_batch(
+            "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1001)
+             INSERT INTO runs(kind,subject,started_ms,finished_ms,outcome,session)
+             SELECT 'tool','завершено',1,1,'ok','' FROM n;
+             CREATE TRIGGER refuse_checked_prune BEFORE DELETE ON runs BEGIN SELECT RAISE(ABORT, 'no delete'); END;"
+        ).unwrap();
+        assert!(memory.finish_plan_checked(run, &["a"]).is_err());
+        assert!(matches!(
+            memory.start_plan_checked("цель", ""),
+            Err(MemoryError::RecoveryUncertain)
+        ));
+        assert!(run_by_id(&memory.lock(), run)
+            .unwrap()
+            .unwrap()
+            .finished_ms
+            .is_none());
         drop(memory);
         let _ = std::fs::remove_dir_all(&dir);
     }
