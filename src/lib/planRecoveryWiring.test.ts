@@ -27,11 +27,15 @@ describe("plan recovery wiring", () => {
       expect(readFileSync(new URL("../../src-tauri/src/lib.rs", import.meta.url), "utf8")).toContain(`ipc::${name},`);
     }
   });
-  // D-101, шаг 191: mock/source wiring supplements native SQLite tests.
-  it("checks schema repair permission before starting an automatic restore", () => {
-    const repair = source.slice(source.indexOf("pub async fn repair_memory("), source.indexOf("fn require_automatic_memory_repair("));
-    expect(repair.indexOf("require_automatic_memory_repair(state.inner.memory_repair_allowed)?")).toBeGreaterThan(-1);
-    expect(repair.indexOf("require_automatic_memory_repair(state.inner.memory_repair_allowed)?")).toBeLessThan(repair.indexOf("spawn_blocking"));
+  // D-102, шаг 192: все три IPC-пути отказывают до замены файла.
+  it("does not restore or rebuild a database through the live IPC", () => {
+    const restore = source.slice(source.indexOf("pub async fn memory_restore("), source.indexOf("/// Сказать человеку словами"));
+    const repairMemory = source.slice(source.indexOf("pub async fn repair_memory("), source.indexOf("/// Что сеть на самом деле"));
+    const repair = source.slice(source.indexOf("pub async fn repair("), source.indexOf("/// ", source.indexOf("pub async fn repair(") + 1000));
+    expect(restore).toContain("Err(memory_replacement_disabled())");
+    expect(repairMemory).toContain("Err(memory_replacement_disabled())");
+    expect(repair).toContain('"rewrite-memory" => Err(memory_replacement_disabled())');
+    expect(restore + repairMemory + repair).not.toMatch(/backup::restore|memory::rebuild/);
   });
   it("validates a requested resume point before writing or executing", () => {
     const check = plan.indexOf("plan::verified_start(from_step)?");

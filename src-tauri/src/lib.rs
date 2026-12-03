@@ -288,7 +288,7 @@ pub fn run() {
     // Копия делается ДО открытия: если открыть битую базу и копировать после,
     // копия будет битой. Пять копий — предел, чтобы папка данных не стала складом.
     let mut memory_note: Option<String> = None;
-    let mut memory_repair_allowed = false;
+
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|value| value.as_secs())
@@ -321,8 +321,7 @@ pub fn run() {
             // теперь будет и что можно сделать. Строки собираются по одной:
             // длинный литерал с переносами однажды уже превратился в текст с
             // тридцатью шестью пробелами посреди фразы, и человек это прочитал.
-            memory_repair_allowed = error.permits_automatic_repair();
-            let schema_unknown = !memory_repair_allowed;
+            let schema_unknown = error.is_unrecognized_schema();
             let mut note = format!(
                 "База памяти не открылась: {error}. История основной базы недоступна; используется \
 временная база, данные которой могут сохраниться в системной временной папке. Запуск планов запрещён."
@@ -332,11 +331,11 @@ pub fn run() {
             } else {
                 match backup::best_usable(&backup::dir(&base)) {
                     Some(copy) => note.push_str(&format!(
-                        "\n\nЕсть проверенная на целостность копия ({}, {} КБ): в настройках, в разделе \
-«Резервные копии памяти», у неё есть кнопка «Вернуть».",
+                        "\n\nЕсть проверенная на целостность копия ({}, {} КБ): её можно увидеть в разделе \
+«Резервные копии памяти». Восстановление в приложении временно отключено.",
                         copy.file, copy.bytes / 1024
                     )),
-                    None => note.push_str("\n\nПроверенных копий нет: восстанавливать не из чего, файл оставлен для разбора."),
+                    None => note.push_str("\n\nПроверенную копию найти не удалось; список может быть недоступен. Сохраните файлы для разбора."),
                 }
             }
             memory_note = Some(note);
@@ -375,7 +374,7 @@ pub fn run() {
             presence: std::sync::Mutex::new(None),
             engine_idle: std::sync::Mutex::new(crate::idle::Idle::default()),
             memory_note,
-            memory_repair_allowed,
+            memory_repair_allowed: false,
         }),
         log_file: log_file.display().to_string(),
     };

@@ -106,17 +106,15 @@ describe("карточка «Проверка себя»", () => {
     );
   });
 
-  it("при отказе называет, что можно сделать, и кнопку с глаголом", async () => {
-    // Шаг 341. Раньше вердикт был, а действия не было — «✗ память» и всё.
-    vi.mocked(selfCheck).mockResolvedValue([
-      verdict({ name: "память", passed: false, detail: "база повреждена" }),
-    ]);
+  // D-102, шаг 192: проверка не предлагает пересоздать открытую базу.
+  it("при отказе памяти предупреждает и не предлагает замену базы", async () => {
+    vi.mocked(selfCheck).mockResolvedValue([verdict({ name: "память", passed: false, detail: "база повреждена" })]);
     render(<SelfCheckCard />);
     fireEvent.click(screen.getByRole("button", { name: /Прогнать проверки/ }));
-
     await screen.findByText(/база повреждена/);
-    expect(screen.getByText(/Что можно сделать/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Пересоздать базу памяти" })).toBeTruthy();
+    expect(screen.getByText(/временно отключены/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Пересоздать базу памяти" })).toBeNull();
+    expect(repair).not.toHaveBeenCalled();
   });
 
   it("у того, что кнопкой не чинится, кнопки нет — но причина сказана", async () => {
@@ -136,18 +134,18 @@ describe("карточка «Проверка себя»", () => {
     // отчёте: отдельного «Готово» рядом с ней больше нет, потому что это
     // было бы одно и то же дважды.
     vi.mocked(selfCheck)
-      .mockResolvedValueOnce([verdict({ name: "память", passed: false })])
-      .mockResolvedValueOnce([verdict({ name: "память", passed: true })]);
+      .mockResolvedValueOnce([verdict({ name: "папка данных", passed: false })])
+      .mockResolvedValueOnce([verdict({ name: "папка данных", passed: true })]);
     vi.mocked(repair).mockResolvedValue("C:/Data/backups/memory-2026.db");
     render(<SelfCheckCard />);
     fireEvent.click(screen.getByRole("button", { name: /Прогнать проверки/ }));
 
-    const button = await screen.findByRole("button", { name: "Пересоздать базу памяти" });
+    const button = await screen.findByRole("button", { name: "Сбросить кеш" });
     fireEvent.click(button);
 
     const done = await screen.findByText(/Сделали: C:\/Data\/backups\/memory-2026\.db/);
     expect(done.textContent).toContain("C:/Data/backups/memory-2026.db");
-    expect(repair).toHaveBeenCalledWith("rewrite-memory");
+    expect(repair).toHaveBeenCalledWith("reset-data");
   });
 
   it("переустановка движка чинится кнопкой, а не отправкой на другой экран", async () => {
@@ -176,16 +174,16 @@ describe("карточка «Проверка себя»", () => {
     // Было: база повреждена. Стало — измерено повторным прогоном.
     vi.mocked(selfCheck)
       .mockResolvedValueOnce([
-        verdict({ name: "память", passed: false, detail: "база повреждена" }),
+        verdict({ name: "папка данных", passed: false, detail: "база повреждена" }),
       ])
       .mockResolvedValueOnce([
-        verdict({ name: "память", passed: true, detail: "база читается" }),
+        verdict({ name: "папка данных", passed: true, detail: "база читается" }),
       ]);
     vi.mocked(repair).mockResolvedValue("база памяти пересоздана; старая сохранена: memory-2026.db");
     render(<SelfCheckCard />);
     fireEvent.click(screen.getByRole("button", { name: /Прогнать проверки/ }));
 
-    fireEvent.click(await screen.findByRole("button", { name: "Пересоздать базу памяти" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Сбросить кеш" }));
 
     await screen.findByText("Что было и что стало");
     expect(screen.getByText(/Было: база повреждена/)).toBeTruthy();
@@ -200,12 +198,12 @@ describe("карточка «Проверка себя»", () => {
   it("если после ремонта проверка всё ещё падает, это сказано", async () => {
     // Ремонт может не помочь. Отчёт не имеет права закончиться на «Готово».
     vi.mocked(selfCheck)
-      .mockResolvedValueOnce([verdict({ name: "память", passed: false, detail: "база повреждена" })])
-      .mockResolvedValueOnce([verdict({ name: "память", passed: false, detail: "база всё ещё повреждена" })]);
+      .mockResolvedValueOnce([verdict({ name: "папка данных", passed: false, detail: "база повреждена" })])
+      .mockResolvedValueOnce([verdict({ name: "папка данных", passed: false, detail: "база всё ещё повреждена" })]);
     vi.mocked(repair).mockResolvedValue("пересоздана");
     render(<SelfCheckCard />);
     fireEvent.click(screen.getByRole("button", { name: /Прогнать проверки/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Пересоздать базу памяти" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Сбросить кеш" }));
 
     await screen.findByText(/Стало: проверок прошло 0 из 1/);
     expect(screen.getByText(/Что-то осталось сломанным/)).toBeTruthy();
@@ -248,12 +246,12 @@ describe("карточка «Проверка себя»", () => {
     // Без этого при пяти провалах диктор читает пять кнопок подряд и не
     // говорит, какая из них к чему.
     vi.mocked(selfCheck).mockResolvedValue([
-      verdict({ name: "память", passed: false, detail: "база повреждена" }),
+      verdict({ name: "папка данных", passed: false, detail: "база повреждена" }),
     ]);
     render(<SelfCheckCard />);
     fireEvent.click(screen.getByRole("button", { name: /Прогнать проверки/ }));
 
-    const button = await screen.findByRole("button", { name: "Пересоздать базу памяти" });
+    const button = await screen.findByRole("button", { name: "Сбросить кеш" });
     const described = button.getAttribute("aria-describedby");
     expect(described).toBeTruthy();
     expect(document.getElementById(described!)?.textContent).toContain("Что можно сделать");
@@ -262,22 +260,22 @@ describe("карточка «Проверка себя»", () => {
   it("пустой ответ ремонта не выдаётся за успех", async () => {
     // Браузерная сборка: ядра нет. «Готово:» с пустотой читалось бы как
     // «починилось неизвестно что».
-    vi.mocked(selfCheck).mockResolvedValue([verdict({ name: "память", passed: false })]);
+    vi.mocked(selfCheck).mockResolvedValue([verdict({ name: "папка данных", passed: false })]);
     vi.mocked(repair).mockResolvedValue("");
     render(<SelfCheckCard />);
     fireEvent.click(screen.getByRole("button", { name: /Прогнать проверки/ }));
 
-    fireEvent.click(await screen.findByRole("button", { name: "Пересоздать базу памяти" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Сбросить кеш" }));
     expect(await screen.findByText(/в браузере чинить нечего/)).toBeTruthy();
   });
 
   it("ошибку ремонта объявляет, а не молчит", async () => {
-    vi.mocked(selfCheck).mockResolvedValue([verdict({ name: "память", passed: false })]);
+    vi.mocked(selfCheck).mockResolvedValue([verdict({ name: "папка данных", passed: false })]);
     vi.mocked(repair).mockRejectedValue(new Error("база занята"));
     render(<SelfCheckCard />);
     fireEvent.click(screen.getByRole("button", { name: /Прогнать проверки/ }));
 
-    fireEvent.click(await screen.findByRole("button", { name: "Пересоздать базу памяти" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Сбросить кеш" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("база занята");
   });

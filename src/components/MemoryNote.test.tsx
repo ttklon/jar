@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryNote } from "./MemoryNote";
 import { t } from "../i18n/ru";
 
@@ -82,70 +82,13 @@ describe("карточка «база памяти не открылась»", (
     expect(screen.queryByText("База памяти не открылась")).toBeNull();
   });
 
-  it("называет кнопку, которая действительно есть, а не выдуманную", async () => {
-    // Этот текст однажды уже ссылался на «Вернуть из копии» — кнопки с таким
-    // именем не существует: в настройках она подписана просто «Вернуть».
-    // Человек искал бы её и не нашёл, а предупреждение без выхода равно потере.
-    mocks.note =
-      "База памяти не открылась. Есть целая копия (memory-0000004730-v1.db, 240 КБ): " +
-      "в настройках, в разделе «Резервные копии памяти», у неё есть кнопка «Вернуть».";
+  // D-102, шаг 192: даже устаревший ответ IPC не включает опасную кнопку.
+  it.each([true, false, undefined])("не предлагает замену памяти при разрешении %s", async (allowed) => {
+    mocks.note = "база недоступна";
+    mocks.repairAllowed = allowed;
     render(<MemoryNote />);
-
-    const card = await screen.findByText(/Есть целая копия/);
-    // Имя кнопки берём из того же словаря, которым подписана настоящая кнопка.
-    expect(card.textContent).toContain(t.settingsBackupsRestore);
-    expect(card.textContent).toContain(t.settingsBackups);
-    // И выдуманного имени рядом нет.
-    expect(card.textContent).not.toContain("Вернуть из копии");
-  });
-
-
-
-  // D-101, шаг 191: несовместимая схема не чинится заменой базы.
-  it("показывает новую схему без кнопки автоматического восстановления", async () => {
-    mocks.note = "схема памяти 4 новее поддерживаемой 3; откройте совместимую версию";
-    mocks.repairAllowed = false;
-    render(<MemoryNote />);
-    expect(await screen.findByText(/схема памяти 4 новее/)).toBeTruthy();
+    expect(await screen.findByText(/Восстановление и пересоздание базы/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: t.settingsMemoryFix })).toBeNull();
     expect(mocks.repairs).toBe(0);
-  });
-
-  it("без признака разрешения ремонта не предлагает замену", async () => {
-    mocks.note = "схема не определена";
-    mocks.repairAllowed = undefined;
-    render(<MemoryNote />);
-    await screen.findByText(/схема не определена/);
-    expect(screen.queryByRole("button", { name: t.settingsMemoryFix })).toBeNull();
-    expect(mocks.repairs).toBe(0);
-  });
-
-  it("чинит одной кнопкой, без выбора копии", async () => {
-    // Шаг 349. В момент беды человеку не до выбора: годная копия уже есть, и
-    // её выбирает ядро. Одна кнопка — одно действие.
-    mocks.note = "база не открылась (повреждена)";
-    mocks.repair = async () => "память восстановлена из копии memory-1.db (1 МБ); прежняя база отложена: replace";
-    render(<MemoryNote />);
-
-    const button = await screen.findByRole("button", { name: t.settingsMemoryFix });
-    fireEvent.click(button);
-
-    const done = await screen.findByText(/память восстановлена из копии/);
-    expect(done.textContent).toContain("прежняя база отложена");
-    expect(mocks.repairs).toBe(1);
-  });
-
-  it("отказ ремонта называет причину, а не молчит", async () => {
-    // «Годной копии нет» — это ответ, а не повод показать пустоту: человек
-    // должен знать, что восстановить не из чего.
-    mocks.note = "база не открылась (повреждена)";
-    mocks.repair = async () => {
-      throw new Error("годной копии нет: восстанавливать не из чего");
-    };
-    render(<MemoryNote />);
-
-    fireEvent.click(await screen.findByRole("button", { name: t.settingsMemoryFix }));
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("годной копии нет");
   });
 });

@@ -78,9 +78,9 @@
 * `src/components/EveryDayCard.tsx:53` — useEffect(() => {
 * `src/components/EveryDayCard.tsx:58` — useEffect(() => {
 * `src/components/HotkeyCard.tsx:89` — useEffect(() => {
-* `src/components/MemoryBackups.tsx:87` — useEffect(() => {
+* `src/components/MemoryBackups.tsx:62` — useEffect(() => {
 * `src/components/MemoryFacts.tsx:149` — useEffect(load, [load]);
-* `src/components/MemoryNote.tsx:66` — useEffect(() => {
+* `src/components/MemoryNote.tsx:42` — useEffect(() => {
 * `src/components/MicrophoneCheck.tsx:22` — useEffect(() => {
 * `src/components/NetworkCard.tsx:78` — useEffect(() => {
 * `src/components/PauseSwitch.tsx:21` — useEffect(() => {

@@ -44,10 +44,13 @@ describe("что делать при отказе", () => {
     expect(advice.why).toContain("журнал");
   });
 
-  it("память чинится пересозданием базы с копией, а не потерей журнала", () => {
+  // D-102, шаг 192: вместо опасной замены — ограничение и сохранение данных.
+  it("память не предлагает пересоздание открытой базы", () => {
     const advice = adviceFor("память");
-    expect(advice.action).toBe("Пересоздать базу памяти");
-    expect(advice.why).toContain("копией");
+    expect(advice.action).toBe("");
+    expect(advice.repair).toBe("none");
+    expect(advice.why).toContain("временно отключены");
+    expect(advice.why).toContain("WAL");
   });
 
   it("автозапуск и версия не получают кнопки, которая ничего не делает", () => {

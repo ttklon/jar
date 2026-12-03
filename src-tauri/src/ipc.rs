@@ -428,8 +428,7 @@ pub async fn repair(state: State<'_, AppState>, repair: String) -> Result<String
                 Err(error) => Err(format!("кеш не удалился: {error}")),
             }
         }
-        "rewrite-memory" => crate::memory::rebuild(&inner.base_dir)
-            .map(|backup| format!("база памяти пересоздана; старая сохранена: {backup}")),
+        "rewrite-memory" => Err(memory_replacement_disabled()),
         "reinstall-engine" => {
             // Оба движка, а не «первый»: проверка себя называет движок вообще,
             // и переустановить не тот, что сломан, значит не починить ничего.
@@ -457,7 +456,7 @@ pub async fn repair(state: State<'_, AppState>, repair: String) -> Result<String
                 .to_string(),
         ),
         other => Err(format!(
-            "неизвестный ремонт «{other}»; есть: reinstall-engine, rewrite-memory, reset-data, download-model"
+            "неизвестный ремонт «{other}»; есть: reinstall-engine, reset-data, download-model; пересоздание памяти отключено"
         )),
     })
     .await
@@ -1417,25 +1416,15 @@ pub fn memory_backups(state: State<'_, AppState>) -> Vec<backup::Listed> {
     backup::listed(&backup::dir(&state.inner.base_dir))
 }
 
-/// Вернуть память из копии.
-///
-/// Это замена файла, поэтому команда требует явного `confirm` со стороны
-/// интерфейса: без него возвращается отказ, а не «ну ладно, раз нажали».
-/// Текущая база перед заменой тоже копируется — откат должен быть обратим.
+/// D-102: замена открытой базы небезопасна, даже при подтверждении.
 #[tauri::command]
 pub async fn memory_restore(
-    state: State<'_, AppState>,
+    _state: State<'_, AppState>,
     file: String,
     confirm: bool,
 ) -> Result<backup::Restored, String> {
-    if !confirm {
-        return Err("восстановление заменяет файл памяти: нужно явное подтверждение".to_string());
-    }
-
-    let base = state.inner.base_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || backup::restore(&base, &file))
-        .await
-        .map_err(|error| format!("восстановление не выполнилось: {error}"))?
+    let _ = (file, confirm);
+    Err(memory_replacement_disabled())
 }
 
 /// Сказать человеку словами — без JSON, без плана, без действий.
@@ -1764,53 +1753,14 @@ pub fn network_addresses() -> Vec<readiness::NetworkAddress> {
     readiness::network_addresses()
 }
 
-/// Починить повреждённую память из лучшей копии — одной кнопкой (шаг 349).
-///
-/// Отличие от `memory_restore`: там человек выбирает копию и подтверждает, тут
-/// беда уже случилась и выбора нет — «память не открылась». Поэтому копия
-/// выбирается сама: **самая свежая из годных**, и годность проверяется тем же
-/// `backup::verify`, что и при ручном восстановлении. Битые копии не
-/// предлагаются никогда: восстановить битую — значит потерять и её.
-///
-/// Ответ — словами и с путём отложенной базы: человеку нужно знать, куда
-/// смотреть, если восстановленное окажется не тем, что он ждал.
+/// D-102: нельзя заменять файл базы, пока состояние процессов неизвестно.
 #[tauri::command]
-pub async fn repair_memory(state: State<'_, AppState>) -> Result<String, String> {
-    require_automatic_memory_repair(state.inner.memory_repair_allowed)?;
-    let base = state.inner.base_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let best = crate::backup::best_usable(&crate::backup::dir(&base)).ok_or_else(|| {
-            "годной копии нет: восстанавливать не из чего, и делать вид, что получилось, \
-             было бы хуже"
-                .to_string()
-        })?;
-        let restored = crate::backup::restore(&base, &best.file)?;
-        Ok(match restored.previous {
-            Some(previous) => format!(
-                "память восстановлена из копии {} ({}); прежняя база отложена: {previous}. \
-                 Перезапустите приложение, чтобы она открылась",
-                restored.file,
-                crate::backup::human_bytes(restored.bytes)
-            ),
-            None => format!(
-                "память восстановлена из копии {} ({}); прежней базы не было. \
-                 Перезапустите приложение, чтобы она открылась",
-                restored.file,
-                crate::backup::human_bytes(restored.bytes)
-            ),
-        })
-    })
-    .await
-    .map_err(|error| error.to_string())?
+pub async fn repair_memory(_state: State<'_, AppState>) -> Result<String, String> {
+    Err(memory_replacement_disabled())
 }
 
-/// D-101: неподтверждённая схема не является повреждением и не заменяется автоматически.
-fn require_automatic_memory_repair(allowed: bool) -> Result<(), String> {
-    if allowed {
-        Ok(())
-    } else {
-        Err("автоматическое восстановление недоступно: схема не подтверждена или база не требует ремонта; сохраните данные и откройте совместимую версию".to_string())
-    }
+fn memory_replacement_disabled() -> String {
+    "Восстановление и пересоздание памяти в приложении временно отключены: нельзя безопасно заменить открытую базу. Сохраните базу и её файлы WAL вместе с копиями; не заменяйте файлы, пока приложение или другой процесс может их использовать.".to_string()
 }
 
 /// Что сеть на самом деле отвечает про каждый адрес каталога.
@@ -3842,13 +3792,14 @@ pub fn cancel_tool(state: State<'_, AppState>) {
 }
 
 #[cfg(test)]
-mod memory_repair_schema_tests {
-    use super::require_automatic_memory_repair;
+mod memory_repair_safety_tests {
+    use super::memory_replacement_disabled;
 
-    /// D-101, шаг 191: проверка проходит в ядре до запуска фонового восстановления.
+    /// D-102, шаг 192: отказ не обещает восстановления или сохранности.
     #[test]
-    fn schema_guard_blocks_automatic_repair() {
-        assert!(require_automatic_memory_repair(false).is_err());
-        assert!(require_automatic_memory_repair(true).is_ok());
+    fn online_replacement_explains_why_it_is_disabled() {
+        let message = memory_replacement_disabled();
+        assert!(message.contains("временно отключены"));
+        assert!(message.contains("WAL"));
     }
 }
