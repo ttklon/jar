@@ -87,6 +87,23 @@ describe("явная диагностика микрофона", () => {
     expect(screen.getByText(text.quiet)).toBeTruthy();
   });
 
+  it("D-108, шаг 197: синхронная проверка запрещает конфликт даже при старом disabled", () => {
+    const ref = createRef<MicrophoneCheckHandle>();
+    let voiceBusy = true;
+    vi.mocked(checkMicrophone).mockReturnValue(new Promise(() => {}));
+    render(<MicrophoneCheck ref={ref} disabled={false} canStart={() => !voiceBusy} />);
+    fireEvent.click(screen.getByRole("button", { name: text.start }));
+    expect(checkMicrophone).not.toHaveBeenCalled();
+    expect(ref.current?.isBusy()).toBe(false);
+    expect(screen.getByRole("alert").textContent).toContain(text.locked);
+    voiceBusy = false;
+    fireEvent.click(screen.getByRole("button", { name: text.start }));
+    expect(checkMicrophone).toHaveBeenCalledOnce();
+    expect(ref.current?.isBusy()).toBe(true);
+    act(() => ref.current?.cancel());
+    expect(ref.current?.isBusy()).toBe(false);
+  });
+
   it("не конкурирует с разговорным захватом", () => {
     render(<MicrophoneCheck disabled />);
     fireEvent.click(screen.getByRole("button", { name: text.start }));

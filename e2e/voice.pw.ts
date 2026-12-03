@@ -162,6 +162,27 @@ test("local diagnostic gets real Chromium frames and releases device", async ({ 
   expect(await page.evaluate(() => window.voiceSimulation.state.wavs)).toEqual([]);
 });
 
+// D-108: both event orders in one browser task; track is virtual and IPC is mocked.
+for (const order of ["diagnostic-first", "voice-first"] as const) {
+  test(`competing microphone requests in one task: ${order}`, async ({ page }) => {
+    await page.evaluate((which) => {
+      const testButton = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Проверить микрофон локально");
+      const mic = document.querySelector<HTMLButtonElement>('button[aria-label="Держать и говорить"]');
+      if (!testButton || !mic) throw new Error("microphone controls missing");
+      const voice = () => mic.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      if (which === "diagnostic-first") { testButton.click(); voice(); }
+      else { voice(); testButton.click(); }
+    }, order);
+    await expect.poll(() => page.evaluate(() => window.voiceSimulation.state.streams.filter(s => s.active).length)).toBe(1);
+    expect(await page.evaluate(() => window.voiceSimulation.state.micRequests)).toBe(1);
+    await page.evaluate(() => window.voiceSimulation.stopVoice());
+    await released(page);
+    const state = await page.evaluate(() => window.voiceSimulation.state);
+    expect(state.asrRequests).toEqual([]);
+    expect(state.queries).toEqual([]);
+  });
+}
+
 // D-107, шаг 196: mock tray event, real Chromium virtual audio track, no native tray.
 test("tray stop cancels the active diagnostic and its status is visible", async ({ page }) => {
   await page.getByRole("button", { name: "Проверить микрофон локально", exact: true }).click();

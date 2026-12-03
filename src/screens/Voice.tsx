@@ -2698,6 +2698,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     local: localEngine,
     always,
     enabled: !micCheckBusy && (localEngine !== null || systemSpeechConsent),
+    canStart: () => micCheckRef.current?.isBusy() === false,
     disabledReason: micCheckBusy ? micTestText.busyReason : voice.systemSpeechRequired,
     onText: (heard) => {
       setVoiceError(null);
@@ -6302,7 +6303,13 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </Text>
       ) : null}
 
-      <MicrophoneCheck ref={micCheckRef} active={active} disabled={mic.listening || mic.processing} onBusyChange={setMicCheckBusy} />
+      <MicrophoneCheck
+        ref={micCheckRef}
+        active={active}
+        disabled={mic.listening || mic.processing}
+        canStart={() => !mic.isBusy()}
+        onBusyChange={setMicCheckBusy}
+      />
 
       {voiceError ? (
         <div className={styles.bar}>

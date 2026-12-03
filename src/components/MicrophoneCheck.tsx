@@ -7,16 +7,19 @@ interface Props {
   active?: boolean;
   disabled?: boolean;
   onBusyChange?: (busy: boolean) => void;
+  /** Синхронно проверяет разговорный захват, не дожидаясь нового рендера. */
+  canStart?: () => boolean;
 }
 
 export interface MicrophoneCheckHandle {
   /** Запросить отмену, в том числе из трея; это не подтверждение ОС. */
   cancel(): void;
+  isBusy(): boolean;
 }
 
 /** Only an explicit button opens the device. A stale permission grant cannot restart it. */
 export const MicrophoneCheck = forwardRef<MicrophoneCheckHandle, Props>(function MicrophoneCheck(
-  { active = true, disabled = false, onBusyChange }, ref,
+  { active = true, disabled = false, onBusyChange, canStart }, ref,
 ) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<MicrophoneMeasurement | null>(null);
@@ -45,6 +48,11 @@ export const MicrophoneCheck = forwardRef<MicrophoneCheckHandle, Props>(function
 
   async function start() {
     if (!active || disabled || operation.current) return;
+    // D-108: разговор мог начаться до обновления свойства disabled.
+    if (canStart && !canStart()) {
+      setError(text.locked);
+      return;
+    }
     const controller = new AbortController();
     operation.current = controller;
     setBusy(true);
@@ -77,7 +85,7 @@ export const MicrophoneCheck = forwardRef<MicrophoneCheckHandle, Props>(function
     notify.current?.(false);
   }
 
-  useImperativeHandle(ref, () => ({ cancel }));
+  useImperativeHandle(ref, () => ({ cancel, isBusy: () => operation.current !== null }));
 
   return <section aria-label={text.title}>
     <Text as="h2" size={400} block>{text.title}</Text>

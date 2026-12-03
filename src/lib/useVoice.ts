@@ -44,6 +44,8 @@ export interface VoiceOptions {
   hotkey?: boolean;
   /** Разрешено ли запускать микрофон на текущем экране/маршруте. */
   enabled?: boolean;
+  /** Синхронная проверка другого локального запроса к микрофону. */
+  canStart?(): boolean;
   /** Пояснение, когда запуск заблокирован отсутствием согласия. */
   disabledReason?: string;
   /** Пауза ожидания разбора после отпускания, мс. */
@@ -101,6 +103,8 @@ export interface VoiceControl {
   /** Можно ли включать режим «слушаю всегда» на этой машине. */
   alwaysSupported: boolean;
   start(): void;
+  /** Текущее состояние до обновления React, включая ожидающий ASR. */
+  isBusy(): boolean;
   stop(): void;
   /**
    * Отмена: выбросить запись, ничего не разбирать и не сообщать об ошибке.
@@ -141,6 +145,7 @@ export function useVoice(options: VoiceOptions): VoiceControl {
     pauseSend = true,
     enabled = true,
     disabledReason = "сначала подтвердите использование системной речи",
+    canStart,
   } = options;
   const [listening, setListening] = useState(false);
   const [processing, setProcessing] = useState(false);
@@ -210,8 +215,8 @@ export function useVoice(options: VoiceOptions): VoiceControl {
   // Колбэки живут в ссылке: иначе каждое изменение пропсов пересоздавало бы слушание.
   const callbacks = useRef({ onText, onError, onNotice, onHint, nothingHeard, local, process, own });
   callbacks.current = { onText, onError, onNotice, onHint, nothingHeard, local, process, own };
-  const permission = useRef({ enabled, disabledReason });
-  permission.current = { enabled, disabledReason };
+  const permission = useRef({ enabled, disabledReason, canStart });
+  permission.current = { enabled, disabledReason, canStart };
 
   const clearGrace = useCallback(() => {
     if (graceRef.current !== null) {
@@ -449,6 +454,11 @@ export function useVoice(options: VoiceOptions): VoiceControl {
       return;
     }
     if (activeRef.current) return;
+    // D-108: React ещё мог не отрисовать состояние диагностики.
+    if (permission.current.canStart && !permission.current.canStart()) {
+      callbacks.current.onError("Сначала завершите или отмените локальную проверку микрофона.");
+      return;
+    }
 
     // Шаг 54: устройство выбирается заново **перед каждой фразой**, а не один
     // раз при запуске. Иначе подключённая гарнитура остаётся без дела, и
@@ -728,5 +738,6 @@ export function useVoice(options: VoiceOptions): VoiceControl {
   // а системное распознавание однократное.
   const alwaysSupported = local !== null && microphoneAvailable();
 
-  return { listening, processing, supported, speaking, alwaysSupported, start, stop, cancel };
+  const isBusy = useCallback(() => activeRef.current || pending.current, []);
+  return { listening, processing, supported, speaking, alwaysSupported, start, isBusy, stop, cancel };
 }

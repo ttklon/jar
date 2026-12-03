@@ -3649,6 +3649,29 @@ describe("локальное распознавание на экране", () =
     expect(idle.getAttribute("aria-label")).toBeTruthy();
   });
 
+  it.each(["diagnostic-first", "voice-first"])("D-108, шаг 197: один захват в одном пакете событий (%s)", async (order) => {
+    vi.mocked(speechStatus).mockResolvedValue(FOUND);
+    vi.mocked(startRecording).mockImplementation((_rate, _sink, options) => new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener("abort", () => reject(new Error("cancelled")), { once: true });
+    }));
+    render(<Voice />);
+    await screen.findByText(/локальное распознавание работает здесь/);
+    const mic = screen.getByRole("button", { name: "Держать и говорить" });
+    const check = screen.getByRole("button", { name: "Проверить микрофон локально" });
+    act(() => {
+      if (order === "diagnostic-first") {
+        fireEvent.click(check);
+        fireEvent.pointerDown(mic);
+      } else {
+        fireEvent.pointerDown(mic);
+        fireEvent.click(check);
+      }
+    });
+    expect(startRecording).toHaveBeenCalledTimes(1);
+    const signal = vi.mocked(startRecording).mock.calls[0]![2]?.signal;
+    expect(signal?.aborted).toBe(false);
+  });
+
   it("D-107, шаг 196: при диагностике экран не говорит, что микрофон не слушает", async () => {
     vi.mocked(speechStatus).mockResolvedValue(FOUND);
     vi.mocked(startRecording).mockImplementation((_rate, _onFrame, options) => new Promise((_resolve, reject) => {

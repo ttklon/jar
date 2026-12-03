@@ -57,20 +57,20 @@
 * `src/screens/Voice.tsx:2647` — useEffect(() => {
 * `src/screens/Voice.tsx:2657` — useEffect(() => {
 * `src/screens/Voice.tsx:2679` — useEffect(() => {
-* `src/screens/Voice.tsx:2884` — useEffect(() => {
-* `src/screens/Voice.tsx:2910` — useEffect(() => {
-* `src/screens/Voice.tsx:2946` — useEffect(() => {
-* `src/screens/Voice.tsx:2954` — useEffect(() => {
-* `src/screens/Voice.tsx:2961` — useEffect(() => {
-* `src/screens/Voice.tsx:2986` — useEffect(() => {
-* `src/screens/Voice.tsx:3001` — useEffect(() => {
-* `src/screens/Voice.tsx:3027` — useEffect(() => {
-* `src/screens/Voice.tsx:3095` — useEffect(() => {
-* `src/screens/Voice.tsx:3101` — useEffect(() => {
-* `src/screens/Voice.tsx:3115` — useEffect(() => {
-* `src/screens/Voice.tsx:3376` — useEffect(() => {
-* `src/screens/Voice.tsx:3411` — useEffect(
-* `src/screens/Voice.tsx:3513` — useEffect(() => {
+* `src/screens/Voice.tsx:2885` — useEffect(() => {
+* `src/screens/Voice.tsx:2911` — useEffect(() => {
+* `src/screens/Voice.tsx:2947` — useEffect(() => {
+* `src/screens/Voice.tsx:2955` — useEffect(() => {
+* `src/screens/Voice.tsx:2962` — useEffect(() => {
+* `src/screens/Voice.tsx:2987` — useEffect(() => {
+* `src/screens/Voice.tsx:3002` — useEffect(() => {
+* `src/screens/Voice.tsx:3028` — useEffect(() => {
+* `src/screens/Voice.tsx:3096` — useEffect(() => {
+* `src/screens/Voice.tsx:3102` — useEffect(() => {
+* `src/screens/Voice.tsx:3116` — useEffect(() => {
+* `src/screens/Voice.tsx:3377` — useEffect(() => {
+* `src/screens/Voice.tsx:3412` — useEffect(
+* `src/screens/Voice.tsx:3514` — useEffect(() => {
 * `src/components/DownloadBar.tsx:73` — useEffect(() => {
 * `src/components/DownloadBar.tsx:80` — useEffect(() => {
 * `src/components/EveryDayCard.tsx:53` — useEffect(() => {
@@ -79,7 +79,7 @@
 * `src/components/MemoryBackups.tsx:57` — useEffect(() => {
 * `src/components/MemoryFacts.tsx:149` — useEffect(load, [load]);
 * `src/components/MemoryNote.tsx:42` — useEffect(() => {
-* `src/components/MicrophoneCheck.tsx:29` — useEffect(() => {
+* `src/components/MicrophoneCheck.tsx:32` — useEffect(() => {
 * `src/components/NetworkCard.tsx:78` — useEffect(() => {
 * `src/components/PlanReviewPanel.tsx:29` — useEffect(() => () => { request.current++; }, []);
 * `src/components/ReadinessCard.tsx:116` — useEffect(() => {
@@ -97,10 +97,10 @@
 * `src/components/UpdateCard.tsx:72` — useEffect(() => {
 * `src/components/WeekStatsCard.tsx:77` — useEffect(() => {
 * `src/lib/useRunningHistory.ts:13` — useEffect(() => {
-* `src/lib/useVoice.ts:661` — useEffect(() => {
-* `src/lib/useVoice.ts:698` — useEffect(
-* `src/lib/useVoice.ts:711` — useEffect(() => {
-* `src/lib/useVoice.ts:718` — useEffect(() => {
+* `src/lib/useVoice.ts:671` — useEffect(() => {
+* `src/lib/useVoice.ts:708` — useEffect(
+* `src/lib/useVoice.ts:721` — useEffect(() => {
+* `src/lib/useVoice.ts:728` — useEffect(() => {
 
 ## Сетевые вызовы и запись
 

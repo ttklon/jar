@@ -31,6 +31,29 @@ async function opened() {
 }
 
 describe("ASR session isolation", () => {
+  it("D-108, шаг 197: синхронно запрещает конфликт и учитывает запись и ASR", async () => {
+    ready(); const answer = deferred<string>(); const transcribe = vi.fn().mockReturnValue(answer.promise);
+    let diagnosticActive = true;
+    const onError = vi.fn();
+    const { result } = renderHook(() => useVoice({
+      local: { transcribe }, onText: vi.fn(), onError, canStart: () => !diagnosticActive,
+    }));
+    act(() => result.current.start());
+    expect(startRecording).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining("проверку микрофона"));
+    diagnosticActive = false;
+    act(() => {
+      result.current.start();
+      expect(result.current.isBusy()).toBe(true);
+    });
+    await opened(); act(() => result.current.stop());
+    await waitFor(() => expect(transcribe).toHaveBeenCalledOnce());
+    expect(result.current.isBusy()).toBe(true);
+    act(() => result.current.cancel());
+    expect(result.current.isBusy()).toBe(false);
+    await act(async () => answer.resolve("late"));
+  });
+
   it("exposes processing between release and ASR completion, clears it on cancel", async () => {
     ready(); const answer = deferred<string>();
     const transcribe = vi.fn().mockReturnValue(answer.promise);
