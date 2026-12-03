@@ -78,7 +78,7 @@
 * `src/components/EveryDayCard.tsx:53` — useEffect(() => {
 * `src/components/EveryDayCard.tsx:58` — useEffect(() => {
 * `src/components/HotkeyCard.tsx:89` — useEffect(() => {
-* `src/components/MemoryBackups.tsx:62` — useEffect(() => {
+* `src/components/MemoryBackups.tsx:57` — useEffect(() => {
 * `src/components/MemoryFacts.tsx:149` — useEffect(load, [load]);
 * `src/components/MemoryNote.tsx:42` — useEffect(() => {
 * `src/components/MicrophoneCheck.tsx:22` — useEffect(() => {

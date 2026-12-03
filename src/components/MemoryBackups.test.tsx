@@ -10,6 +10,7 @@ let backups = [
   { file: "memory-000000000002-v2.db", bytes: 2048, usable: false, problem: "копия повреждена" },
 ];
 let loadError: Error | null = null;
+let backupNote: string | null = null;
 const restore = vi.fn(async () => ({ file: "memory-000000000001-v1.db", previous: "replace-a.db", bytes: 40960 }));
 
 vi.mock("../ipc", () => ({
@@ -17,6 +18,7 @@ vi.mock("../ipc", () => ({
 }));
 
 vi.mock("../ipc/tauri", () => ({
+  appStatus: async () => ({ backup_note: backupNote }),
   memoryBackups: async () => { if (loadError) throw loadError; return backups; },
   memoryRestore: (...args: unknown[]) => restore(...(args as [])),
 }));
@@ -25,6 +27,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   loadError = null;
+  backupNote = null;
 });
 
 describe("резервные копии памяти", () => {
@@ -37,10 +40,18 @@ describe("резервные копии памяти", () => {
     expect(restore).not.toHaveBeenCalled();
   });
 
+  // D-103, шаг 193: отказ записи копии виден даже если старые копии читаются.
+  it("показывает предупреждение о несозданном снимке", async () => {
+    backupNote = "снимок при запуске не создан: имя уже занято";
+    render(<MemoryBackups />);
+    expect(await screen.findByText(/снимок при запуске не создан: имя уже занято/)).toBeTruthy();
+    expect(await screen.findByText(/копия повреждена/)).toBeTruthy();
+  });
+
   it("ошибку IPC не превращает в пустой список", async () => {
     loadError = new Error("чтение недоступно");
     render(<MemoryBackups />);
-    expect((await screen.findByRole("alert")).textContent).toContain("чтение недоступно");
+    expect(await screen.findByText(/Не удалось прочитать список копий: чтение недоступно/)).toBeTruthy();
     expect(screen.queryByText(/Копии не найдены/)).toBeNull();
   });
 
@@ -66,12 +77,20 @@ describe("резервные копии памяти", () => {
     // Возраст словами — «насколько это откатит назад».
     expect(screen.getAllByText(/· (только что|\d+ (минуту|минуты|минут|час|часа|часов|день|дня|дней|месяц|месяца|месяцев|год|года|лет) назад|вчера|возраст неизвестен)/).length).toBeGreaterThan(0);
     // Свежайшая годная названа временем, а не первой строкой.
-    expect(screen.getByText(/свежайшая годная: /)).toBeTruthy();
+    expect(screen.getByText(/самая поздняя распознанная дата: /)).toBeTruthy();
     expect(screen.getByText(/копий: 2, все годны/)).toBeTruthy();
     backups = [
       { file: "memory-000000000001-v1.db", bytes: 40960, usable: true, problem: "" },
       { file: "memory-000000000002-v2.db", bytes: 2048, usable: false, problem: "копия повреждена" },
     ];
+  });
+
+  // D-104, шаг 193: не называем будущую или непонятную дату свежей.
+  it("не называет непонятную дату последней", async () => {
+    backups = [{ file: "memory-unknown-v1.db", bytes: 2048, usable: true, problem: "" }];
+    render(<MemoryBackups />);
+    expect(await screen.findByText(/время последней копии не подтверждено/)).toBeTruthy();
+    expect(screen.queryByText(/самая поздняя распознанная дата/)).toBeNull();
   });
 
   it("размер показывается по-человечески", () => {

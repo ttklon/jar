@@ -51,6 +51,9 @@ const NAME = /^memory-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-v(\d+)\.db$/;
  * строка: такую не расшифровываем.
  */
 export function parse(file: string): Parsed {
+  // D-104: ядро называет снимки секундами Unix, а не только календарной датой.
+  const epoch = /^memory-(\d{12})-v\d+\.db$/.exec(file.trim());
+  if (epoch) return { at: Number(epoch[1]) * 1000, why: "" };
   const match = NAME.exec(file.trim());
   if (!match) {
     return { at: null, why: "когда снята — не понять по имени" };

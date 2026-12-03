@@ -19,6 +19,12 @@ describe("имя копии — это время", () => {
     expect(got.why).toBe("");
   });
 
+  // D-104, шаг 193: формат реального запуска — секунды UTC.
+  it("разбирает имя снимка с секундами Unix", () => {
+    const seconds = Math.floor(T("2026-11-20T14:30:00Z") / 1000).toString().padStart(12, "0");
+    expect(parse(`memory-${seconds}-v1.db`).at).toBe(T("2026-11-20T14:30:00Z"));
+  });
+
   it("чужая строка не выдаётся за понятную", () => {
     const got = parse("backup.db");
     expect(got.at).toBeNull();

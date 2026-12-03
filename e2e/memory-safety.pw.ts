@@ -5,7 +5,8 @@ test("all memory views refuse online replacement", async ({ page }) => {
   await page.route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort("blockedbyclient"));
   await page.goto("/e2e/memory-safety.html");
   await expect(page.getByText("симуляция: база недоступна")).toBeVisible();
-  await expect(page.getByText(/свежайшая годная/)).toBeVisible();
+  await expect(page.getByText("симуляция: снимок при запуске не создан")).toBeVisible();
+  await expect(page.getByText(/самая поздняя распознанная дата/)).toBeVisible();
   await page.getByRole("button", { name: "Прогнать проверки" }).click();
   await expect(page.getByText("симуляция: база повреждена")).toBeVisible();
   for (const name of ["Вернуть", "Восстановить память из последней копии", "Пересоздать базу памяти"]) {

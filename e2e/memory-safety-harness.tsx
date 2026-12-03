@@ -9,8 +9,8 @@ const state = { commands: [] as string[] };
 mockIPC((command) => {
   state.commands.push(command);
   switch (command) {
-    case "app_status": return { memory_note: "симуляция: база недоступна", memory_repair_allowed: true };
-    case "memory_backups": return [{ file: "memory-20261120-143000-v1.db", bytes: 1000, usable: true, problem: "" }];
+    case "app_status": return { memory_note: "симуляция: база недоступна", memory_repair_allowed: true, backup_note: "симуляция: снимок при запуске не создан" };
+    case "memory_backups": return [{ file: "memory-20200101-000000-v1.db", bytes: 1000, usable: true, problem: "" }];
     case "self_check": return [{ name: "память", passed: false, detail: "симуляция: база повреждена", promise: "память", risk: "история недоступна", ms: 1 }];
     default: throw new Error(`unexpected simulated command ${command}`);
   }

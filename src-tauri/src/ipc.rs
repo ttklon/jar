@@ -79,6 +79,7 @@ pub struct Inner {
     /// приложение переезжает на временную и молчит, а человек теряет прошлые
     /// параметры и не знает почему. Молчание тут — худший вариант из трёх.
     pub memory_note: Option<String>,
+    pub backup_note: Option<String>,
     pub memory_repair_allowed: bool,
 }
 
@@ -101,6 +102,7 @@ pub struct AppStatus {
     /// Проблема с базой памяти, если она была: база повреждена, работаем на
     /// временной. Пусто — всё хорошо.
     pub memory_note: Option<String>,
+    pub backup_note: Option<String>,
     pub memory_repair_allowed: bool,
 }
 
@@ -387,6 +389,7 @@ pub fn app_status(state: State<'_, AppState>) -> AppStatus {
         flows: flows::all().len(),
         profiles: profiles::all().len(),
         memory_note: state.inner.memory_note.clone(),
+        backup_note: state.inner.backup_note.clone(),
         memory_repair_allowed: state.inner.memory_repair_allowed,
     }
 }

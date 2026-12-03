@@ -20,6 +20,7 @@
 //! приложения отключена; прежняя реализация сохранена только в тестовых фикстурах.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Сколько копий держим. Пять: достаточно, чтобы откатиться на пару дней назад,
 /// и мало, чтобы не превратить папку данных в свалку.
@@ -110,6 +111,7 @@ pub struct Made {
 ///
 /// Путь передаётся параметром (`?1`), а не склейкой строки: путь с кавычкой не
 /// должен ломать запрос.
+#[cfg(test)]
 fn snapshot(source: &Path, dest: &Path) -> Result<(), String> {
     let dest_text = dest
         .to_str()
@@ -150,11 +152,47 @@ pub fn make(
     version: u32,
     keep: usize,
 ) -> Result<Made, String> {
+    make_checked(source, dest_dir, stamp, version, keep, &verify)
+}
+
+static STAGING_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+/// Удаляется только каталог, который мы сами атомарно создали.
+struct StagingDir(PathBuf);
+impl Drop for StagingDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn new_staging_dir(dir: &Path) -> Result<StagingDir, String> {
+    for _ in 0..128 {
+        let serial = STAGING_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let path = dir.join(format!(".snapshot-{}-{serial}", std::process::id()));
+        match std::fs::create_dir(&path) {
+            Ok(()) => return Ok(StagingDir(path)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("временная папка снимка не создана: {error}")),
+        }
+    }
+    Err("не удалось выделить отдельную папку для снимка".to_string())
+}
+
+/// D-103: сначала новый снимок и проверка, затем публикация без замены, затем уборка.
+fn make_checked(
+    source: &Path,
+    dest_dir: &Path,
+    stamp: &str,
+    version: u32,
+    keep: usize,
+    validate: &dyn Fn(&Path) -> Result<(), String>,
+) -> Result<Made, String> {
+    if keep == 0 {
+        return Err("нельзя оставить ноль копий".to_string());
+    }
     if !source.exists() {
         return Err("копировать нечего: файла базы ещё нет".to_string());
     }
-    // Ноль байт — это ещё не память, а пустышка: копия из неё вышла бы годной
-    // базой без единого факта внутри, и человек принял бы её за страховку.
     if std::fs::metadata(source)
         .map(|meta| meta.len())
         .unwrap_or(0)
@@ -162,30 +200,125 @@ pub fn make(
     {
         return Err("копировать нечего: файл базы пуст".to_string());
     }
-
+    if stamp.is_empty()
+        || !stamp
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || byte == b'-')
+    {
+        return Err("неверная метка копии".to_string());
+    }
     std::fs::create_dir_all(dest_dir)
         .map_err(|error| format!("папка копий не создалась: {error}"))?;
-
     let path = dest_dir.join(name(stamp, version));
-    snapshot(source, &path)?;
-
-    let bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-    if bytes == 0 {
-        let _ = std::fs::remove_file(&path);
-        return Err(
-            "копия получилась пустой — удалена, чтобы не выдать пустое за страховку".to_string(),
-        );
-    }
-
-    let mut notes = Vec::new();
-    for old in expired(&list(dest_dir), keep) {
-        if let Err(error) = std::fs::remove_file(&old) {
-            // Не беда, если старая копия занята: предупреждаем и живём дальше.
-            notes.push(format!("старая копия не удалилась: {error}"));
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let sidecar = path.with_file_name(format!("{}{suffix}", name(stamp, version)));
+        match std::fs::symlink_metadata(&sidecar) {
+            Ok(_) => {
+                return Err("рядом с именем копии остался журнал; снимок не опубликован".to_string())
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("не удалось проверить соседний журнал: {error}")),
         }
     }
-
+    let stage = new_staging_dir(dest_dir)?;
+    let temporary = stage.0.join("snapshot.db");
+    let text = temporary
+        .to_str()
+        .ok_or_else(|| "путь копии не читается".to_string())?;
+    let conn =
+        rusqlite::Connection::open_with_flags(source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|error| format!("база не открылась для копирования: {error}"))?;
+    conn.execute("VACUUM INTO ?1", [text])
+        .map_err(|error| format!("снимок не записался: {error}"))?;
+    drop(conn);
+    let bytes = std::fs::metadata(&temporary)
+        .map_err(|error| format!("снимок не прочитан: {error}"))?
+        .len();
+    if bytes == 0 {
+        return Err("снимок пуст — не опубликован".to_string());
+    }
+    validate(&temporary).map_err(|error| format!("снимок не прошёл проверку: {error}"))?;
+    // hard_link не заменяет существующее имя, в отличие от rename на Unix.
+    // На файловой системе без поддержки hard links безопасно отказываем.
+    std::fs::hard_link(&temporary, &path).map_err(|error| {
+        format!("снимок не опубликован без замены существующего файла: {error}")
+    })?;
+    let mut notes = Vec::new();
+    if let Err(error) = rotate_checked(dest_dir, &path, stamp, keep) {
+        notes.push(format!(
+            "уборка старых копий не завершена: {error}. Проверьте свободное место."
+        ));
+    }
     Ok(Made { path, bytes, notes })
+}
+
+/// Не угадываем порядок разных форматов, повреждённых имён или часов, и не
+/// удаляем копии, если каталог или хотя бы одну из них не удалось проверить.
+fn rotation_stamp(file: &str) -> Option<(u8, &str)> {
+    let (stamp, version) = file
+        .strip_prefix("memory-")?
+        .strip_suffix(".db")?
+        .rsplit_once("-v")?;
+    if version.is_empty() || !version.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let bytes = stamp.as_bytes();
+    if bytes.len() == 12 && bytes.iter().all(u8::is_ascii_digit) {
+        return Some((0, stamp));
+    }
+    if bytes.len() == 15
+        && bytes[8] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| index == 8 || byte.is_ascii_digit())
+    {
+        return Some((1, stamp));
+    }
+    None
+}
+
+fn rotate_checked(dir: &Path, current: &Path, stamp: &str, keep: usize) -> Result<(), String> {
+    let current_name = current
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("имя не читается")?;
+    let (kind, _) = rotation_stamp(current_name).ok_or("неизвестный формат даты")?;
+    let mut candidates = Vec::new();
+    let entries = std::fs::read_dir(dir).map_err(|error| error.to_string())?;
+    for entry in entries {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| "имя файла не читается")?;
+        if !name.starts_with("memory-") || !name.ends_with(".db") {
+            continue;
+        }
+        let path = entry.path();
+        if path == current {
+            continue;
+        }
+        if !entry
+            .file_type()
+            .map_err(|error| error.to_string())?
+            .is_file()
+        {
+            return Err("копия не является обычным файлом".into());
+        }
+        let (other_kind, other_stamp) =
+            rotation_stamp(&name).ok_or("неизвестный формат имени копии")?;
+        if other_kind != kind || other_stamp >= stamp {
+            return Err("время копий нельзя надёжно упорядочить".into());
+        }
+        verify(&path).map_err(|_| "одну из старых копий не удалось проверить")?;
+        candidates.push((name, path));
+    }
+    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, old) in candidates.into_iter().skip(keep - 1) {
+        std::fs::remove_file(&old).map_err(|error| format!("{}: {error}", old.display()))?;
+    }
+    Ok(())
 }
 
 /// Проверить, что копия — действительно база, а не файл с расширением `.db`.
@@ -437,6 +570,103 @@ mod tests {
         std::fs::write(&db, b"").expect("пустой");
         let error = make(&db, &dir.join("backups"), "x", 1, KEEP).expect_err("пусто");
         assert!(error.contains("пуст"), "{error}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// D-103, шаг 193: совпадение имени не заменяет копию, даже если новый снимок хорош.
+    #[test]
+    fn same_name_never_replaces_existing_backup_or_sidecar() {
+        let dir = temp("collision");
+        let db = database(&dir);
+        let backups = dir.join("backups");
+        let first = make(&db, &backups, "000000000101", 1, KEEP).unwrap();
+        let before = std::fs::read(&first.path).unwrap();
+        assert!(make(&db, &backups, "000000000101", 1, KEEP).is_err());
+        assert_eq!(std::fs::read(&first.path).unwrap(), before);
+        verify(&first.path).unwrap();
+        let journal = backups.join(format!("{}-wal", name("000000000102", 1)));
+        std::fs::write(&journal, b"retained").unwrap();
+        assert!(make(&db, &backups, "000000000102", 1, KEEP).is_err());
+        assert_eq!(std::fs::read(journal).unwrap(), b"retained");
+        assert!(!backups.join(name("000000000102", 1)).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// D-103: проверка отказала — предыдущие копии не удаляются, новая не видна в списке.
+    #[test]
+    fn failed_snapshot_check_preserves_all_previous_copies() {
+        let dir = temp("failed-validation");
+        let db = database(&dir);
+        let backups = dir.join("backups");
+        let first = make(&db, &backups, "000000000101", 1, KEEP).unwrap();
+        let before = std::fs::read(&first.path).unwrap();
+        let failed = make_checked(&db, &backups, "000000000102", 1, 1, &|_| {
+            Err("test failure".into())
+        });
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read(first.path).unwrap(), before);
+        assert!(!backups.join(name("000000000102", 1)).exists());
+        assert_eq!(list(&backups).len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// D-103: испорченный источник не удаляет снимок, совпадающий по имени.
+    #[test]
+    fn bad_source_does_not_destroy_existing_snapshot() {
+        let dir = temp("failed-source");
+        let db = database(&dir);
+        let backups = dir.join("backups");
+        let first = make(&db, &backups, "000000000101", 1, KEEP).unwrap();
+        let before = std::fs::read(&first.path).unwrap();
+        std::fs::write(&db, b"invalid sqlite").unwrap();
+        assert!(make(&db, &backups, "000000000101", 1, 1).is_err());
+        assert_eq!(std::fs::read(first.path).unwrap(), before);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// D-103: непонятный порядок или битая копия останавливают уборку, но не скрывают снимок.
+    #[test]
+    fn uncertain_rotation_keeps_old_files_and_warns() {
+        let dir = temp("rotation-uncertain");
+        let db = database(&dir);
+        let backups = dir.join("backups");
+        let old = make(&db, &backups, "000000000101", 1, KEEP).unwrap();
+        let later_name = make(&db, &backups, "000000000100", 1, 1).unwrap();
+        assert!(old.path.exists());
+        assert!(later_name.path.exists());
+        assert!(!later_name.notes.is_empty());
+        std::fs::write(backups.join(name("000000000099", 1)), b"bad backup").unwrap();
+        let next = make(&db, &backups, "000000000102", 1, 1).unwrap();
+        assert_eq!(list(&backups).len(), 4);
+        assert!(!next.notes.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// D-103: параллельные публикации одного имени не перезаписывают друг друга.
+    #[test]
+    fn racing_publications_choose_one_without_overwrite() {
+        let dir = temp("race");
+        let db = database(&dir);
+        let backups = dir.join("backups");
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let threads: Vec<_> = (0..2)
+            .map(|_| {
+                let db = db.clone();
+                let backups = backups.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    make(&db, &backups, "000000000101", 1, KEEP)
+                })
+            })
+            .collect();
+        let results: Vec<_> = threads
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect();
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert_eq!(list(&backups).len(), 1);
+        verify(&backups.join(name("000000000101", 1))).unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
 

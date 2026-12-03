@@ -205,6 +205,17 @@ pub fn paused_now(handle: &tauri::AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+/// D-103: отказ создания или уборки не остаётся только в логах.
+fn record_backup_attempt(warnings: &mut Vec<String>, result: Result<backup::Made, String>) {
+    match result {
+        Ok(made) => warnings.extend(made.notes),
+        Err(error) => warnings.push(format!("снимок при запуске не создан: {error}")),
+    }
+    for warning in warnings.iter() {
+        tracing::warn!(%warning, "резервная копия памяти");
+    }
+}
+
 /// Отдать незавершённое, если оно есть. `None` — сохранять нечего.
 ///
 /// Одна точка чтения: и хук выхода, и команда перед сном берут **одно и то же**
@@ -297,20 +308,21 @@ pub fn run() {
     // а придумывать свой — значит ошибиться в високосном году. Секунды сортируются
     // по имени так же честно, и их видно в `backups/` без разбора.
     let stamp = format!("{seconds:012}");
-    let note_copy = |error: String| {
-        // Не беда, если копии не будет: приложение всё равно должно запуститься.
-        // Но и молча глотать нельзя — это единственная страховка памяти.
-        tracing::warn!(%error, "резервная копия памяти не сделана");
-    };
-    // До открытия: копия рабочей базы, какой она была в прошлый раз.
-    if let Err(error) = backup::make(
-        &base.join("memory.db"),
-        &backup::dir(&base),
-        &stamp,
-        (seconds % u32::MAX as u64) as u32,
-        backup::KEEP,
-    ) {
-        note_copy(error);
+    let database_path = base.join("memory.db");
+    let source_existed = database_path.exists();
+    let mut backup_warnings: Vec<String> = Vec::new();
+    // Нет исходной базы при первом запуске — не ошибка; снимок после создания.
+    if source_existed {
+        record_backup_attempt(
+            &mut backup_warnings,
+            backup::make(
+                &database_path,
+                &backup::dir(&base),
+                &stamp,
+                (seconds % u32::MAX as u64) as u32,
+                backup::KEEP,
+            ),
+        );
     }
 
     let memory = match Memory::open(base.join("memory.db")) {
@@ -344,21 +356,28 @@ pub fn run() {
         }
     };
 
-    // После открытия: если копий нет вовсе (первый запуск — копировать было
-    // нечего), снимаем первую прямо сейчас. Иначе у человека, у которого база
-    // только что создалась, страховки нет до следующего запуска, и живая
-    // проверка `memory-backup-on-start` это честно поймала.
-    if backup::list(&backup::dir(&base)).is_empty() {
-        if let Err(error) = backup::make(
-            &base.join("memory.db"),
-            &backup::dir(&base),
-            &format!("{stamp}-0"),
-            (seconds % u32::MAX as u64) as u32,
-            backup::KEEP,
-        ) {
-            note_copy(error);
+    // На первом запуске сохраняем созданную основную базу, не временную.
+    if !source_existed {
+        if memory_note.is_none() {
+            record_backup_attempt(
+                &mut backup_warnings,
+                backup::make(
+                    &database_path,
+                    &backup::dir(&base),
+                    &stamp,
+                    (seconds % u32::MAX as u64) as u32,
+                    backup::KEEP,
+                ),
+            );
+        } else {
+            backup_warnings.push("снимок не создан: основная база не открылась".to_string());
         }
     }
+    let backup_note = if backup_warnings.is_empty() {
+        None
+    } else {
+        Some(backup_warnings.join("; "))
+    };
 
     let state = AppState {
         inner: Arc::new(Inner {
@@ -374,6 +393,7 @@ pub fn run() {
             presence: std::sync::Mutex::new(None),
             engine_idle: std::sync::Mutex::new(crate::idle::Idle::default()),
             memory_note,
+            backup_note,
             memory_repair_allowed: false,
         }),
         log_file: log_file.display().to_string(),
@@ -642,6 +662,30 @@ pub fn run() {
                 Err(error) => tracing::warn!(%error, "движок не остановился при выходе"),
             }
         });
+}
+
+#[cfg(test)]
+mod backup_warning_tests {
+    use super::*;
+
+    /// D-103, шаг 193: ошибки создания и неполная уборка попадают в статус.
+    #[test]
+    fn snapshot_failure_and_rotation_warning_are_preserved() {
+        let mut warnings = Vec::new();
+        record_backup_attempt(&mut warnings, Err("write failed".into()));
+        assert!(warnings[0].contains("снимок при запуске не создан"));
+        assert!(warnings[0].contains("write failed"));
+        record_backup_attempt(
+            &mut warnings,
+            Ok(backup::Made {
+                path: std::path::PathBuf::from("fixture.db"),
+                bytes: 1,
+                notes: vec!["rotation uncertain".into()],
+            }),
+        );
+        assert_eq!(warnings.len(), 2);
+        assert_eq!(warnings[1], "rotation uncertain");
+    }
 }
 
 #[cfg(test)]
