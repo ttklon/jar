@@ -658,28 +658,16 @@ pub async fn schedule_add(
     .map(schedule_views)
 }
 
-/// Пауза: поставить или снять. Одно состояние на всё приложение.
-///
-/// Не `async`: `State<'_, …>` — ссылка, а асинхронная команда со ссылкой
-/// обязана возвращать `Result` (иначе borrow живёт дольше будущего). Команде
-/// нечего ждать: одно чтение атомарного флага.
+/// D-105: общая пауза недоступна: один флаг не останавливает микрофон и дела.
 #[tauri::command]
 pub fn paused(state: tauri::State<'_, crate::Paused>) -> bool {
     state.is_on()
 }
 
 #[tauri::command]
-pub fn set_paused(state: tauri::State<'_, crate::Paused>, on: bool) -> bool {
-    let now = crate::hold::now_ms();
-    let Ok(mut pause) = state.0.lock() else {
-        return state.is_on();
-    };
-    if pause.paused != on {
-        pause.paused = on;
-        pause.since_ms = if on { now } else { 0 };
-        tracing::info!(paused = on, "пауза из окна");
-    }
-    pause.paused
+pub fn set_paused(on: bool) -> Result<bool, String> {
+    let _ = on;
+    Err("общая пауза недоступна: микрофон и начатое дело она не останавливает".to_string())
 }
 
 /// Что пауза останавливает и чего не трогает — словами, для экрана.
@@ -3804,5 +3792,18 @@ mod memory_repair_safety_tests {
         let message = memory_replacement_disabled();
         assert!(message.contains("временно отключены"));
         assert!(message.contains("WAL"));
+    }
+}
+
+#[cfg(test)]
+mod pause_disabled_tests {
+    /// D-105, шаг 194: старая команда не меняет флаг и не обещает остановку.
+    #[test]
+    fn both_pause_requests_are_rejected() {
+        for request in [false, true] {
+            let error = super::set_paused(request).unwrap_err();
+            assert!(error.contains("недоступна"));
+            assert!(error.contains("микрофон"));
+        }
     }
 }

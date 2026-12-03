@@ -38,12 +38,9 @@ describe("значок трея (шаг 82)", () => {
     expect(tooltip("paused")).toBe("на паузе");
   });
 
-  it("пауза из трея сразу меняет значок, а не ждёт открытия окна", () => {
-    // Окно может быть закрыто: пауза, поставленная из меню трея, иначе
-    // осталась бы невидимой.
-    const pauseBranch = source.slice(source.indexOf('"pause" =>'), source.indexOf('"stop-voice" =>'));
-    expect(pauseBranch).toContain("mark_state");
-    expect(pauseBranch).toContain('"paused"');
+  it("D-105: в меню нет опасной команды общей паузы", () => {
+    expect(source).not.toContain('MenuItem::with_id(app, "pause"');
+    expect(source).not.toContain('"pause" =>');
   });
 
   it("подсказка и значок меняются вместе", () => {
@@ -73,7 +70,7 @@ describe("значок трея (шаг 82)", () => {
   it("подсказка паузы есть у обеих сторон", () => {
     // Раньше «paused» в `voice_tooltip` не было вовсе: статус из окна давал
     // ошибку «неизвестное состояние», и трей молча оставался прежним.
-    expect(source).toContain('"paused" => Ok("на паузе: дела не запускаются")');
+    expect(source).toContain('"paused" => Ok("общая пауза недоступна; работа могла продолжиться")');
     expect(mustHave().join(" ")).toContain("пауза");
   });
 });

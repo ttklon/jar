@@ -856,18 +856,11 @@ describe("очередь дел на экране", () => {
   });
 });
 
-describe("трей не врёт на паузе (шаг 82)", () => {
-  it("пауза поставлена — трею уходит «paused», а не «жду вашу фразу»", async () => {
-    // Дефект был не в значке, а в правде: окно присылало «ready», и трей бодро
-    // писал «жду вашу фразу», хотя на паузе не запустится ни фраза, ни дело.
+describe("D-105: общий флаг не скрывает состояние голоса", () => {
+  it("устаревший флаг паузы не превращает работающий голос в якобы остановленный", async () => {
     vi.mocked(paused).mockResolvedValue(true);
     render(<Voice />);
-    await waitFor(() => {
-      const sent = vi.mocked(setVoiceTrayStatus).mock.calls.map((call) => call[0]);
-      expect(sent).toContain("paused");
-    });
-    // И «готово» на паузе не уходит вовсе.
-    const sent = vi.mocked(setVoiceTrayStatus).mock.calls.map((call) => call[0]);
-    expect(sent[sent.length - 1]).toBe("paused");
+    await waitFor(() => expect(vi.mocked(setVoiceTrayStatus)).toHaveBeenCalled());
+    expect(vi.mocked(setVoiceTrayStatus).mock.calls.map(([status]) => status)).not.toContain("paused");
   });
 });

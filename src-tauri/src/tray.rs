@@ -1,4 +1,4 @@
-//! Иконка в системном трее: «открыть», «пауза», «выход».
+//! Иконка в системном трее: «открыть», остановка микрофона и «выход».
 //!
 //! Ассистент живёт в фоне, поэтому трей — не украшение, а основной способ
 //! управления: закрытие окна не завершает работу, завершение — только через
@@ -91,12 +91,9 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let stop_voice =
         MenuItem::with_id(app, "stop-voice", "Остановить микрофон", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    // Пауза — отдельный пункт, а не «закрыть окно»: закрытие окна работу не
-    // останавливает, и человек, ждавший тишины, получал обратное (шаг 441).
-    let pause = MenuItem::with_id(app, "pause", "Пауза", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
 
-    let menu = Menu::with_items(app, &[&show, &stop_voice, &pause, &separator, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &stop_voice, &separator, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("жду вашу фразу")
@@ -120,22 +117,6 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
                 app.exit(0);
             }
             "show" => show_main_window(app),
-            "pause" => {
-                let Some(state) = app.try_state::<crate::Paused>() else {
-                    return;
-                };
-                // Один пункт переключает, а не требует двух разных: человек не
-                // должен искать «снять паузу» там, где ставил.
-                let (paused, said) = state.toggle(crate::hold::now_ms());
-                tracing::info!(paused, %said, "трей: пауза");
-                if let Err(error) = app.emit("pause://changed", paused) {
-                    tracing::warn!(%error, "смена паузы не отправлена окну");
-                }
-                // Значок меняется здесь же, а не по возвращении окна: окно
-                // может быть закрыто, и тогда пауза осталась бы невидимой —
-                // ровно тот дефект, который правило `icon` и называет.
-                mark_state(app, if paused { "paused" } else { "idle" });
-            }
             "stop-voice" => {
                 // Не ставим ready здесь: emit лишь отправляет запрос, а не доказывает,
                 // что UI получил его и действительно закрыл микрофон.
@@ -175,7 +156,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 fn voice_tooltip(status: &str) -> Result<&'static str, String> {
     match status {
         "ready" => Ok("жду вашу фразу"),
-        "paused" => Ok("на паузе: дела не запускаются"),
+        "paused" => Ok("общая пауза недоступна; работа могла продолжиться"),
         "key-down" => Ok("голосовая клавиша зажата"),
         "key-up" => Ok("клавиша отпущена"),
         "listening" => Ok("слушаю"),
@@ -198,8 +179,7 @@ fn icon_for(status: &str) -> &'static str {
     match status {
         "listening" | "working" | "executing" | "key-down" | "deed-running" => "running",
         "awaiting-confirmation" | "deed-waiting" => "waiting",
-        "paused" => "paused",
-        "error" => "failed",
+        "paused" | "error" => "failed",
         _ => "idle",
     }
 }
@@ -264,7 +244,7 @@ mod tests {
         );
         assert_eq!(
             voice_tooltip("paused").unwrap(),
-            "на паузе: дела не запускаются"
+            "общая пауза недоступна; работа могла продолжиться"
         );
         assert_eq!(voice_tooltip("listening").unwrap(), "слушаю");
         assert_eq!(voice_tooltip("working").unwrap(), "обрабатываю запрос");

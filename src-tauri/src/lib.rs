@@ -185,6 +185,7 @@ impl Paused {
     }
 
     /// Поставить или снять. Возвращает новое состояние и слова для человека.
+    #[cfg(test)]
     pub fn toggle(&self, now: i64) -> (bool, String) {
         let Ok(mut state) = self.0.lock() else {
             return (true, "пауза не переключается: состояние занято".to_string());
