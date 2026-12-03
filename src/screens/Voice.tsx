@@ -548,15 +548,6 @@ import {
   save as saveWords,
   status as wordsStatus,
 } from "../lib/ownWords";
-import {
-  kept,
-
-  RUNNING as PAUSE_RUNNING,
-  START as PAUSE_START,
-  tick as pauseTick,
-  word as pauseWord,
-  type Pause,
-} from "../lib/micPause";
 import { markMicExplained, micExplained } from "../lib/firstRun";
 import { voice, microphoneCheck as micTestText } from "../i18n/ru";
 // Шаг 83: зрение — сессия с согласием, а не чтение экрана «на всякий случай».
@@ -2848,25 +2839,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     draft?.gates.some(
       (gate) => gate.decision === "confirm" && !approved.includes(gate.position),
     ) === true;
-  // Шаг 53: пауза микрофона — состояние с возвратом. «Выключил на минуту»
-  // не должно становиться «без микрофона на день»: пауза сама кончается и
-  // говорит об этом, а недоговорённое не теряется.
-  const [micPause, setMicPause] = useState<Pause>(PAUSE_RUNNING);
-  /** Что сменилось с микрофоном (шаг 54): говорим, а не молчим. */
+  /** Что сменилось с микрофоном: это известие, не доказательство состояния устройства. */
   const [deviceNotice, setDeviceNotice] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!micPause.paused) return;
-    const step = window.setInterval(() => {
-      setMicPause((current) => {
-        const { next, say } = pauseTick(current, 1000);
-        if (say) setPauseSay(say);
-        return next;
-      });
-    }, 1000);
-    return () => window.clearInterval(step);
-  }, [micPause.paused]);
-  const [pauseSay, setPauseSay] = useState<string | null>(null);
 
   // Слово у микрофона всегда (шаг 49): цвет — подсказка, слово — ответ. Его
   // видно на экране и передаётся в трей.
@@ -2911,19 +2885,18 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     else setJobSince(Date.now());
   }, [jobBusy]);
 
-  const micState: MicState = micPause.paused
-    ? "closed"
+  // D-106: активный захват не маскируется декоративной паузой или ошибкой.
+  const micState: MicState = mic.listening
+    ? "listening"
     : voiceError
       ? "error"
       : mic.processing
         ? "parsing"
-        : mic.listening
-          ? "listening"
-          : waitingForConfirmation
-            ? "asking"
-            : busy || thinking
-              ? "thinking"
-              : "closed";
+        : waitingForConfirmation
+          ? "asking"
+          : busy || thinking
+            ? "thinking"
+            : "closed";
 
   // Шаг 52: у «слушаю» и «обрабатываю» разные звуки, а не только разные слова.
   // Тот, кто говорит и не смотрит на экран, должен слышать, его очередь или
@@ -3903,25 +3876,11 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         {MIC_WORD[micState]}
       </Text>
 
-      {/* Шаг 53: пауза — одной кнопкой и с возвратом. Пока идёт, сказано, что
-          недоговорённое сохранено: человек боится потерять фразу сильнее, чем
-          забыть включить микрофон. Возврат — та же кнопка, а не в настройках. */}
-      <div className={styles.answer}>
-        <Button appearance="subtle" onClick={() => {
-            setPauseSay(null);
-            setMicPause((current) => (current.paused ? PAUSE_RUNNING : PAUSE_START));
-          }}>
-          {micPause.paused ? "Вернуть микрофон" : "Пауза микрофона"}
-        </Button>
-        <Text className={styles.note} role="status">
-          {micPause.paused && kept(micPause) ? kept(micPause) : null}
-        </Text>
-      </div>
-      {micPause.paused ? (
-        <Text className={styles.note} role="status" aria-live="polite">
-          {pauseSay ?? pauseWord(micPause)}
-        </Text>
-      ) : null}
+      {/* D-106: прежняя кнопка только меняла текст и не останавливала захват. */}
+      <Text className={styles.note}>
+        Пауза микрофона временно недоступна. Отмена запрашивает отмену текущей фразы;
+        в режиме «слушаю всегда» захват может продолжиться. Проверьте устройство отдельно.
+      </Text>
       {deviceNotice ? (
         <Text className={styles.note} role="status" aria-live="polite">
           {deviceNotice}

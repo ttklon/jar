@@ -185,6 +185,20 @@ test("cancel discards captured audio without ASR or model calls", async ({ page 
   await expect(page.getByLabel("Услышал", { exact: true })).toHaveValue("");
 });
 
+// D-106, шаг 195: real Chromium virtual track; native IPC and ASR are simulated.
+test("recording is not hidden behind a decorative microphone pause", async ({ page }) => {
+  await expect(page.getByRole("button", { name: "Пауза микрофона", exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Пауза микрофона временно недоступна/)).toBeVisible();
+  await page.getByRole("button", { name: "Держать и говорить", exact: true }).dispatchEvent("pointerdown");
+  await expect.poll(() => page.evaluate(() => window.voiceSimulation.state.streams.filter(s => s.active).length)).toBe(1);
+  await expect(page.getByLabel("слушаю: говорите, я услышу")).toBeVisible();
+  await page.getByRole("button", { name: "Отмена", exact: true }).click();
+  await released(page);
+  const state = await page.evaluate(() => window.voiceSimulation.state);
+  expect(state.asrRequests).toEqual([]);
+  expect(state.queries).toEqual([]);
+});
+
 test("ASR failure is visible, device released, retry works", async ({ page }) => {
   await page.evaluate(() => { window.voiceSimulation.state.asrError = true; });
   await hold(page);

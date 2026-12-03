@@ -3649,32 +3649,21 @@ describe("локальное распознавание на экране", () =
     expect(idle.getAttribute("aria-label")).toBeTruthy();
   });
 
-  it("пауза микрофона — одна кнопка туда и обратно (шаг 53)", async () => {
-    // Выключить насовсем слишком легко, вернуть — трудно: человек говорит в
-    // пустоту и решает, что приложение сломалось.
-    localStorage.removeItem("zshelper.mic.explained");
+  it("D-106, шаг 195: декоративная пауза не скрывает активную запись", async () => {
     vi.mocked(speechStatus).mockResolvedValue(FOUND);
-
+    const stop = vi.fn().mockResolvedValue({ wav: new Uint8Array([1]), seconds: 1, sampleRate: 16000 });
+    vi.mocked(startRecording).mockResolvedValue({ stop });
     render(<Voice />);
-    await waitFor(() => expect(screen.getByText(/локальное распознавание работает здесь/)).toBeTruthy());
-
-    fireEvent.click(screen.getByRole("button", { name: "Пауза микрофона" }));
-
-    // Сказано, что микрофон на паузе, что недоговорённое сохранено и как
-    // вернуть, — а не просто исчезла иконка.
-    expect(screen.getByText(/на паузе, верну через/)).toBeTruthy();
-    expect(screen.getByText(/недоговорённое сохранено/)).toBeTruthy();
-    // Пауза — это не «выключено»: слово «выключ» только пугает и уводит в
-    // настройки. Проверяем именно строку паузы: «выключено» есть в других
-    // местах экрана (автозапуск) и к паузе отношения не имеет.
-    expect(screen.getByText(/на паузе, верну через/).textContent).not.toMatch(/выключ/i);
-
-    // Возврат — той же самой кнопкой, без ожидания таймера.
-    fireEvent.click(screen.getByRole("button", { name: "Вернуть микрофон" }));
-    expect(screen.queryByText(/на паузе, верну через/)).toBeNull();
-    expect(screen.getByRole("button", { name: "Пауза микрофона" })).toBeTruthy();
-    // И снова сказано, что слушаем, а не просто исчезла строчка.
-    expect(screen.getByText("не слушаю")).toBeTruthy();
+    await screen.findByText(/локальное распознавание работает здесь/);
+    expect(screen.queryByRole("button", { name: "Пауза микрофона" })).toBeNull();
+    expect(screen.queryByText(/недоговорённое сохранено/)).toBeNull();
+    expect(screen.getByText(/Пауза микрофона временно недоступна/)).toBeTruthy();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Держать и говорить" }));
+    await waitFor(() => expect(startRecording).toHaveBeenCalled());
+    expect(screen.getByLabelText("слушаю: говорите, я услышу")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Отмена" }));
+    await waitFor(() => expect(stop).toHaveBeenCalled());
+    expect(transcribeLocal).not.toHaveBeenCalled();
   });
 
   it("свой словарь: добавил — сразу работает, убрал — убралось (шаг 57)", async () => {
