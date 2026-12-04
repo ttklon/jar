@@ -21,6 +21,14 @@ public static class InstalledWindowNative {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+    public static string Diff(string a, string b) {
+        byte[] x = System.IO.File.ReadAllBytes(a), y = System.IO.File.ReadAllBytes(b);
+        int count = 0, first = -1, last = -1;
+        int n = Math.Min(x.Length, y.Length);
+        for (int i = 0; i < n; i++) if (x[i] != y[i]) { if (first < 0) first = i; last = i; count++; }
+        string sample = first < 0 ? "none" : BitConverter.ToString(x, first, Math.Min(16, n - first)) + "/" + BitConverter.ToString(y, first, Math.Min(16, n - first));
+        return "built_bytes=" + x.Length + " installed_bytes=" + y.Length + " changed=" + count + " first=" + first + " last=" + last + " sample=" + sample;
+    }
 }
 '@
     if (@(Get-Process -Name 'zshelper' -ErrorAction SilentlyContinue).Count -gt 0) { throw 'Previous ZShelper process exists' }
@@ -38,6 +46,11 @@ public static class InstalledWindowNative {
         $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash
         Log "INFO candidate hashes built=$built installed=$actual"
         $mismatch = $actual -ne $built
+        if ($mismatch) {
+            $diff = [InstalledWindowNative]::Diff((Resolve-Path -LiteralPath 'src-tauri/target/release/zshelper.exe').Path, $exe)
+            Log "INFO candidate binary differences $diff"
+            Log "INFO candidate installer=$([IO.Path]::GetFileName($setup)) sha256=$((Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash)"
+        }
     }
     $roaming = Join-Path $root 'roaming'; $local = Join-Path $root 'local'
     New-Item -ItemType Directory -Path $roaming, $local | Out-Null
