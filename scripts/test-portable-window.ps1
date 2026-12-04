@@ -41,7 +41,9 @@ public static class PortableWindowNative {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $proc = [Diagnostics.Process]::Start($psi)
     if ($null -eq $proc) { throw 'Starting portable executable returned no process.' }
-    $name = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0YHQutCw0LbQuCDQuNC70Lgg0L3QsNC/0LjRiNC4IOKAlCDQuNC70Lgg0L3QsNC30L7QstC4INGN0LrRgNCw0L0='))
+    $name = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0KPRgdC70YvRiNCw0Ls='))
+    $welcomeName = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0Jog0YDQsNC30LPQvtCy0L7RgNGD'))
+    $welcomeCondition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $welcomeName)
     $nameCondition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $name)
     function VisibleWindow {
         $proc.Refresh()
@@ -60,9 +62,24 @@ public static class PortableWindowNative {
             return (-not $entry.Current.IsOffscreen -and $rect.Width -gt 0 -and $rect.Height -gt 0)
         } catch [System.Windows.Automation.ElementNotAvailableException] { return $false }
     }
+    # Fresh profile: move from the welcome screen into the actual conversation.
+    # Do not write localStorage or accept a hidden input as evidence of a working UI.
     $ready = $false
+    $welcomeStarted = $false
     while ($clock.Elapsed.TotalSeconds -lt 20) {
-        if (VisibleEntry) { $ready = $true; break }
+        if ($welcomeStarted -and (VisibleEntry)) { $ready = $true; break }
+        if (-not $welcomeStarted -and (VisibleWindow)) {
+            try {
+                $window = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+                $button = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $welcomeCondition)
+                if ($null -ne $button -and -not $button.Current.IsOffscreen) {
+                    $pattern = $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+                    $pattern.Invoke()
+                    $welcomeStarted = $true
+                    Log 'PASS portable-welcome-invoked'
+                }
+            } catch [System.Windows.Automation.ElementNotAvailableException] { }
+        }
         Start-Sleep -Milliseconds 250
     }
     if (-not $ready -or $clock.Elapsed.TotalSeconds -gt 20) {

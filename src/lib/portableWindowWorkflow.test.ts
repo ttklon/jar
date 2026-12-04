@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { t } from "../i18n/ru";
+import { voice, welcome } from "../i18n/ru";
 
 const workflow = readFileSync(new URL("../../.github/workflows/app.yml", import.meta.url), "utf8");
 const script = readFileSync(new URL("../../scripts/test-portable-window.ps1", import.meta.url), "utf8");
@@ -21,10 +21,11 @@ describe("portable UI Automation в Windows CI", () => {
     expect(script).toContain("$proc.Kill($true)");
   });
   it("ищет реальную подпись главного поля, а не только процесс или рамку окна", () => {
-    const match = script.match(/FromBase64String\('([^']+)'\)/);
-    expect(match).not.toBeNull();
-    expect(Buffer.from(match![1]!, "base64").toString("utf8")).toBe(t.entryPlaceholder);
-    expect(app).toContain("aria-label={t.entryPlaceholder}");
+    const matches = [...script.matchAll(/FromBase64String\('([^']+)'\)/g)];
+    expect(matches.map((match) => Buffer.from(match[1]!, "base64").toString("utf8"))).toEqual([voice.heard, welcome.start]);
+    expect(app).toContain("<Welcome");
+    expect(script).toContain("$pattern.Invoke()");
+    expect(script).toContain("$welcomeStarted -and (VisibleEntry)");
     expect(script).toContain("$clock.Elapsed.TotalSeconds -lt 20");
     expect(script).toContain("$until = $clock.Elapsed.TotalSeconds + 30");
     expect(script).toContain("if (-not (VisibleEntry)) { throw");

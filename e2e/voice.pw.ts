@@ -55,6 +55,7 @@ test.beforeEach(async ({ page }) => {
 test("simulated checkpoint failure stops queued action before run_plan", async ({ page }) => {
   await page.evaluate(() => { window.voiceSimulation.state.queueSimulation = true; window.voiceSimulation.state.checkpointError = true; });
   await page.getByLabel("Услышал", { exact: true }).fill("убавить громкость");
+  await page.getByText("Дополнительные действия с запросом", { exact: true }).click();
   await page.getByRole("button", { name: "В очередь", exact: true }).click();
   await page.getByRole("button", { name: "Работать без меня", exact: true }).click();
   await expect(page.getByText(/не удалось прочитать точку продолжения/)).toBeVisible();
@@ -68,6 +69,7 @@ test("simulated checkpoint failure stops queued action before run_plan", async (
 test("simulated stale checkpoint number never skips a plan step", async ({ page }) => {
   await page.evaluate(() => { window.voiceSimulation.state.queueSimulation = true; window.voiceSimulation.state.checkpointPoint = 2; });
   await page.getByLabel("Услышал", { exact: true }).fill("убавить громкость");
+  await page.getByText("Дополнительные действия с запросом", { exact: true }).click();
   await page.getByRole("button", { name: "В очередь", exact: true }).click();
   await page.getByRole("button", { name: "Работать без меня", exact: true }).click();
   await expect(page.getByText(/совпадение планов и результат действия не подтверждены/)).toBeVisible();
@@ -80,6 +82,7 @@ test("simulated stale checkpoint number never skips a plan step", async ({ page 
 test("simulated stopped plan is not retried and pauses the queue", async ({ page }) => {
   await page.evaluate(() => { window.voiceSimulation.state.queueSimulation = true; });
   await page.getByLabel("Услышал", { exact: true }).fill("убавить громкость");
+  await page.getByText("Дополнительные действия с запросом", { exact: true }).click();
   await page.getByRole("button", { name: "В очередь", exact: true }).click();
   await page.getByRole("button", { name: "Работать без меня", exact: true }).click();
   await expect(page.getByText(/Изменения могли произойти/)).toBeVisible();
@@ -93,6 +96,7 @@ test("simulated stopped plan is not retried and pauses the queue", async ({ page
 test("simulated incomplete success stops the queue without retry", async ({ page }) => {
   await page.evaluate(() => { window.voiceSimulation.state.queueSimulation = true; window.voiceSimulation.state.incompleteReport = true; });
   await page.getByLabel("Услышал", { exact: true }).fill("убавить громкость");
+  await page.getByText("Дополнительные действия с запросом", { exact: true }).click();
   await page.getByRole("button", { name: "В очередь", exact: true }).click();
   await page.getByRole("button", { name: "Работать без меня", exact: true }).click();
   await expect(page.getByText(/отчёт не подтверждает выполнение всех шагов/)).toBeVisible();

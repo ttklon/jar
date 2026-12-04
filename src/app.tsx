@@ -578,7 +578,9 @@ export function App() {
       key={item.id}
       type="button"
       className={mergeClasses(styles.navItem, screen === item.id && styles.navItemActive)}
-      onClick={() => {
+      onClick={(event) => {
+        // Свернуть меню после выбора, чтобы оно не закрывало открытый экран.
+        event.currentTarget.closest("details")?.removeAttribute("open");
         if (welcome) { markWelcomeSeen(); setWelcome(false); }
         setScreen(item.id);
       }}
@@ -667,9 +669,25 @@ export function App() {
             }
           >
             {NAV.filter((item) => primaryNav.includes(item.id)).map(navButton)}
-            <details className={styles.navMore} open={!primaryNav.includes(screen) ? true : undefined}>
+            <details
+              className={styles.navMore}
+              style={layout.narrow ? { position: "relative", marginTop: 0 } : undefined}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || !event.currentTarget.open) return;
+                event.preventDefault();
+                event.stopPropagation();
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector("summary")?.focus();
+              }}
+            >
               <summary className={styles.navSummary}>Все разделы</summary>
-              <div className={styles.navMoreItems}>
+              <div className={styles.navMoreItems} style={layout.narrow ? {
+                position: "absolute", top: "100%", right: 0, zIndex: 10,
+                minWidth: "200px", maxHeight: "min(60vh, 320px)", overflowY: "auto",
+                padding: "8px", backgroundColor: tokens.colorNeutralBackground1,
+                border: `1px solid ${tokens.colorNeutralStroke2}`,
+                borderRadius: tokens.borderRadiusMedium, boxShadow: tokens.shadow16,
+              } : undefined}>
                 {NAV.filter((item) => !primaryNav.includes(item.id)).map(navButton)}
               </div>
             </details>

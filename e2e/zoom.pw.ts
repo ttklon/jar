@@ -36,57 +36,42 @@ async function loaded(page: Page) {
     .toBeGreaterThan(0);
 }
 
-/** То же правило, что в `src/lib/zoom.ts`: причина называется словом. */
-const INSPECT = () => {
-  const items = Array.from(document.querySelectorAll("nav button"));
-  return items.map((element) => {
-    const box = element.getBoundingClientRect();
-    const style = getComputedStyle(element);
-    return {
-      label: (element.textContent ?? "").trim().slice(0, 40),
-      left: box.left,
-      right: box.right,
-      top: box.top,
-      bottom: box.bottom,
-      width: box.width,
-      height: box.height,
-      hidden: style.display === "none" || style.visibility === "hidden",
-      windowWidth: window.innerWidth,
-      windowHeight: window.innerHeight,
-      // Страница не должна ехать по горизонтали: это и есть «уехало».
-      pageScrolls: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
-    };
-  });
-};
-
-test("масштаб 200%: каждый экран в ленте виден и достижим", async ({ page }) => {
-  // 200% от 1440×900 — это 720×450 точек вёрстки. Уже телефона.
+test("масштаб 200%: все разделы доступны в раскрываемой навигации", async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 450 });
   await loaded(page);
+  const nav = page.getByRole("navigation");
+  const field = page.getByRole("textbox", { name: "Услышал", exact: true });
+  await expect(field).toBeVisible();
+  const before = await field.boundingBox();
+  await nav.getByText("Все разделы", { exact: true }).click();
+  const after = await field.boundingBox();
+  // Меню должно перекрывать содержимое, а не вытеснять его за пределы окна.
+  expect(before).not.toBeNull();
+  expect(after).not.toBeNull();
+  expect(Math.abs(after!.y - before!.y)).toBeLessThanOrEqual(1);
 
-  const items = await page.evaluate(INSPECT);
-  expect(items.length).toBeGreaterThan(0);
-
-  // Проверку делает **правило** (`src/lib/zoom.ts`), а не этот файл.
-  //
-  // Дефект, найденный при подключении: тест заново писал ту же логику —
-  // «right > 0 и left < windowWidth» — и расходился с правилом молча.
-  // Правило живёт в `src/lib/zoom.ts` и покрыто своими тестами; здесь оно
-  // только **применяется** к настоящим прямоугольникам из Chromium. Если
-  // правило изменится, изменится и e2e: второй правды о «помещается» нет.
-  const viewport = viewportAt(1, items[0]!.windowWidth, items[0]!.windowHeight);
-  const broken = items
-    .map((item) => {
-      const seen: Visible = {
-        box: { left: item.left, top: item.top, right: item.right, bottom: item.bottom, width: item.width, height: item.height },
-        hidden: item.hidden,
-        clipped: false,
-      };
-      return fits(seen, viewport) ? null : `${item.label}: ${whyNot(seen, viewport) ?? "не помещается"}`;
-    })
-    .filter((value): value is string => value !== null);
-
-  expect(broken).toEqual([]);
+  const buttons = nav.getByRole("button");
+  expect(await buttons.count()).toBeGreaterThan(4);
+  for (let index = 0; index < await buttons.count(); index++) {
+    const button = buttons.nth(index);
+    await button.scrollIntoViewIfNeeded();
+    await button.focus();
+    const item = await button.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return { label: element.textContent?.trim() ?? "", box: { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width, height: box.height }, hidden: style.display === "none" || style.visibility === "hidden", clipped: false, focused: document.activeElement === element };
+    });
+    const viewport = viewportAt(1, 720, 450);
+    expect(fits(item, viewport), `${item.label}: ${whyNot(item, viewport)}`).toBe(true);
+    expect(item.focused, item.label).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(nav.getByText("Все разделы", { exact: true })).toBeFocused();
+  await expect(nav.getByRole("button", { name: "Покрытие", exact: true })).toBeHidden();
+  await nav.getByText("Все разделы", { exact: true }).click();
+  await nav.getByRole("button", { name: "Покрытие", exact: true }).click();
+  await expect(nav.getByRole("button", { name: "Покрытие", exact: true })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Покрытие", level: 1 })).toBeVisible();
 });
 
 test("масштаб 200%: страница не едет по горизонтали", async ({ page }) => {
@@ -109,7 +94,7 @@ test("масштаб 200%: вход в разговор виден, не обр�
 
   const state = await page.evaluate(() => {
     const field = document.querySelector<HTMLInputElement>(
-      'input[aria-label="скажи или напиши — или назови экран"]',
+      'input[aria-label="Услышал"]',
     );
     if (!field) return { found: false } as const;
     field.focus();
