@@ -48,11 +48,20 @@ describe("резервные копии памяти", () => {
     expect(await screen.findByText(/копия повреждена/)).toBeTruthy();
   });
 
+  // D-110, шаг 198: сообщение ошибки чтения не выдаётся за пустую папку.
   it("ошибку IPC не превращает в пустой список", async () => {
     loadError = new Error("чтение недоступно");
     render(<MemoryBackups />);
     expect(await screen.findByText(/Не удалось прочитать список копий: чтение недоступно/)).toBeTruthy();
     expect(screen.queryByText(/Копии не найдены/)).toBeNull();
+  });
+
+  // D-109, шаг 198: копия с журналом не считается проверенной.
+  it("показывает причину сомнения в копии с журналом", async () => {
+    backups = [{ file: "memory-000000000001-v1.db", bytes: 40960, usable: false, problem: "рядом с копией остался SQLite-журнал" }];
+    render(<MemoryBackups />);
+    expect(await screen.findByText(/рядом с копией остался SQLite-журнал/)).toBeTruthy();
+    expect(screen.getByText(/проверенных копий не найдено/)).toBeTruthy();
   });
 
   it("когда копий нет — это сказано словами, а не пустотой", async () => {

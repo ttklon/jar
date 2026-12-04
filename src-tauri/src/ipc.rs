@@ -1403,7 +1403,7 @@ fn diagnostics_pack_now(
 /// «годные» и «есть, но битая» одним списком — значит предложить человеку
 /// восстановление, которое не сработает.
 #[tauri::command]
-pub fn memory_backups(state: State<'_, AppState>) -> Vec<backup::Listed> {
+pub fn memory_backups(state: State<'_, AppState>) -> Result<Vec<backup::Listed>, String> {
     backup::listed(&backup::dir(&state.inner.base_dir))
 }
 

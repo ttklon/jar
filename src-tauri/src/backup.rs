@@ -4,20 +4,11 @@
 //! файла (обрыв питания, антивирус, полный диск) без копии означает потерю всего,
 //! и `Memory::open` честно скажет «повреждена», но помочь уже нечем.
 //!
-//! Четыре правила, и все четыре — следствие того, как это ломается:
-//!
-//!  * **копия делается ДО открытия, а не после.** Если открыть битую базу и потом
-//!    копировать, копия будет битой;
-//!  * **копия проверяется, а не предполагается годной.** Целостность копии
-//!    читается тем же `quick_check`, что и у оригинала: копия, которую нельзя
-//!    открыть, — не страховка;
-//!  * **старые копии не копятся без предела.** Пять штук: больше — это уже склад
-//!    мусора на диске человека, меньше — нет точки отката;
-//!  * **чужая копия не восстанавливается молча.** Восстановление заменяет файл,
-//!    поэтому оно всегда называет, что именно заменяется, и требует явного слова.
-//!
-//! Модуль создаёт и проверяет снимки. D-102: замена исходной базы при работе
-//! приложения отключена; прежняя реализация сохранена только в тестовых фикстурах.
+//! Существующая база копируется перед открытием; новая — после открытия.
+//! Снимок проверяется и публикуется без замены. Уборка пропускается, если
+//! порядок или целостность сомнительны, в том числе при соседних журналах;
+//! папка может расти. Это не межпроцессный замок и не проверка потери питания.
+//! D-102: замена открытой базы отключена; старое восстановление только в тестах.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -42,42 +33,51 @@ pub fn dir(base_dir: &Path) -> PathBuf {
     base_dir.join("backups")
 }
 
-/// Имя копии: дата-время в UTC, чтобы сортировка по имени совпадала с порядком.
-///
-/// Формат фиксированный и разбирается обратно, поэтому здесь именно `%Y%m%d-%H%M%S`:
-/// двоеточия в именах файлов Windows запрещены.
+/// Имя копии из переданной метки: формат и порядок проверяются отдельно.
 pub fn name(stamp: &str, version: u32) -> String {
     format!("memory-{stamp}-v{version}.db")
 }
 
-/// Список копий, новые первыми.
+/// Список копий в обратном порядке имён, не гарантия порядка по времени.
 ///
 /// Сортировка по имени, а не по времени файла: время файла меняется при
 /// копировании и синхронизации, и порядок «какая копия новее» стал бы врать.
-pub fn list(dir: &Path) -> Vec<Copy> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
+pub fn list(dir: &Path) -> Result<Vec<Copy>, String> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return match std::fs::symlink_metadata(dir) {
+                Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+                _ => Err(format!("папка копий не прочитана: {error}")),
+            };
+        }
+        Err(error) => return Err(format!("папка копий не прочитана: {error}")),
     };
-
-    let mut copies: Vec<Copy> = entries
-        .filter_map(|entry| entry.ok())
-        .filter_map(|entry| {
-            let path = entry.path();
-            let name = path.file_name()?.to_str()?.to_string();
-            if !name.starts_with("memory-") || !name.ends_with(".db") {
-                return None;
-            }
-            let bytes = entry.metadata().ok()?.len();
-            // Пустой файл — не копия: обычно это след обрыва записи.
-            if bytes == 0 {
-                return None;
-            }
-            Some(Copy { path, bytes })
-        })
-        .collect();
-
+    let mut copies = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("запись папки копий не прочитана: {error}"))?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| "имя в папке копий не читается".to_string())?;
+        if !name.starts_with("memory-") || !name.ends_with(".db") {
+            continue;
+        }
+        let path = entry.path();
+        // Не следуем по ссылкам: это может быть посторонний файл.
+        let meta = std::fs::symlink_metadata(&path)
+            .map_err(|error| format!("копия {name} не прочитана: {error}"))?;
+        if !meta.file_type().is_file() {
+            return Err(format!("копия {name} не является обычным файлом"));
+        }
+        // Пустые файлы показываем с ошибкой, а не скрываем как отсутствие копии.
+        copies.push(Copy {
+            path,
+            bytes: meta.len(),
+        });
+    }
     copies.sort_by(|left, right| right.path.file_name().cmp(&left.path.file_name()));
-    copies
+    Ok(copies)
 }
 
 /// Что удалить, чтобы копий осталось не больше `keep`.
@@ -210,16 +210,7 @@ fn make_checked(
     std::fs::create_dir_all(dest_dir)
         .map_err(|error| format!("папка копий не создалась: {error}"))?;
     let path = dest_dir.join(name(stamp, version));
-    for suffix in ["-wal", "-shm", "-journal"] {
-        let sidecar = path.with_file_name(format!("{}{suffix}", name(stamp, version)));
-        match std::fs::symlink_metadata(&sidecar) {
-            Ok(_) => {
-                return Err("рядом с именем копии остался журнал; снимок не опубликован".to_string())
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("не удалось проверить соседний журнал: {error}")),
-        }
-    }
+    no_sidecars(&path).map_err(|error| format!("снимок не опубликован: {error}"))?;
     let stage = new_staging_dir(dest_dir)?;
     let temporary = stage.0.join("snapshot.db");
     let text = temporary
@@ -278,6 +269,21 @@ fn rotation_stamp(file: &str) -> Option<(u8, &str)> {
     None
 }
 
+/// D-109: журналы могут содержать данные или принадлежать другому соединению.
+/// Не открываем и не удаляем файлы с соседними журналами; ошибки не скрываем.
+fn no_sidecars(path: &Path) -> Result<(), String> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut filename = path.as_os_str().to_os_string();
+        filename.push(suffix);
+        match std::fs::symlink_metadata(PathBuf::from(filename)) {
+            Ok(_) => return Err("рядом с копией остался SQLite-журнал".into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("не удалось проверить соседний журнал: {error}")),
+        }
+    }
+    Ok(())
+}
+
 fn rotate_checked(dir: &Path, current: &Path, stamp: &str, keep: usize) -> Result<(), String> {
     let current_name = current
         .file_name()
@@ -311,11 +317,21 @@ fn rotate_checked(dir: &Path, current: &Path, stamp: &str, keep: usize) -> Resul
         if other_kind != kind || other_stamp >= stamp {
             return Err("время копий нельзя надёжно упорядочить".into());
         }
-        verify(&path).map_err(|_| "одну из старых копий не удалось проверить")?;
+        if entry.metadata().map_err(|error| error.to_string())?.len() == 0 {
+            return Err("старая копия пуста".into());
+        }
+        no_sidecars(&path)?;
         candidates.push((name, path));
+    }
+    // Проверяем весь каталог перед удалением и не убираем файлы с журналами,
+    // возникшими при чтении SQLite. Это не межпроцессная блокировка.
+    for (_, path) in &candidates {
+        verify(path).map_err(|_| "одну из старых копий не удалось проверить")?;
+        no_sidecars(path)?;
     }
     candidates.sort_by(|a, b| b.0.cmp(&a.0));
     for (_, old) in candidates.into_iter().skip(keep - 1) {
+        no_sidecars(&old)?;
         std::fs::remove_file(&old).map_err(|error| format!("{}: {error}", old.display()))?;
     }
     Ok(())
@@ -351,32 +367,44 @@ pub struct Listed {
     /// нужен: интерфейсу нечего с ним делать, а лишний путь в ответе — лишняя утечка.
     pub file: String,
     pub bytes: u64,
-    /// Можно ли из неё восстановить. Не «существует ли файл», а «открывается ли».
+    /// Пройдена ли ограниченная проверка структуры; восстановление не подтверждено.
     pub usable: bool,
     /// Почему не годится. Пусто, если годится.
     pub problem: String,
 }
 
 /// Собрать список для человека, проверив каждую копию.
-pub fn listed(dir: &Path) -> Vec<Listed> {
-    list(dir)
+pub fn listed(dir: &Path) -> Result<Vec<Listed>, String> {
+    list(dir)?
         .into_iter()
-        .filter_map(|copy| {
-            let file = copy.path.file_name()?.to_str()?.to_string();
-            match verify(&copy.path) {
-                Ok(()) => Some(Listed {
+        .map(|copy| {
+            let file = copy
+                .path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or_else(|| "имя копии не читается".to_string())?
+                .to_string();
+            let result = if copy.bytes == 0 {
+                Err("файл копии пуст — пригодность не подтверждена".to_string())
+            } else {
+                no_sidecars(&copy.path)
+                    .and_then(|_| verify(&copy.path))
+                    .and_then(|_| no_sidecars(&copy.path))
+            };
+            Ok(match result {
+                Ok(()) => Listed {
                     file,
                     bytes: copy.bytes,
                     usable: true,
                     problem: String::new(),
-                }),
-                Err(problem) => Some(Listed {
+                },
+                Err(problem) => Listed {
                     file,
                     bytes: copy.bytes,
                     usable: false,
                     problem,
-                }),
-            }
+                },
+            })
         })
         .collect()
 }
@@ -413,17 +441,16 @@ fn human_bytes(bytes: u64) -> String {
     format!("{:.2} ГБ", mb / 1024.0)
 }
 
-/// Самая свежая копия, из которой действительно можно восстановиться.
+/// Первая по порядку имени копия, прошедшая ограниченную проверку структуры.
 ///
 /// Зачем отдельно от `listed`: `listed` — для экрана, где человек сам выбирает и
 /// видит и битые. А здесь ответ нужен в момент беды: «база повреждена, вот чем
 /// помочь». Перебирать список в интерфейсе значило бы, что экран с ошибкой
 /// зависит от ещё не загруженного списка — и в худший момент окажется пустым.
 ///
-/// Возвращает первую годную по порядку «новые первыми». `None` — либо копий нет,
-/// либо все битые; в обоих случаях обещать «есть копия» нельзя.
-pub fn best_usable(dir: &Path) -> Option<Listed> {
-    listed(dir).into_iter().find(|copy| copy.usable)
+/// `None` — подходящая копия не найдена; ошибка чтения возвращается отдельно.
+pub fn best_usable(dir: &Path) -> Result<Option<Listed>, String> {
+    Ok(listed(dir)?.into_iter().find(|copy| copy.usable))
 }
 
 /// Вернуть базу из копии.
@@ -606,7 +633,7 @@ mod tests {
         assert!(failed.is_err());
         assert_eq!(std::fs::read(first.path).unwrap(), before);
         assert!(!backups.join(name("000000000102", 1)).exists());
-        assert_eq!(list(&backups).len(), 1);
+        assert_eq!(list(&backups).unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -637,8 +664,100 @@ mod tests {
         assert!(!later_name.notes.is_empty());
         std::fs::write(backups.join(name("000000000099", 1)), b"bad backup").unwrap();
         let next = make(&db, &backups, "000000000102", 1, 1).unwrap();
-        assert_eq!(list(&backups).len(), 4);
+        assert_eq!(list(&backups).unwrap().len(), 4);
         assert!(!next.notes.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// D-109, шаг 198: журналы не открываются и не удаляются при уборке.
+    #[test]
+    fn old_sidecars_stop_rotation_and_are_shown_as_uncertain() {
+        for (index, suffix) in ["-wal", "-shm", "-journal"].into_iter().enumerate() {
+            let dir = temp(&format!("sidecar-{index}"));
+            let db = database(&dir);
+            let backups = dir.join("backups");
+            let old = make(&db, &backups, "000000000101", 1, KEEP).unwrap();
+            let before = std::fs::read(&old.path).unwrap();
+            let mut journal_name = old.path.as_os_str().to_os_string();
+            journal_name.push(suffix);
+            let journal = PathBuf::from(journal_name);
+            std::fs::write(&journal, b"keep journal").unwrap();
+            let next = make(&db, &backups, "000000000102", 1, 1).unwrap();
+            assert!(!next.notes.is_empty());
+            assert_eq!(std::fs::read(&old.path).unwrap(), before);
+            assert_eq!(std::fs::read(&journal).unwrap(), b"keep journal");
+            let row = listed(&backups)
+                .unwrap()
+                .into_iter()
+                .find(|row| row.file == name("000000000101", 1))
+                .unwrap();
+            assert!(!row.usable);
+            assert!(row.problem.contains("журнал"));
+            assert_eq!(std::fs::read(&journal).unwrap(), b"keep journal");
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    /// D-109: реальный незакрытый WAL сохраняется вместе с основной копией.
+    #[test]
+    fn live_wal_backup_is_not_rotated() {
+        let dir = temp("live-wal-sidecar");
+        let db = database(&dir);
+        let backups = dir.join("backups");
+        let old = make(&db, &backups, "000000000101", 1, KEEP).unwrap();
+        let connection = rusqlite::Connection::open(&old.path).unwrap();
+        connection
+            .execute_batch("PRAGMA journal_mode=WAL; INSERT INTO t VALUES ('wal only');")
+            .unwrap();
+        let mut journal_name = old.path.as_os_str().to_os_string();
+        journal_name.push("-wal");
+        let journal = PathBuf::from(journal_name);
+        let wal_before = std::fs::read(&journal).unwrap();
+        let db_before = std::fs::read(&old.path).unwrap();
+        assert!(!wal_before.is_empty());
+        let next = make(&db, &backups, "000000000102", 1, 1).unwrap();
+        assert!(!next.notes.is_empty());
+        assert_eq!(std::fs::read(&old.path).unwrap(), db_before);
+        assert_eq!(std::fs::read(&journal).unwrap(), wal_before);
+        let row = listed(&backups)
+            .unwrap()
+            .into_iter()
+            .find(|row| row.file == name("000000000101", 1))
+            .unwrap();
+        assert!(!row.usable);
+        assert_eq!(std::fs::read(&journal).unwrap(), wal_before);
+        drop(connection);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// D-110, шаг 198: ошибка списка и пустая копия не притворяются отсутствием.
+    #[test]
+    fn listing_errors_and_empty_files_are_not_hidden() {
+        let dir = temp("list-error");
+        let file = dir.join("not-a-directory");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(list(&file).is_err());
+        assert!(listed(&file).is_err());
+        assert!(best_usable(&file).is_err());
+        let missing = dir.join("missing");
+        assert!(listed(&missing).unwrap().is_empty());
+        let backups = dir.join("backups");
+        std::fs::create_dir_all(&backups).unwrap();
+        let nonfile = backups.join(name("000000000100", 1));
+        std::fs::create_dir(&nonfile).unwrap();
+        assert!(listed(&backups).is_err());
+        std::fs::remove_dir(&nonfile).unwrap();
+        let empty = backups.join(name("000000000101", 1));
+        std::fs::write(&empty, b"").unwrap();
+        let rows = listed(&backups).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].bytes, 0);
+        assert!(!rows[0].usable);
+        assert!(rows[0].problem.contains("пуст"));
+        let db = database(&dir);
+        let next = make(&db, &backups, "000000000102", 1, 1).unwrap();
+        assert!(!next.notes.is_empty());
+        assert!(empty.exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -665,7 +784,7 @@ mod tests {
             .map(|handle| handle.join().unwrap())
             .collect();
         assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
-        assert_eq!(list(&backups).len(), 1);
+        assert_eq!(list(&backups).unwrap().len(), 1);
         verify(&backups.join(name("000000000101", 1))).unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -687,7 +806,7 @@ mod tests {
             .expect("копия");
         }
 
-        let left = list(&backups);
+        let left = list(&backups).unwrap();
         assert_eq!(left.len(), KEEP, "должно остаться ровно {KEEP}");
         // Остались самые новые: имя V7 — последняя.
         assert!(
@@ -707,7 +826,7 @@ mod tests {
         std::fs::write(dir.join(name("20260101-000000", 1)), b"x").expect("старая");
         std::fs::write(dir.join(name("20261231-000000", 1)), b"x").expect("новая");
 
-        let copies = list(&dir);
+        let copies = list(&dir).unwrap();
         assert!(copies[0].path.to_string_lossy().contains("20261231"));
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -885,7 +1004,7 @@ mod tests {
         let broken = backups.join(name("20261121-130000", 2));
         std::fs::write(&broken, b"not a database").expect("мусор");
 
-        let rows = listed(&backups);
+        let rows = listed(&backups).unwrap();
         assert_eq!(rows.len(), 2);
         let good = rows
             .iter()
@@ -916,7 +1035,7 @@ mod tests {
         )
         .expect("битая копия");
 
-        let best = best_usable(&backups).expect("годная копия есть");
+        let best = best_usable(&backups).unwrap().expect("годная копия есть");
         assert!(best.usable);
         assert_eq!(best.file, name("000000000100", 1), "{}", best.file);
         assert!(best.problem.is_empty());
@@ -932,7 +1051,7 @@ mod tests {
 
         // Никакой «лучшей из плохих»: предлагать восстановление, которое не
         // сработает, — хуже, чем честно сказать «не из чего».
-        assert!(best_usable(&backups).is_none());
+        assert!(best_usable(&backups).unwrap().is_none());
     }
 
     #[test]
@@ -940,8 +1059,8 @@ mod tests {
         let dir = temp("best-empty");
         let backups = dir.join("backups");
         std::fs::create_dir_all(&backups).expect("папка");
-        assert!(best_usable(&backups).is_none());
+        assert!(best_usable(&backups).unwrap().is_none());
         // И папки может не быть вовсе — первый запуск.
-        assert!(best_usable(&dir.join("нет-такой")).is_none());
+        assert!(best_usable(&dir.join("нет-такой")).unwrap().is_none());
     }
 }

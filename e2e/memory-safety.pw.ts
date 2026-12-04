@@ -19,3 +19,14 @@ test("all memory views refuse online replacement", async ({ page }) => {
   expect(commands).not.toContain("repair_memory");
   expect(commands).not.toContain("repair");
 });
+
+// D-109/D-110, шаг 198: IPC is mocked; no actual SQLite or filesystem access.
+test("uncertain copy and inaccessible list are not presented as good or empty", async ({ page }) => {
+  await page.route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort("blockedbyclient"));
+  await page.goto("/e2e/memory-safety.html?backup=sidecar");
+  await expect(page.getByText("симуляция: рядом с копией остался SQLite-журнал")).toBeVisible();
+  await expect(page.getByText(/проверенных копий не найдено/)).toBeVisible();
+  await page.goto("/e2e/memory-safety.html?backup=error");
+  await expect(page.getByText(/Не удалось прочитать список копий:.*папка копий недоступна/)).toBeVisible();
+  await expect(page.getByText(/Копии не найдены/)).toHaveCount(0);
+});
