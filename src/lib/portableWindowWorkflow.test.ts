@@ -4,10 +4,28 @@ import { voice, welcome } from "../i18n/ru";
 
 const workflow = readFileSync(new URL("../../.github/workflows/app.yml", import.meta.url), "utf8");
 const script = readFileSync(new URL("../../scripts/test-portable-window.ps1", import.meta.url), "utf8");
+const installedScript = readFileSync(new URL("../../scripts/test-installed-window.ps1", import.meta.url), "utf8");
+const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+const config = JSON.parse(readFileSync(new URL("../../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
 const app = readFileSync(new URL("../app.tsx", import.meta.url), "utf8");
 
 // Шаг 182: проверка конструкции теста; настоящая проверка только в Windows job.
 describe("portable UI Automation в Windows CI", () => {
+  it("meta CSP не блокирует IPC, разрешённый политикой приложения", () => {
+    const csp = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];
+    expect(csp).toBe(config.app.security.csp);
+    expect(csp).toContain("connect-src 'self' ipc: http://ipc.localhost");
+    expect(csp).not.toMatch(/connect-src[^;]*\*/);
+  });
+  it("проверяет окно и IPC установленной программы, а не только режим самопроверки", () => {
+    expect(installedScript).toContain("Start-Process -FilePath $setup");
+    expect(installedScript).toContain("Installed executable differs from build");
+    expect(installedScript).toContain("$psi.Environment['LOCALAPPDATA'] = $local");
+    expect(installedScript).toContain("$clicked = $true");
+    expect(installedScript).toContain("$ready = $true");
+    expect(installedScript).toContain("UI and registry IPC");
+    expect(installedScript).toContain("not automatically validated");
+  });
   it("проверяет настоящий ZIP и найденный в нём exe, а не подставной UI", () => {
     expect(script).toContain("Expand-Archive -LiteralPath 'dist/zshelper-portable.zip'");
     expect(script).toContain("Get-FileHash -Algorithm SHA256");
@@ -41,6 +59,10 @@ describe("portable UI Automation в Windows CI", () => {
     expect(bundle).toContain("id: portable_ui");
     expect(bundle).toContain("steps.portable_ui.outcome != 'success'");
     expect(bundle).toContain("name: portable-window-evidence");
+    expect(bundle).toContain("run: ./scripts/test-installed-window.ps1 -Installer artifacts/reported-installer/ZShelper_0.1.0_x64-setup.exe -Label released");
+    expect(bundle).toContain("-Label candidate");
+    expect(bundle).toContain("steps.installed_ui.outcome != 'success'");
+    expect(bundle).toContain("name: installed-window-evidence");
     const publish = workflow.slice(workflow.indexOf("\n  publish-preview:"));
     expect(publish).toContain("needs: [web, rust, voice-simulation, bundle, sbom, report]");
     expect(publish).toContain("contains(github.event.head_commit.message, '[publish-preview]')");
