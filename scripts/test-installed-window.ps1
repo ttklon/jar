@@ -21,6 +21,24 @@ public static class InstalledWindowNative {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+    // Tauri patches only the first full UNK marker to NSS for an NSIS bundle,
+    // then restores the unpatched build output. All other bytes must match.
+    public static bool MatchesNsis(byte[] built, byte[] installed) {
+        byte[] token = System.Text.Encoding.ASCII.GetBytes("__TAURI_BUNDLE_TYPE_VAR_UNK");
+        if (built.Length != installed.Length) return false;
+        int marker = -1;
+        for (int i = 0; i <= built.Length - token.Length; i++) {
+            int j = 0; while (j < token.Length && built[i + j] == token[j]) j++;
+            if (j == token.Length) { marker = i; break; }
+        }
+        if (marker < 0) return false;
+        int p = marker + token.Length - 3;
+        for (int i = 0; i < built.Length; i++) {
+            byte expected = i == p ? (byte)'N' : i == p + 1 || i == p + 2 ? (byte)'S' : built[i];
+            if (installed[i] != expected) return false;
+        }
+        return true;
+    }
     public static string Diff(string a, string b) {
         byte[] x = System.IO.File.ReadAllBytes(a), y = System.IO.File.ReadAllBytes(b);
         int count = 0, first = -1, last = -1;
@@ -31,6 +49,16 @@ public static class InstalledWindowNative {
     }
 }
 '@
+    # Verify the comparison itself: one marker patch passes; other changes fail.
+    $testRaw = [Text.Encoding]::ASCII.GetBytes('pre__TAURI_BUNDLE_TYPE_VAR_UNKpost__TAURI_BUNDLE_TYPE_VAR_UNK')
+    $testGood = [Text.Encoding]::ASCII.GetBytes('pre__TAURI_BUNDLE_TYPE_VAR_NSSpost__TAURI_BUNDLE_TYPE_VAR_UNK')
+    $testWrong = [Text.Encoding]::ASCII.GetBytes('pre__TAURI_BUNDLE_TYPE_VAR_NSSpost__TAURI_BUNDLE_TYPE_VAR_NSS')
+    if (-not [InstalledWindowNative]::MatchesNsis($testRaw, $testGood) -or
+        [InstalledWindowNative]::MatchesNsis($testRaw, $testWrong) -or
+        [InstalledWindowNative]::MatchesNsis($testRaw, $testRaw) -or
+        [InstalledWindowNative]::MatchesNsis([Text.Encoding]::ASCII.GetBytes('none'), [Text.Encoding]::ASCII.GetBytes('none'))) {
+        throw 'NSIS binary comparison self-test failed'
+    }
     if (@(Get-Process -Name 'zshelper' -ErrorAction SilentlyContinue).Count -gt 0) { throw 'Previous ZShelper process exists' }
     New-Item -ItemType Directory -Path $root | Out-Null
     $setup = (Resolve-Path -LiteralPath $Installer).Path
@@ -45,7 +73,11 @@ public static class InstalledWindowNative {
         $built = (Get-FileHash -Algorithm SHA256 -LiteralPath 'src-tauri/target/release/zshelper.exe').Hash
         $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash
         Log "INFO candidate hashes built=$built installed=$actual"
-        $mismatch = $actual -ne $built
+        $mismatch = -not [InstalledWindowNative]::MatchesNsis(
+            [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath 'src-tauri/target/release/zshelper.exe').Path),
+            [IO.File]::ReadAllBytes($exe)
+        )
+        if (-not $mismatch) { Log 'PASS candidate binary matches built executable with expected NSIS marker' }
         if ($mismatch) {
             $diff = [InstalledWindowNative]::Diff((Resolve-Path -LiteralPath 'src-tauri/target/release/zshelper.exe').Path, $exe)
             Log "INFO candidate binary differences $diff"

@@ -20,6 +20,10 @@ describe("portable UI Automation в Windows CI", () => {
   it("проверяет окно и IPC установленной программы, а не только режим самопроверки", () => {
     expect(installedScript).toContain("Start-Process -FilePath $setup");
     expect(installedScript).toContain("Installed executable differs from build");
+    expect(installedScript).toContain("MatchesNsis");
+    expect(installedScript).toContain("__TAURI_BUNDLE_TYPE_VAR_UNK");
+    expect(installedScript).toContain("__TAURI_BUNDLE_TYPE_VAR_NSS");
+    expect(installedScript).toContain("NSIS binary comparison self-test failed");
     expect(installedScript).toContain("$psi.Environment['LOCALAPPDATA'] = $local");
     expect(installedScript).toContain("$clicked = $true");
     expect(installedScript).toContain("$ready = $true");
