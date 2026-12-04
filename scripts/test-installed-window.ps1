@@ -30,6 +30,9 @@ public static class InstalledWindowNative {
     if ($install.ExitCode -ne 0) { throw "Installer exit code $($install.ExitCode)" }
     $exe = Join-Path $target 'zshelper.exe'
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Installed executable not found' }
+    if ($Label -eq 'released') {
+        Log "INFO released installed executable sha256=$((Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash)"
+    }
     if ($Label -eq 'candidate') {
         $built = (Get-FileHash -Algorithm SHA256 -LiteralPath 'src-tauri/target/release/zshelper.exe').Hash
         $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash

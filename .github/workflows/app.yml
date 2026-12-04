@@ -401,22 +401,38 @@ jobs:
           $installer = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
           if (-not $installer) { throw 'New NSIS installer missing' }
           ./scripts/test-installed-window.ps1 -Installer $installer.FullName -Label candidate
-      - name: Report installed application evidence
+      - name: Report released installed evidence
         if: always() && steps.bundle.outcome == 'success'
         shell: pwsh
         run: |
-          foreach ($label in @('released', 'candidate')) {
-            $log = "installed-$label.log"
-            if (Test-Path $log) { Get-Content $log | ForEach-Object { Write-Host ("::notice::{0}" -f $_) } }
-            else { Write-Host "::notice::No installed-$label log; test did not start." }
-            $image = "installed-$label-thumbnail.txt"
-            if (Test-Path $image) {
-              $value = Get-Content $image -Raw
-              $length = 2500
-              for ($i = 0; $i -lt $value.Length; $i += $length) {
-                $part = $value.Substring($i, [Math]::Min($length, $value.Length - $i))
-                Write-Host ("::notice title=installed-{0}-thumbnail-{1:D2}::{2}" -f $label,[int]($i / $length),$part)
-              }
+          $label = 'released'
+          $log = "installed-$label.log"
+          if (Test-Path $log) { Get-Content $log | Select-Object -First 5 | ForEach-Object { Write-Host ("::notice::{0}" -f $_) } }
+          else { Write-Host "::notice::No installed-$label log; test did not start." }
+          $image = "installed-$label-thumbnail.txt"
+          if (Test-Path $image) {
+            $value = Get-Content $image -Raw
+            $length = 3500
+            for ($i = 0; $i -lt $value.Length -and $i -lt 17500; $i += $length) {
+              $part = $value.Substring($i, [Math]::Min($length, $value.Length - $i))
+              Write-Host ("::notice title=installed-{0}-thumbnail-{1:D2}::{2}" -f $label,[int]($i / $length),$part)
+            }
+          }
+      - name: Report candidate installed evidence
+        if: always() && steps.bundle.outcome == 'success'
+        shell: pwsh
+        run: |
+          $label = 'candidate'
+          $log = "installed-$label.log"
+          if (Test-Path $log) { Get-Content $log | Select-Object -First 5 | ForEach-Object { Write-Host ("::notice::{0}" -f $_) } }
+          else { Write-Host "::notice::No installed-$label log; test did not start." }
+          $image = "installed-$label-thumbnail.txt"
+          if (Test-Path $image) {
+            $value = Get-Content $image -Raw
+            $length = 3500
+            for ($i = 0; $i -lt $value.Length -and $i -lt 17500; $i += $length) {
+              $part = $value.Substring($i, [Math]::Min($length, $value.Length - $i))
+              Write-Host ("::notice title=installed-{0}-thumbnail-{1:D2}::{2}" -f $label,[int]($i / $length),$part)
             }
           }
       - name: Upload installed application evidence
