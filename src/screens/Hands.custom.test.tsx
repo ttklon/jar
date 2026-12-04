@@ -127,7 +127,7 @@ describe("привнесённые руки", () => {
     expect(screen.getByText(/ERROR_BAD_ENVIRONMENT/)).toBeTruthy();
   });
 
-  it("выход за разрешённую папку виден на экране рук и объяснён (шаг 170)", async () => {
+  it("не выдаёт сохранённый список папок за отказ при запуске руки", async () => {
     // Дефект: `..` в пути выводил наружу, и человек узнавал об этом отказом после
     // запуска, а не до него.
     localStorage.setItem("jar.folders", JSON.stringify({ folders: ["C:\\Фото"], except: [] }));
@@ -144,13 +144,12 @@ describe("привнесённые руки", () => {
     ]);
 
     render(<Hands />);
-    // Причина названа словами, а не «нельзя».
-    await waitFor(() => expect(screen.getByText(/^отказ: вне выбранных папок/)).toBeTruthy());
-    expect(screen.getByText(/не внутри C:\\Фото/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/Выбранные папки не ограничивают запуск этой руки/)).toBeTruthy());
+    expect(screen.queryByText(/^отказ: вне выбранных папок/)).toBeNull();
     localStorage.removeItem("jar.folders");
   });
 
-  it("путь внутри разрешённой папки отказа не получает — иначе предупреждение станет шумом", async () => {
+  it("предупреждает об отсутствии ограничения и для пути внутри списка", async () => {
     localStorage.setItem("jar.folders", JSON.stringify({ folders: ["C:\\Фото"], except: [] }));
     const { customHands } = await import("../ipc");
     vi.mocked(customHands).mockResolvedValueOnce([
@@ -167,6 +166,7 @@ describe("привнесённые руки", () => {
     render(<Hands />);
     await waitFor(() => expect(screen.getByText(/Rename-Item/)).toBeTruthy());
     expect(screen.queryByText(/^отказ: вне выбранных папок/)).toBeNull();
+    expect(screen.getByText(/Выбранные папки не ограничивают запуск этой руки/)).toBeTruthy();
     localStorage.removeItem("jar.folders");
   });
 

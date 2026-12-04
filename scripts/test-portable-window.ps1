@@ -16,6 +16,8 @@ using System;
 using System.Runtime.InteropServices;
 public static class PortableWindowNative {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out Rect rect);
 }
 '@
     if (@(Get-Process -Name 'zshelper' -ErrorAction SilentlyContinue).Count -ne 0) {
@@ -101,6 +103,26 @@ public static class PortableWindowNative {
 } finally {
     if ($null -ne $proc) {
         $proc.Refresh()
+        if (-not $proc.HasExited -and $proc.MainWindowHandle -ne [IntPtr]::Zero) {
+            # Additional, best-effort visual evidence from the ephemeral CI desktop. A
+            # screenshot may be blank on a locked/headless runner: never treat its
+            # existence (or UI Automation success) as proof of correct user rendering.
+            try {
+                Add-Type -AssemblyName System.Drawing
+                $rect = [PortableWindowNative+Rect]::new()
+                if (-not [PortableWindowNative]::GetWindowRect($proc.MainWindowHandle, [ref]$rect)) { throw 'GetWindowRect failed' }
+                $width = $rect.Right - $rect.Left
+                $height = $rect.Bottom - $rect.Top
+                if ($width -le 0 -or $height -le 0 -or $width -gt 4096 -or $height -gt 4096) { throw 'Invalid window rectangle' }
+                $bitmap = [System.Drawing.Bitmap]::new($width, $height)
+                try {
+                    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+                    try { $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size) } finally { $graphics.Dispose() }
+                    $bitmap.Save((Join-Path (Get-Location) 'portable-window.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+                } finally { $bitmap.Dispose() }
+                Log 'INFO portable screenshot captured; visual content not validated'
+            } catch { Log "INFO portable screenshot unavailable: $($_.Exception.Message)" }
+        }
         if (-not $proc.HasExited) { $proc.Kill($true); $proc.WaitForExit() }
         $proc.Dispose()
     }

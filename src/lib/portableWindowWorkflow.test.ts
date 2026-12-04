@@ -30,6 +30,9 @@ describe("portable UI Automation в Windows CI", () => {
     expect(script).toContain("$until = $clock.Elapsed.TotalSeconds + 30");
     expect(script).toContain("if (-not (VisibleEntry)) { throw");
     expect(script).toContain("not human observation");
+    expect(script).toContain("visual content not validated");
+    expect(script).toContain("$graphics.CopyFromScreen");
+    expect(workflow).toContain("portable-window.png");
   });
   it("сохраняет отчёт об ошибке и блокирует релиз при провале", () => {
     const bundle = workflow.slice(workflow.indexOf("\n  bundle:"), workflow.indexOf("\n  rust:"));

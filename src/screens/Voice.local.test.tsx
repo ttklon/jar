@@ -2242,7 +2242,7 @@ describe("локальное распознавание на экране", () =
     localStorage.removeItem("jar.startKinds");
   });
 
-  it("опасное дело называет объём до нажатия, а не только слово «удаление» (шаг 162)", async () => {
+  it("не выдумывает размер и последствия по тексту параметра", async () => {
     // Дефект: человек читал «удаление/перезапись — нужно подтверждение» и не мог
     // узнать, что это: одна пустая папка или 340 файлов.
     vi.mocked(think).mockResolvedValueOnce({
@@ -2284,14 +2284,14 @@ describe("локальное распознавание на экране", () =
     fireEvent.click(screen.getByText("Спросить модель"));
     await waitFor(() => expect(screen.getByText("Цена ошибки")).toBeTruthy());
 
-    // Объём — числом и с именами: «2 файла», а не «папку».
-    // Число названо и без образцов не остаётся: имена — те самые файлы.
-    expect(screen.getByText(/последствия: 2 файла, 0 Б: IMG_0001\.jpg, IMG_0002\.jpg/)).toBeTruthy();
-    // И обратимость названа рядом: корзина — вернуть можно.
-    expect(screen.getByText(/удаление в корзину: вернуть можно/)).toBeTruthy();
+    expect(screen.getByText(/Ограничение по выбранным папкам не применяется/)).toBeTruthy();
+    expect(screen.queryByText(/последствия: 2 файла, 0 Б/)).toBeNull();
+    expect(screen.queryByText(/удаление в корзину: вернуть можно/)).toBeNull();
+    expect(screen.queryByText("Что будет сделано")).toBeNull();
+    expect(screen.queryByText(/2 изменения в почистить фото/)).toBeNull();
   });
 
-  it("перед запуском программы видно, что и откуда, и временная папка настораживает (шаг 173)", async () => {
+  it("показывает путь программы как параметр без ложной проверки происхождения", async () => {
     // Дефект: путь говорит «где», а не «откуда». `%TEMP%` и `Program Files` в
     // строке выглядят одинаково.
     vi.mocked(think).mockResolvedValueOnce({
@@ -2333,15 +2333,12 @@ describe("локальное распознавание на экране", () =
     fireEvent.click(screen.getByText("Спросить модель"));
     await waitFor(() => expect(screen.getByText("Цена ошибки")).toBeTruthy());
 
-    // Что запускается и откуда — до нажатия.
-    expect(screen.getByText(/запустится setup\.exe — из временной папки/)).toBeTruthy();
-    // И это не «обычная программа»: причина названа.
-    expect(screen.getByText(/из временной папки: откуда файл — не понять/)).toBeTruthy();
-    // Шаг 174: про подпись и хеш сказано прямо — «проверить нечем», а не промолчано.
-    expect(screen.getByText(/проверить нечем: подпись проверить не удалось: незнание не разрешение/)).toBeTruthy();
+    expect(screen.getAllByText(/setup\.exe/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/запустится setup\.exe — из временной папки/)).toBeNull();
+    expect(screen.queryByText(/подпись проверить не удалось/)).toBeNull();
   });
 
-  it("чужой сетевой адрес отклоняется до запуска, подделка через user@ тоже (шаг 172)", async () => {
+  it("не выдаёт локальную эвристику адресов за отказ ядра", async () => {
     // Дефект: ядро проверяло схему, а не хост. «Начинается с https» — не проверка.
     vi.mocked(think).mockResolvedValueOnce({
       prompt: "…",
@@ -2386,15 +2383,12 @@ describe("локальное распознавание на экране", () =
     fireEvent.click(screen.getByText("Спросить модель"));
     await waitFor(() => expect(screen.getByText("Цена ошибки")).toBeTruthy());
 
-    // Чужой хост: отказ с причиной, а не «наверное, пойдёт».
-    expect(screen.getByText(/отказ: хост evil.example не в списке разрешённых/)).toBeTruthy();
-    // Подделка: начинается с https, а хост — чужой.
-    expect(screen.getByText(/отказ: в адресе есть логин/)).toBeTruthy();
-    // До разрешения видно, куда ушёл бы запрос.
-    expect(screen.getByText(/наружу уйдёт запрос на evil.example/)).toBeTruthy();
+    expect(screen.queryByText(/отказ: хост evil.example/)).toBeNull();
+    expect(screen.queryByText(/отказ: в адресе есть логин/)).toBeNull();
+    expect(screen.getAllByText(/evil.example/).length).toBeGreaterThan(0);
   });
 
-  it("вне списка — только с явным согласием на это дело (шаг 171)", async () => {
+  it("старый список папок не выдаётся за ограничение ядра", async () => {
     // Дефект: предел был, но выйти за него на одно дело было нельзя — либо
     // правь список навсегда, либо ничего.
     localStorage.setItem("jar.folders", JSON.stringify({ folders: ["C:\\Фото"], except: [] }));
@@ -2433,19 +2427,15 @@ describe("локальное распознавание на экране", () =
     fireEvent.click(screen.getByText("Спросить модель"));
     await waitFor(() => expect(screen.getByText("Цена ошибки")).toBeTruthy());
 
-    // До согласия — отказ, и причина названа.
-    expect(screen.getByText(/отказ: вне выбранных папок/)).toBeTruthy();
-    // Согласие — кнопкой, на это дело.
-    fireEvent.click(screen.getByRole("button", { name: "Разрешить на это дело (на час)" }));
-    // После согласия тот же путь больше не отказ: иначе разрешение было бы
-    // формальностью, а экран продолжал бы говорить «нет».
-    await waitFor(() => expect(screen.queryByText(/отказ: вне выбранных папок/)).toBeNull());
-    // И сказано, что это именно на дело и до срока.
-    expect(screen.getByText(/разрешено на это дело до /)).toBeTruthy();
+    expect(screen.getByText(/Ограничение по выбранным папкам не применяется/)).toBeTruthy();
+    expect(screen.queryByText(/отказ: вне выбранных папок/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Разрешить на это дело (на час)" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Выполнить" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(runPlan).not.toHaveBeenCalled();
     localStorage.removeItem("jar.folders");
   });
 
-  it("путь вне выбранных папок — отказ до запуска, и предлагается ближайшая папка (шаг 164)", async () => {
+  it("путь с выходом из папки не выдаётся за заблокированный", async () => {
     // Дефект: путь из фразы чистился от кавычек и шёл в дело. `..` в середине
     // выводил наружу, оставаясь «похожим» на путь внутри папки.
     localStorage.setItem("jar.folders", JSON.stringify({ folders: ["C:\\Фото"], except: [] }));
@@ -2484,15 +2474,14 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice onOpen={() => {}} />);
     await waitFor(() => expect(screen.getByText(/реестр прочитан: 835 действий/)).toBeTruthy());
-    expect(screen.getByText(/выбрано папок: 1 — C:\\Фото/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "почисти фото" } });
     fireEvent.click(screen.getByText("Спросить модель"));
     await waitFor(() => expect(screen.getByText("Цена ошибки")).toBeTruthy());
 
-    // Отказ назван, а не спрятан: путь вне предела, и почему.
-    expect(screen.getByText(/отказ: вне выбранных папок/)).toBeTruthy();
-    // И предложение — ближайшая папка из самого пути, а не «разрешить всё».
-    expect(screen.getByText(/если это правда нужно, разрешите папку C:\\Windows/)).toBeTruthy();
+    expect(screen.getByText(/Ограничение по выбранным папкам не применяется/)).toBeTruthy();
+    expect(screen.queryByText(/отказ: вне выбранных папок/)).toBeNull();
+    expect(screen.queryByText(/если это правда нужно, разрешите папку/)).toBeNull();
+    expect(runPlan).not.toHaveBeenCalled();
     localStorage.removeItem("jar.folders");
   });
 
@@ -2582,85 +2571,38 @@ describe("локальное распознавание на экране", () =
     expect(screen.queryByText(/сначала сухо: 1 шаг необратим/)).toBeNull();
   });
 
-  it("«что мне разрешено» — один свод из четырёх исходов, а не пять мест (шаг 179)", async () => {
-    // Дефект: граница прав была разрезана на согласия, папки, хосты, режим и
-    // «чего не делаю». Ответ складывался в голове — и терялся.
+  it("не показывает декоративные разрешения сети и файлов", () => {
     render(<Voice onOpen={() => {}} />);
-    await waitFor(() => expect(screen.getByText("Что мне разрешено")).toBeTruthy());
-
-    fireEvent.click(screen.getByRole("button", { name: "Покажи, что мне разрешено" }));
-
-    // Числа по группам — ответ, который можно проверить.
-    await waitFor(() => expect(screen.getByText(/не делаю никогда \d+/)).toBeTruthy());
-    // Свод называет и то, что ждёт слова, а не только то, что уже можно:
-    // в списке строка «ждёт вашего слова: опасное и внешнее — … каждое отдельно».
-    expect(screen.getByText(/· ждёт вашего слова: опасное и внешнее/)).toBeTruthy();
-    // Правил «никогда» несколько — и каждое называет место, где срабатывает.
-    expect(screen.getAllByText(/· не делаю никогда: .+ — /).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Покажи, что мне разрешено" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Разрешить: сеть" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Отозвать: файлы" })).toBeNull();
   });
 
-  it("согласия — отдельно по каналам, с датой, и отзыв гасит канал сразу (шаги 168–169)", async () => {
-    // Дефект: согласия были «по факту пользования» — формально это не согласие,
-    // а отсутствие отказа.
-    render(<Voice onOpen={() => {}} />);
-    await waitFor(() => expect(screen.getByText("Согласия")).toBeTruthy());
-
-    // По умолчанию — нет, и это сказано словами.
-    expect(screen.getByText(/микрофон: не разрешён — согласия не давали/)).toBeTruthy();
-    expect(screen.getByText(/сеть: не разрешён — согласия не давали/)).toBeTruthy();
-    expect(screen.getByText(/файлы: не разрешён — согласия не давали/)).toBeTruthy();
-
-    // Разрешаем микрофон — дата появляется в строке.
-    fireEvent.click(screen.getByRole("button", { name: "Разрешить: микрофон" }));
-    await waitFor(() => expect(screen.getByText(/микрофон: разрешён \d{4}-\d{2}-\d{2}/)).toBeTruthy());
-    // Микрофон разрешён, а сеть и файлы — нет: согласие не расползлось на всё.
-    expect(screen.getByText(/сеть: не разрешён/)).toBeTruthy();
-    expect(screen.getByText(/файлы: не разрешён/)).toBeTruthy();
-    // Согласие сохранено на диск — это не состояние кадра.
-    expect(localStorage.getItem("jar.grants.v1")).toContain("mic");
-
-    // Отзыв — сразу: галочка снята, запись говорит про отзыв.
-    fireEvent.click(screen.getByRole("button", { name: "Отозвать: микрофон" }));
-    await waitFor(() => expect(screen.getByText(/микрофон: отозван \d{4}-\d{2}-\d{2}/)).toBeTruthy());
-    // Галочка на экране есть только без локального движка; сам факт отзыва
-    // проверяем по записи — она и есть источник правды для канала.
-    expect(JSON.parse(localStorage.getItem("jar.grants.v1") ?? "{}").mic.revokedAt).toBeGreaterThan(0);
-    localStorage.removeItem("jar.grants.v1");
+  it("старое сохранённое согласие не включает системную речь в новом сеансе", () => {
+    localStorage.setItem("jar.grants.v1", JSON.stringify({ mic: { channel: "mic", at: 1, revokedAt: null } }));
+    const { unmount } = render(<Voice />);
+    const consent = screen.getByRole("checkbox", { name: /Разрешаю системное распознавание речи/ }) as HTMLInputElement;
+    expect(consent.checked).toBe(false);
+    fireEvent.click(consent);
+    expect(consent.checked).toBe(true);
+    unmount();
+    render(<Voice />);
+    expect((screen.getByRole("checkbox", { name: /Разрешаю системное распознавание речи/ }) as HTMLInputElement).checked).toBe(false);
   });
 
-  it("что уйдёт наружу видно глазами: адрес, тело, когда (шаг 167)", async () => {
-    // Дефект: «всё работает локально» было обещанием, которое негде было увидеть.
+  it("не выдаёт неполный статический список за все сетевые соединения", () => {
     render(<Voice onOpen={() => {}} />);
-    await waitFor(() => expect(screen.getByText("Что уйдёт наружу")).toBeTruthy());
-
-    // Сколько дверей и что на своей машине — числом.
-    expect(screen.getByText("наружу: 2 двери; на своём компьютере — 1")).toBeTruthy();
-    // Тело названо: у загрузки — ничего, кроме запроса файла.
-    expect(screen.getByText(/модель разговора \(.gguf\) → адрес задаёт ссылка/)).toBeTruthy();
-    expect(screen.getByText(/ничего, кроме запроса файла: ни фразы, ни истории/)).toBeTruthy();
-    // Локальный движок назван своим компьютером, а не «наружу».
-    expect(screen.getByText(/движок модели: запросы к llama-server → свой компьютер \(127\.0\.0\.1\)/)).toBeTruthy();
-    expect(screen.getByText(/до своего же компьютера/)).toBeTruthy();
+    expect(screen.getByText(/Полного списка всех сетевых соединений этот экран не показывает/)).toBeTruthy();
+    expect(screen.queryByText(/наружу: 2 двери/)).toBeNull();
+    expect(screen.queryByText(/ни фразы, ни истории, ни путей/)).toBeNull();
   });
 
-  it("список прав: что делаю и чего не делаю никогда — в одном месте (шаг 161)", async () => {
-    // Дефект: правила были верные, но разбросаны (policy.ts, реестр, refusal.ts),
-    // и ответ на «что ты вообще можешь» приходил по частям.
+  it("не выдаёт статические правила за общие гарантии выполнения", async () => {
     render(<Voice onOpen={() => {}} />);
     await waitFor(() => expect(screen.getByText(/реестр прочитан: 835 действий/)).toBeTruthy());
-    await waitFor(() =>
-      expect(screen.getByText("готово 626, в работе 198, не делаем никогда 11")).toBeTruthy(),
-    );
-
-    // Правила — строкой, и каждое называет место, где срабатывает.
-    expect(screen.getByText(/^не делаю: не двигаю деньги/)).toBeTruthy();
-    expect(screen.getByText(/не вхожу в учётные записи и не подписываю документы/)).toBeTruthy();
-
-    // «Никогда» — из настоящего реестра, с причиной и с тем, что вместо.
-    expect(screen.getByText(/^никогда: купить билет \(только навигатор\); вместо этого — /)).toBeTruthy();
-    expect(screen.getByText(/^никогда: оплатить счёт \(/)).toBeTruthy();
-    // И «вместо» — не стена, а навигатор до оплаты.
-    expect(screen.getAllByText(/доведу до оплаты и покажу сумму — платить будете вы/).length).toBe(4);
+    expect(screen.queryByText(/не выхожу за выбранные папки/)).toBeNull();
+    expect(screen.queryByText(/сеть есть только в загрузке модели/)).toBeNull();
+    expect(screen.queryByText(/вместо этого — доведу до оплаты/)).toBeNull();
   });
 
   it("не выдаёт противоречивый отчёт за успешное выполнение", async () => {
@@ -3148,23 +3090,11 @@ describe("локальное распознавание на экране", () =
     expect(screen.getByText("Собирается ли план")).toBeTruthy();
     expect(screen.getByText("план собирается целиком — можно выполнять")).toBeTruthy();
 
-    // Шаг 116: план правится полями со словами, а не JSON. Подпись — «Куда
-    // положить», а не `path`, и правка проверяется до запуска.
-    expect(screen.getByText("Поправить план")).toBeTruthy();
-    expect(screen.getByLabelText("1. Куда положить")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("1. Куда положить"), { target: { value: "Ерунда" } });
-    // Ошибка названа сразу: сломанное поле не ломает остальные.
-    await waitFor(() => expect(screen.getByText(/«Куда положить» — нужен полный путь/)).toBeTruthy());
-    fireEvent.change(screen.getByLabelText("1. Куда положить"), { target: { value: "E:\\Новое" } });
-    expect(screen.getByText(/«Куда положить» — было C:\\Users\\test\\backup.zip, стало E:\\Новое/)).toBeTruthy();
-    expect(screen.getByText(/правка меняет шаг — согласие по нему нужно дать заново/)).toBeTruthy();
-
-    // Шаг 117: согласие — на план целиком. Сначала его нет, потом оно в силе, а
-    // правка его снимает — с причиной, а не молча.
-    expect(screen.getByText("Согласие на план")).toBeTruthy();
-    expect(screen.getByText("согласия на план ещё нет — спрошу перед запуском")).toBeTruthy();
-    fireEvent.click(screen.getByText("Согласиться на план целиком"));
-    await waitFor(() => expect(screen.getByText("план не менялся — согласие в силе")).toBeTruthy());
+    // Нет второго неподключённого согласия и изменения без перепроверки ядра.
+    expect(screen.queryByText("Поправить план")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Применить правку" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Согласиться на план целиком" })).toBeNull();
+    expect(screen.getByText(/Чтобы изменить план, исправьте запрос/)).toBeTruthy();
   });
 
   // Шаг 122: замер лежит рядом с делом в журнале. Проверяем через **прямой**

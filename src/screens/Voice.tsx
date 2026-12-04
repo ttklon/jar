@@ -33,7 +33,6 @@ import {
   uiDump,
   uiPress,
   uiType,
-  auditTail,
 } from "../ipc";
 import type {
   CustomHand,
@@ -63,24 +62,9 @@ import type { Screen as WhatNowScreen } from "../lib/whatNowLive";
 import { WeekStatsCard } from "../components/WeekStatsCard";
 import { TrustCard } from "../components/TrustCard";
 import { firstOpenQuestion, phraseIsAnswer, questionField } from "../lib/answer";
-import { allows as grantAllows, book as grantBook, EMPTY as EMPTY_GRANTS, give as grantGive, load as loadGrants, onRevoke as grantOnRevoke, revoke as grantRevoke, save as saveGrants, type Book as GrantBook, type Channel as GrantChannel } from "../lib/grants";
-import { filled as permsFilled, sheet as permsSheet, summary as permsSummary } from "../lib/permissionsSheet";
-import { line as signatureLine } from "../lib/signature";
-import { executable as launchExecutable, line as launchLine, needsAsk as launchNeedsAsk, origin as launchOrigin } from "../lib/launchOrigin";
 import { fits as hintFits, hint as buildHint, MAX_TERMS, sayHint } from "../lib/dictHint";
 import { KNOWN } from "../lib/context";
-import { allow as netAllow, askBefore as netAskBefore, say as netSay } from "../lib/networkAllow";
-import {
-  exits as outboundExits,
-  happened as outboundHappened,
-  line as outboundLine,
-  summary as outboundSummary,
-  whenOffline,
-} from "../lib/outbound";
 import { answer as scriptAnswer, limits as scriptLimits, limitsLine as scriptLimitsLine } from "../lib/scriptRules";
-import { allow as folderAllow, allowWith as folderAllowWith, consentTo as folderConsentTo, NOTHING as NO_FOLDERS, say as folderSay, suggest as folderSuggest, type Consent as FolderConsent, type Limits as FolderLimits } from "../lib/folderLimit";
-import { blast as blastOf, fromParams as blastFromParams, kindOf as blastKindOf, line as blastLine, louder as blastLouder } from "../lib/blast";
-import { neverDones as rightsNever, countWords as rightsCount, RULES as rightsRules, type Row as RightsRow } from "../lib/rights";
 import { consentCanRun, consentPositions, isSpokenConsent, keepsPendingPlan } from "../lib/consent";
 import { installedEngine, isEngineDown } from "../lib/engineReady";
 import { followUpQuery, isFollowUp } from "../lib/followUp";
@@ -142,17 +126,7 @@ import {
 } from "../lib/loop";
 import { subscribeGlobalTalk } from "../lib/globalTalk";
 import { useVoice } from "../lib/useVoice";
-import {
-  describePlanParams,
-  gaps as previewGaps,
-  lines as previewLines,
-  riskOf,
-  riskWord as previewRiskWord,
-  safe as previewSafe,
-  scope as previewScope,
-  type Preview as PlanPreviewView,
-  type Step as PreviewStep,
-} from "../lib/planPreview";
+import { describePlanParams } from "../lib/planPreview";
 import { ActionList } from "../components/ActionList";
 import { clearDraft, readDraft, saveDraft } from "../lib/draft";
 import { STALL_LINE, STALL_MS, decide as firstWordsDecide, stallDelay } from "../lib/firstWords";
@@ -175,15 +149,6 @@ import { go as handGo, need as handNeed, question as handQuestion, type Option a
 import { apply as contextApply, gaps as contextGaps, parse as parseContext, say as sayContext, type Context as KeptContext } from "../lib/contextKeep";
 import { check as checkUnderstood, run as understoodRuns, say as sayUnderstood, where as whereUnderstood } from "../lib/notUnderstood";
 import {
-  allowed as consentAllowed,
-  check as consentCheck,
-  grant as consentGrant,
-  revoke as consentRevoke,
-  say as consentSay,
-  stale as consentStale,
-  type Granted as ConsentGranted,
-} from "../lib/consentStep";
-import {
   order as orderByDeps,
   say as sayOrder,
   type Node as DepNode,
@@ -194,18 +159,6 @@ import {
   say as sayRefuse,
   type Planned as RefusePlanned,
 } from "../lib/refuseAll";
-import {
-  change as editPlanChange,
-  fields as editPlanFields,
-  ready as editPlanReady,
-} from "../lib/editPlan";
-import {
-  diff as planDiff,
-  grant as planGrant,
-  holds as planHolds,
-  say as sayPlanConsent,
-  type Seen as PlanSeen,
-} from "../lib/planConsent";
 import {
   delta as segmentsDelta,
   lines as segmentLines,
@@ -626,25 +579,6 @@ type EngineStart =
 
 export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps) {
   const styles = useStyles();
-  // Шаг 130: «уходило ли уже что-то наружу». `null` — журнал не прочитан, и это
-  // отдельный ответ: пустой список и «ничего не было» — разные факты.
-  const [downloaded, setDownloaded] = useState<
-    readonly { subject: string; kind: string }[] | null
-  >(null);
-  useEffect(() => {
-    let alive = true;
-    void auditTail(50)
-      .then((events) => {
-        if (alive) setDownloaded(events.map((event) => ({ subject: event.subject, kind: event.kind })));
-      })
-      .catch(() => {
-        // Журнал не прочитался — «не видно», а не «ничего не было».
-        if (alive) setDownloaded(null);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
   // Шаг 26: то, что человек набрал или сказал, но не отправил, переживает
   // закрытие окна. Восстанавливаем при открытии экрана — один раз, лениво, чтобы
   // не читать хранилище на каждый рендер.
@@ -713,39 +647,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   const memorySaveQueue = useRef<Promise<void>>(Promise.resolve());
   const memorySavePendingRef = useRef(0);
   const aliveRef = useRef(true);
-  /**
-   * Шаги 168–169: согласия по каналам, отдельно и с датой. Книга читается при
-   * старте; галочка «системное распознавание» больше не просто состояние кадра —
-   * это согласие на микрофон с датой, и отзыв гасит канал немедленно.
-   */
-  const [grants, setGrants] = useState<GrantBook>(() => {
-    const store = globalThis.localStorage;
-    return store ? loadGrants(store) : EMPTY_GRANTS;
-  });
-  const grant = useCallback((channel: GrantChannel, now: number) => {
-    setGrants((current) => {
-      const next = grantGive(current, channel, now);
-      const store = globalThis.localStorage;
-      if (store) saveGrants(store, next);
-      return next;
-    });
-  }, []);
-  const unGrant = useCallback((channel: GrantChannel, now: number) => {
-    setGrants((current) => {
-      const next = grantRevoke(current, channel, now);
-      const store = globalThis.localStorage;
-      if (store) saveGrants(store, next);
-      return next;
-    });
-    // Шаг 169: отзыв **сразу** гасит канал, а не «после перезапуска». Иначе это
-    // формальность: согласие отозвано, а микрофон слушает.
-    stopSpeaking();
-    speak(grantOnRevoke(channel).said);
-  }, []);
-  const [systemSpeechConsent, setSystemSpeechConsent] = useState(() => {
-    const store = globalThis.localStorage;
-    return store ? grantAllows(loadGrants(store), "mic") : false;
-  });
+  // System speech consent is deliberately limited to this mounted session.
+  const [systemSpeechConsent, setSystemSpeechConsent] = useState(false);
   const [isolation, setIsolation] = useState<IsolationStatus | null>(null);
   /** Что перед человеком: спрашиваем в момент, когда он заговорил, а не один раз. */
   const [front, setFront] = useState<ForegroundWindow | null>(null);
@@ -759,21 +662,10 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   const [usedAround, setUsedAround] = useState<string | null>(null);
   const [draft, setDraft] = useState<PlanCheck | null>(null);
   const [approved, setApproved] = useState<number[]>([]);
-  // Шаг 102: согласие привязано к шагу **и его параметрам**. Правка после
-  // согласия — обход, и он закрыт: отпечаток изменился, согласие снято.
-  const [consents, setConsents] = useState<ConsentGranted[]>([]);
-  const [consentNote, setConsentNote] = useState<string | null>(null);
   // Шаг 109: у дела есть бюджет, и по нему — остановка с причиной. Три предела
   // названы числом: предел, который не назван, наступает неожиданно.
   const [runBudget] = useState<RunBudget>(defaultBudget);
   const [spent, setSpent] = useState(() => budgetNothing());
-  // Шаг 116: план правится **полями со словами**, а не JSON. Правки — до запуска,
-  // и каждая проверяется сразу.
-  const [planEdits, setPlanEdits] = useState<{ position: number; name: string; value: string }[]>([]);
-  const [editNote, setEditNote] = useState<string | null>(null);
-  // Шаг 117: согласие даётся на **план целиком** — состав, порядок, риск и
-  // параметры. Шаг 102 закрыл параметры, здесь — остальное.
-  const [planConsent, setPlanConsent] = useState<{ plan: PlanSeen[]; print: string; at: number } | null>(null);
   // Шаг 121: отрезки замера. «Отвечает 4 секунды» не говорит, что чинить, — здесь
   // видно каждый отрезок и самый долгий.
   const [segments, setSegments] = useState<Partial<Record<SegmentKind, number | null>>>({});
@@ -962,50 +854,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
    * Шаг 161: счёт прав и «никогда» — из того же снапшота, что и числа реестра.
    * Отдельный запрос был бы второй правдой: числа могли бы разойтись.
    */
-  const [rightsTally, setRightsTally] = useState<{ ready: number; planned: number; never: number; total: number } | null>(null);
-  const [rightsNeverList, setRightsNeverList] = useState<{ what: string; why: string; instead: string }[]>([]);
-  /**
-   * Шаг 163: что вернёт журнал отката — числом, а не «вернуть можно». Журнал
-   * пишет ядро; читаем его по кнопке, а не на каждом кадре: это чтение файла.
-   */
-  /**
-   * Шаг 179: один свод «что мне разрешено». Собирается **по кнопке**, а не на
-   * каждом кадре: `Date.now()` в рендере — это лишний повод перерисовать экран
-   * ради строки, которая меняется раз в день.
-   */
-  const [perms, setPerms] = useState<{ summary: string; rows: string[]; filled: boolean } | null>(null);
-  /**
-   * Шаг 164: выбранные папки — предел, за который шаг не выйдет. Хранится на
-   * диске: это выбор человека, а не состояние кадра. Пустой список — «ничего
-   * нельзя», а не «можно всё».
-   */
-  const [folders, setFolders] = useState<FolderLimits>(() => {
-    try {
-      const raw = globalThis.localStorage?.getItem("jar.folders");
-      if (!raw) return NO_FOLDERS;
-      const parsed = JSON.parse(raw) as { folders?: unknown; except?: unknown };
-      const list = Array.isArray(parsed.folders) ? parsed.folders.filter((item) => typeof item === "string") : [];
-      const except = Array.isArray(parsed.except) ? parsed.except.filter((item) => typeof item === "string") : [];
-      return { folders: list as string[], except: except as string[] };
-    } catch {
-      // Испорченное хранилище — «предела нет», а не «можно всё»: отказ безопаснее.
-      return NO_FOLDERS;
-    }
-  });
-  const [folderDraft, setFolderDraft] = useState("");
-  /**
-   * Шаг 171: согласие на работу **вне списка** — на одно дело и на час. Не
-   * сохраняется на диск намеренно: широкое согласие, пережившее перезапуск, —
-   * это уже не одноразовое разрешение, а новый предел.
-   */
-  const [outsideConsent, setOutsideConsent] = useState<FolderConsent | null>(null);
-  /**
-   * Ключ дела для согласия — **один** на все проверки шага 171. Раньше в одном
-   * месте стояла цель плана, в другом `"без цели"`, и согласие не находилось:
-   * экран говорил «нет» после нажатия «разрешить».
-   */
-  const deedKey = (draft?.plan?.goal ?? "").trim() || "без цели";
-  const [outsideBusy, setOutsideBusy] = useState(false);
   const [thinking, setThinking] = useState(false);
   humanWaitingRef.current = thinking;
 
@@ -1177,24 +1025,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           .then((hands) => {
             if (!alive) return;
             const version = `${snapshot.stats.actions}:${snapshot.stats.domains}:${hands}`;
-            // Шаг 161: список прав собирается из того же снапшота, что и числа:
-            // «никогда» — это статус в реестре, а не второй перечень обещаний.
-            const byStatus = snapshot.stats.byStatus;
-            const rows: RightsRow[] = snapshot.actions.map((action) => ({
-              id: action.id,
-              verb: action.verb,
-              object: action.object,
-              risk: action.risk,
-              status: action.status,
-              notes: action.notes,
-            }));
-            setRightsTally({
-              ready: byStatus.v1 ?? 0,
-              planned: (byStatus.v2 ?? 0) + (byStatus.later ?? 0),
-              never: byStatus.never ?? 0,
-              total: snapshot.stats.actions,
-            });
-            setRightsNeverList(rightsNever(rows));
             setRegistryCount({
               actions: snapshot.stats.actions,
               hands,
@@ -2296,22 +2126,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         setDraft(proposal);
         // Отрезок «план»: от поиска до готового черновика плана.
         setSegments((current) => ({ ...current, plan: Date.now() - startedAt }));
-        // Шаг 102: план мог измениться — пересчитываем согласия по отпечатку
-        // параметров. Снятые названы причиной, а не «снова подтвердите».
-        const proposed = proposal?.plan ?? null;
-        if (proposed !== null) {
-          // Шаг 102: согласие привязано к отпечатку параметров, поэтому новая
-          // проверка плана (план мог поправиться по ответам) не должна снимать
-          // согласие на шаги, которых правка не коснулась.
-          setConsents((current) => {
-            const verdict = consentCheck(current, proposed.steps);
-            const fresh = verdict.kept.filter((item) => !consentStale(item, Date.now()));
-            setConsentNote(
-              verdict.lost.length > 0 || fresh.length !== verdict.kept.length ? consentSay(verdict) : null,
-            );
-            return fresh;
-          });
-        }
         // Шаг 95: если под фразу подходит несколько разных шагов, молча выбрать
         // нельзя — спрашиваем одним коротким вопросом из того, что нашлось.
         {
@@ -4266,6 +4080,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         <section className={styles.draft}>
           <Text weight="semibold">{voice.draftTitle}</Text>
           <Text className={styles.note}>{`${voice.draftPreview}: ${draft.plan.goal}`}</Text>
+          <Text className={styles.note}>Ограничение по выбранным папкам не применяется: перед подтверждением проверьте все пути. Ядро отдельно проверяет политику и разрешения шагов.</Text>
           <ol className={styles.problems}>
             {draft.plan.steps.map((step, index) => (
               <li key={`${step.registry}-${index}`}>
@@ -4856,46 +4671,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </div>
       ) : null}
 
-      {/* Шаг 102: согласие — по шагу и по его параметрам. Правка после согласия
-          снимает его, и причина названа. */}
-      {draft?.plan ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Согласие по шагам</Text>
-          <Text className={styles.note} role="status" aria-live="polite">
-            {consentNote ?? consentSay(consentCheck(consents, draft.plan.steps))}
-          </Text>
-          {draft.plan.steps.map((step, index) => {
-            const ok = consentAllowed(consents, index, step.params);
-            return (
-              <Text key={`${step.registry}-${index}`} className={styles.note}>
-                // Параметры уже показаны выше; здесь важно только состояние
-                // согласия по этому шагу.
-                {`${ok ? "согласовано" : "не согласовано"}: шаг ${index + 1}`}
-                {" "}
-                <Button
-                  appearance="subtle"
-                  size="small"
-                  onClick={() => {
-                    // Отзыв по одному шагу: остальные остаются. Человек
-                    // передумал про один шаг, а не про весь план.
-                    if (ok) {
-                      setConsents((current) => consentRevoke(current, index));
-                      setApproved((current) => current.filter((position) => position !== index));
-                      setConsentNote(`согласие снято — шаг ${index + 1} отозван вами`);
-                    } else {
-                      setConsents((current) => consentGrant(current, index, step.params, Date.now()));
-                      setConsentNote(`согласовано: шаг ${index + 1} — параметры запомнены, правка снимает согласие`);
-                    }
-                  }}
-                >
-                  {ok ? "отозвать" : "согласиться"}
-                </Button>
-              </Text>
-            );
-          })}
-        </div>
-      ) : null}
-
       {/* Шаг 108: человек говорит «сделай то и то» — связка рук собирается из
           фразы, а не из конфига. Порядок — из зависимостей, дыры названы. */}
       {text.trim().length > 0 ? (
@@ -5016,190 +4791,12 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </div>
       ) : null}
 
-      {/* Шаг 113: необратимый шаг помечен до запуска и спрашивает сильнее.
-          Общее «выполнить всё» необратимое не покрывает. */}
       {draft?.plan ? (
         <div className={styles.section}>
           <Text className={styles.title}>Цена ошибки</Text>
-          {(() => {
-            const steps = draft.plan?.steps ?? [];
-            return (
-              <>
-                <Text className={styles.note}>Возможность отката этого плана не определена по уровню риска.</Text>
-                {steps.map((step, index) => {
-                  const gate = (draft.gates ?? []).find((item) => item.position === index + 1);
-                  // Шаг 162: объём до нажатия. Риск говорит «что может быть», смета —
-                  // «сколько именно»: «удалить 340 файлов» понятнее, чем «удалить папку».
-                  const kind = blastKindOf(step?.registry ?? "");
-                  const seen = blastFromParams(step?.params ?? {});
-                  const size = blastOf(kind, seen, seen === null ? "папку не удалось посмотреть до запуска" : "");
-                  const loud = blastLouder(size, seen?.files.length ?? 0, kind);
-                  // Шаг 164: путь из шага проверяется пределом **до** запуска. `..`
-                  // и соседняя папка с похожим именем — разные и обе вне предела.
-                  const paths = Object.entries(step?.params ?? {})
-                    .filter(([name]) => name === "path" || name === "from" || name === "to")
-                    .map(([, value]) => value);
-                  // С учётом согласия шага 171: путь, разрешённый на это дело, — не
-                  // отказ. Иначе человек разрешал бы, а экран продолжал говорить «нет».
-                  const folders_ = paths.map((value) => ({
-                    value,
-                    got: folderAllowWith(value, folders, outsideConsent, deedKey, Date.now()),
-                  }));
-                  // Показываем и отказ, и состоявшееся согласие: «разрешено на
-                  // это дело до 14:30» — это факт, который человек должен видеть,
-                  // а не помнить.
-                  const outside = folders_.filter(
-                    (item) => !item.got.ok || item.got.why.startsWith("разрешено на это дело"),
-                  );
-                  // Шаг 172: адреса проверяются по списку разрешённых — до запуска.
-                  // «Начинается с https» проверкой не было: `huggingface.co@evil.example`
-                  // тоже начинается с https.
-                  const links = Object.entries(step?.params ?? {})
-                    .filter(([name]) => name === "url" || name === "link" || name === "href")
-                    .map(([, value]) => ({ value, got: netAllow(value) }));
-                  const blocked = links.filter((item) => !item.got.ok);
-                  // Шаг 173: перед запуском программы видно, **что** запускается и
-                  // **откуда**. Путь говорит «где», а не «откуда»: `Program Files` и
-                  // `%TEMP%` в строке выглядят одинаково и означают разное.
-                  const launches = /запустить\|программ/.test(step?.registry ?? "")
-                    ? Object.entries(step?.params ?? {})
-                        .filter(([name]) => name === "path")
-                        .map(([, value]) => ({
-                          value,
-                          source: launchOrigin(value),
-                          ok: launchExecutable(value),
-                          ask: launchNeedsAsk(launchOrigin(value)),
-                          // Шаг 174: подписи и хеша у файла в параметрах нет — и это
-                          // надо назвать, а не промолчать: «не проверено» ≠ «чисто».
-                          sig: signatureLine("unknown", { actual: null, expected: null }),
-                        }))
-                    : [];
-                  const asks = blocked.map((item) => netAskBefore(item.value).said);
-                  return (
-                    <Text key={`danger-${index}`} className={styles.note}>
-                      {`${index + 1}. ${step.registry} · риск: ${gate?.risk ?? "неизвестен"}`}
-                      {step?.params ? ` · ${blastLine(size)}` : ""}
-                      {loud.loud ? ` · ${loud.why}` : ""}
-                      {outside.map((item) => (
-                        <span key={`outside-${item.value}`}>{` · ${folderSay(item.got)}`}</span>
-                      ))}
-                      {blocked.map((item) => (
-                        <span key={`blocked-${item.value}`}>{` · ${netSay(item.got)}`}</span>
-                      ))}
-                      {asks.map((said) => (
-                        <span key={`ask-${said}`}>{` · ${said}`}</span>
-                      ))}
-                      {launches.map((item) => (
-                        <span key={`launch-${item.value}`}>
-                          {` · ${launchLine(item.source)}${item.ask.ask ? ` · ${item.ask.why}` : ""}${
-                            item.ok.ok ? "" : ` · ${item.ok.said}`
-                          } · ${item.sig}`}
-                        </span>
-                      ))}
-                    </Text>
-                  );
-                })}
-              </>
-            );
-          })()}
+          <Text className={styles.note}>Возможность отката этого плана не определена по уровню риска.</Text>
         </div>
       ) : null}
-
-      {/* Шаг 164: предел папок. Выбранные папки — единственное, где шаг может
-          работать; всё остальное — отказ до запуска, а не вопрос «точно?». */}
-      <div className={styles.section}>
-        <Text className={styles.title}>Где можно работать</Text>
-        <Text className={styles.note}>
-          {folders.folders.length === 0
-            ? "папки не выбраны: предела нет, и это не разрешение — шаг не выйдет за выбранное"
-            : `выбрано папок: ${folders.folders.length} — ${folders.folders.join(", ")}`}
-        </Text>
-        {folders.except.length > 0 ? (
-          <Text className={styles.note}>{`исключения: ${folders.except.join(", ")}`}</Text>
-        ) : null}
-        <Input
-          aria-label="папка, где можно работать"
-          value={folderDraft}
-          onChange={(_, data) => setFolderDraft(data.value)}
-          placeholder="C:\\Фото"
-        />
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <Button
-            size="small"
-            onClick={() => {
-              const value = folderDraft.trim();
-              if (value.length === 0) return;
-              // Записываем как выбрано человеком: предел — его выбор, а не догадка.
-              const next: FolderLimits = { folders: [...new Set([...folders.folders, value])], except: folders.except };
-              setFolders(next);
-              globalThis.localStorage?.setItem("jar.folders", JSON.stringify(next));
-              setFolderDraft("");
-              speak(`добавил папку: ${value}`);
-            }}
-          >
-            Добавить папку
-          </Button>
-          {folders.folders.length > 0 ? (
-            <Button
-              size="small"
-              appearance="subtle"
-              onClick={() => {
-                const next: FolderLimits = { folders: [], except: folders.except };
-                setFolders(next);
-                globalThis.localStorage?.setItem("jar.folders", JSON.stringify(next));
-                speak("убрал все папки: работать негде, и это не разрешение");
-              }}
-            >
-              Убрать все
-            </Button>
-          ) : null}
-        </div>
-        {/*
-          Шаг 171: всё вне списка — только с явным согласием, и согласие это на
-          **одно дело** и на час. Оно не сохраняется: широкое разрешение,
-          пережившее перезапуск, — это уже новый предел, а не одноразовое слово.
-        */}
-        {(draft?.plan?.steps ?? []).some((step) =>
-          Object.entries(step.params ?? {}).some(
-            ([name, value]) =>
-              (name === "path" || name === "from" || name === "to") &&
-              !folderAllowWith(value, folders, outsideConsent, deedKey, Date.now()).ok,
-          ),
-        ) ? (
-          <Button
-            size="small"
-            appearance="subtle"
-            disabled={outsideBusy}
-            onClick={() => {
-              setOutsideConsent(folderConsentTo(deedKey, Date.now()));
-              setOutsideBusy(true);
-              speak(`разрешил на это дело, на час: ${deedKey}`);
-              setOutsideBusy(false);
-            }}
-          >
-            Разрешить на это дело (на час)
-          </Button>
-        ) : null}
-        {(draft?.plan?.steps ?? []).some((step) =>
-          Object.entries(step.params ?? {}).some(
-            ([name, value]) => (name === "path" || name === "from" || name === "to") && !folderAllow(value, folders).ok,
-          ),
-        ) ? (
-          <Text className={styles.note} role="status" aria-live="polite">
-            {(() => {
-              // Не «разрешить всё», а ближайшая папка из самого пути: предложение
-              // не может оказаться шире просьбы.
-              const first = (draft?.plan?.steps ?? [])
-                .flatMap((step) => Object.entries(step.params ?? {}))
-                .find(([name, value]) => (name === "path" || name === "from" || name === "to") && !folderAllow(value, folders).ok);
-              const near = first ? folderSuggest(first[1]) : null;
-              return near === null
-                ? "путь вне выбранных папок, и ближайшую папку не назвать — разрешите её сами, если это правда нужно"
-                : `путь вне выбранных папок; если это правда нужно, разрешите папку ${near}`;
-            })()}
-          </Text>
-        ) : null}
-      </div>
 
       <div className={styles.section}>
         <Text className={styles.title}>Откат за сессию</Text>
@@ -5248,134 +4845,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </div>
       ) : null}
 
-      {/* Шаг 116: план правится понятными полями, а не JSON. Правка проверяется
-          до запуска, и после неё нужно новое согласие (шаг 117). */}
-      {draft?.plan && (draft.plan.steps.length > 0) ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Поправить план</Text>
-          {(() => {
-            const applied = editPlanChange(draft.plan!.steps, planEdits);
-            const fields = editPlanFields(applied.steps);
-            return (
-              <>
-                <Text className={styles.note}>{"поля — словами: что это, а не имя параметра"}</Text>
-                {fields.map((field) => (
-                  <Text key={`edit-${field.position}-${field.name}`} className={styles.note}>
-                    {`${field.position + 1}. ${field.label}`}
-                    {" "}
-                    <Input
-                      aria-label={`${field.position + 1}. ${field.label}`}
-                      value={field.value}
-                      placeholder={field.hint}
-                      onChange={(_event, data) => {
-                        setPlanEdits((current) => [
-                          ...current.filter((edit) => !(edit.position === field.position && edit.name === field.name)),
-                          { position: field.position, name: field.name, value: data.value },
-                        ]);
-                      }}
-                    />
-                  </Text>
-                ))}
-                {applied.result.said.map((line) => (
-                  <Text key={`said-${line}`} className={styles.note} role="status" aria-live="polite">
-                    {line}
-                  </Text>
-                ))}
-                {applied.result.problems.map((problem) => (
-                  <Text key={`problem-${problem.position}-${problem.name}`} className={styles.note}>
-                    {problem.problem}
-                  </Text>
-                ))}
-                <Text className={styles.note}>
-                  {applied.result.consent
-                    ? "правка меняет шаг — согласие по нему нужно дать заново"
-                    : "правок нет — согласие остаётся в силе"}
-                </Text>
-                <Button
-                  appearance="subtle"
-                  size="small"
-                  onClick={() => {
-                    if (!editPlanReady(applied.result)) {
-                      setEditNote("правка не готова: сначала исправьте поле");
-                      return;
-                    }
-                    // Правка после согласия — **новое** согласие: плата за
-                    // удобство не может быть обходом согласия (шаг 117).
-                    setConsents([]);
-                    setApproved([]);
-                    setDraft((current) =>
-                      current === null
-                        ? current
-                        : {
-                            ...current,
-                            plan:
-                              current.plan === null
-                                ? null
-                                : {
-                                    ...current.plan,
-                                    steps: current.plan.steps.map((step, index) => ({
-                                      ...step,
-                                      params: applied.steps[index]?.params ?? step.params,
-                                    })),
-                                  },
-                          },
-                    );
-                    setEditNote(`план поправлен: ${applied.result.said.join("; ")}`);
-                    speak("план поправлен — согласие нужно заново");
-                  }}
-                >
-                  Применить правку
-                </Button>
-                {editNote !== null ? (
-                  <Text className={styles.note} role="status" aria-live="polite">
-                    {editNote}
-                  </Text>
-                ) : null}
-              </>
-            );
-          })()}
-        </div>
-      ) : null}
-
-      {/* Шаг 117: согласие — на план целиком. Добавили шаг, переставили шаги,
-          сменился риск — согласие заново, и причина названа. */}
       {draft?.plan ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Согласие на план</Text>
-          {(() => {
-            const seen: PlanSeen[] = (draft.plan?.steps ?? []).map((step, index) => ({
-              tool: step.registry,
-              params: step.params ?? {},
-              risk: (draft.gates ?? []).find((gate) => gate.position === index + 1)?.risk ?? "read",
-            }));
-            // Сравниваем с **тем** планом, на который дали согласие, а не с
-            // отпечатком: отпечаток говорит «изменилось», но не «что именно».
-            const holdsNow = planConsent !== null && planHolds(planConsent, seen);
-            const change = planDiff(planConsent?.plan ?? [], seen);
-            return (
-              <>
-                <Text className={styles.note} role="status" aria-live="polite">
-                  {planConsent === null
-                    ? "согласия на план ещё нет — спрошу перед запуском"
-                    : holdsNow
-                      ? sayPlanConsent({ changed: false, why: [], worse: false })
-                      : sayPlanConsent(change)}
-                </Text>
-                <Button
-                  appearance="subtle"
-                  size="small"
-                  onClick={() => {
-                    const saved = planGrant(seen, Date.now());
-                    setPlanConsent({ plan: seen, ...saved });
-                    speak("согласие на план записано — любое изменение потребует нового");
-                  }}
-                >
-                  Согласиться на план целиком
-                </Button>
-              </>
-            );
-          })()}
-        </div>
+        <Text className={styles.note}>Чтобы изменить план, исправьте запрос и отправьте его заново. Новые параметры требуют новой проверки и согласия.</Text>
       ) : null}
 
       {/* Шаг 121: замер по отрезкам — фраза, текст, план, первый токен, первый
@@ -5628,82 +5099,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       ) : null}
       {/* Шаг 127: частый вопрос отвечается из реестра, без модели — и сказано,
           откуда ответ. Это не про задержку и не про отрезки: отдельное место. */}
-
-      {/*
-        Шаги 168–169: согласие отдельно по каналам, с датой, и отзыв, который
-        действует сразу. «По умолчанию» здесь значит «не разрешено»: согласие по
-        умолчанию — не согласие.
-      */}
-      {/*
-        Шаг 179: граница прав была разрезана на пять мест — согласия, папки, хосты,
-        режим «без меня», «чего не делаю». Человек складывал ответ в голове и
-        терял половину. Кнопка собирает всё в один свод: разрешено / ждёт слова /
-        запрещено / нет вовсе.
-      */}
-
-
-
-
-      {/*
-        Шаг 167: «что уйдёт наружу» — наблюдаемое свойство, а не обещание.
-        Единственная дверь в сеть — загрузка модели; локальный движок назван
-        отдельно, потому что `127.0.0.1` — это свой же компьютер, и путать его с
-        интернетом значит и пугать зря, и прятать настоящее.
-      */}
-
-
-      {/* Шаг 161: один список прав. «Что умею» и «чего не делаю никогда» — в одном
-          месте и из одного снапшота реестра: второй перечень можно забыть обновить,
-          и он разойдётся с тем, что правда. */}
-
-      {/* Шаг 101: до запуска видно цель, шаги, риск и что изменится. Подробности
-          за кнопкой не читают: согласие дают на то, что видно при нажатии. */}
-      {draft?.plan ? (() => {
-        const steps: PreviewStep[] = draft.plan.steps.map((step, index) => {
-          const gate = (draft.gates ?? []).find((item) => item.position === index);
-          return {
-            what: step.why ?? step.registry,
-            // Что изменит шаг — словами действия, а не параметрами: параметры
-            // уже показаны выше, и второй раз они читаются как другой факт.
-            changes: step.why ?? "изменит файлы по параметрам шага",
-            risk: riskOf(gate?.risk ?? "read"),
-            // Отмена не возвращает уже сделанное: это другой факт, чем риск.
-            undoable: gate?.risk === "read" || gate?.risk === "write-local",
-          };
-        });
-        const view: PlanPreviewView = { goal: draft.plan.goal, steps };
-        return (
-          <div className={styles.section}>
-            <Text className={styles.title}>Что будет сделано</Text>
-            {previewLines(view).map((line) => (
-              <Text key={line} className={styles.note} role={previewSafe(view) ? "status" : "alert"} aria-live="polite">
-                {line}
-              </Text>
-            ))}
-            <Text className={styles.note}>
-              {previewScope(steps.length, draft.plan.goal)}
-            </Text>
-            {previewGaps(view).length > 0 ? (
-              <Text className={styles.note}>
-                не названо: {previewGaps(view).join(", ")} — спрошу до запуска
-              </Text>
-            ) : null}
-            {previewSafe(view) ? null : (
-              <Text className={styles.note}>
-                риск: {previewRiskWord(view.steps.reduce((high, item) => (high === "read" ? item.risk : high), "read" as PreviewStep["risk"]))} — согласие на слепой запуск это не согласие
-              </Text>
-            )}
-          </div>
-        );
-      })() : null}
-
-      {/* Шаг 95: две разные руки — один короткий вопрос из того, что нашлось.
-          Вариант меню — не вопрос, а отказ; десять вариантов — меню, а не выбор. */}
-
-
-      {/* Шаг 94: «снеси всё нафиг» — то же намерение, что «снеси всё». Названа
-          цена, а не мораль о шутках. */}
-
 
       {/* Шаг 93: человек говорит своими словами — «почисти», «убери мусор»;
           реестр знать не обязан. */}
@@ -6407,135 +5802,10 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       </div>
 
       <div className={styles.section}>
-        <Text className={styles.title}>Что мне разрешено</Text>
-        <Button
-          size="small"
-          appearance="subtle"
-          onClick={() => {
-            const now = Date.now();
-            const grantsNow = [
-              { channel: "mic", title: "микрофон", at: grants.mic.at, revokedAt: grants.mic.revokedAt },
-              { channel: "net", title: "сеть", at: grants.net.at, revokedAt: grants.net.revokedAt },
-              { channel: "files", title: "файлы", at: grants.files.at, revokedAt: grants.files.revokedAt },
-            ];
-            const rows = permsSheet({
-              grants: grantsNow,
-              folders: { allow: folders.folders, except: folders.except },
-              // Список по умолчанию — тот же, что пускает `networkAllow`.
-              hosts: ["huggingface.co"],
-              deed: outsideConsent === null ? null : { key: outsideConsent.key, until: outsideConsent.until },
-              never: rightsNeverList.map((item) => ({ what: item.what, proof: item.instead })),
-              now,
-            });
-            setPerms({
-              summary: permsSummary(rows),
-              rows: rows.map((row) => `${row.group}: ${row.what} — ${row.detail}`),
-              filled: permsFilled(rows),
-            });
-          }}
-        >
-          Покажи, что мне разрешено
-        </Button>
-        {perms !== null ? (
-          <>
-            <Text className={styles.note} role="status" aria-live="polite">
-              {perms.filled
-                ? perms.summary
-                : "свод не собрался: показать «ничего не разрешено» вместо ответа значило бы соврать"}
-            </Text>
-            {perms.filled
-              ? perms.rows.map((said) => (
-                  <Text key={said} className={styles.note}>
-                    {`· ${said}`}
-                  </Text>
-                ))
-              : null}
-          </>
-        ) : null}
-      </div>
-
-      <div className={styles.section}>
-        <Text className={styles.title}>Согласия</Text>
-        <Text className={styles.note} role="status" aria-live="polite">
-          {grantBook(grants, Date.now())
-            .map((line) => line.said)
-            .join(" · ")}
-        </Text>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {(["mic", "net", "files"] as GrantChannel[]).map((channel) => (
-            <Button
-              key={`grant-${channel}`}
-              size="small"
-              appearance={grantAllows(grants, channel) ? "subtle" : "primary"}
-              onClick={() => {
-                const now = Date.now();
-                if (grantAllows(grants, channel)) {
-                  unGrant(channel, now);
-                  if (channel === "mic") setSystemSpeechConsent(false);
-                } else {
-                  grant(channel, now);
-                  if (channel === "mic") setSystemSpeechConsent(true);
-                }
-              }}
-            >
-              {`${grantAllows(grants, channel) ? "Отозвать" : "Разрешить"}: ${channel === "mic" ? "микрофон" : channel === "net" ? "сеть" : "файлы"}`}
-            </Button>
-          ))}
-        </div>
-      </div>
-
-      <div className={styles.section}>
-        <Text className={styles.title}>Что уйдёт наружу</Text>
-        <Text className={styles.note} role="status" aria-live="polite">
-          {outboundSummary(outboundExits())}
-        </Text>
-        {outboundExits().map((exit) => (
-          <Text key={`exit-${exit.what}`} className={styles.note}>
-            {outboundLine(exit)}
-          </Text>
-        ))}
-        {/*
-          Шаг 130: список отвечает «что может уйти», и не отвечает на два
-          вопроса, которые человек задаёт сразу за ним: «а если сеть выключена» и
-          «а уходило ли уже». Первое проверяется фильтром по тому же списку —
-          выключенная сеть обязана дать пусто, иначе «выключено» не выключено.
-          Второе — по журналу: «пусто» и «ничего не было» разные факты, и второе
-          нельзя утверждать без проверки.
-        */}
-        <Text className={styles.note} role="status" aria-live="polite">
-          {(() => {
-            const offline = whenOffline(outboundExits());
-            return offline.length === 0
-              ? "при выключенной сети наружу не уйдёт ничего: обе двери — только по нажатию «Скачать», и без сети они закрыты"
-              : `при выключенной сети всё равно уйдёт: ${offline.map((exit) => exit.what).join(", ")} — это не загрузка, и выключать сеть ради него бесполезно`;
-          })()}
-        </Text>
+        <Text className={styles.title}>Сеть и приватность</Text>
         <Text className={styles.note}>
-          {downloaded === null
-            ? "уходило ли уже что-то наружу — отсюда не видно: журнал загрузок не прочитан"
-            : outboundHappened(downloaded)}
+          Системное распознавание может передавать звук или текст через интернет. Загрузка компонентов, работа с ссылками и сторонние приложения тоже могут использовать сеть. Полного списка всех сетевых соединений этот экран не показывает.
         </Text>
-      </div>
-
-      <div className={styles.section}>
-        <Text className={styles.title}>Что делаю и чего не делаю никогда</Text>
-        {rightsTally === null ? (
-          <Text className={styles.note}>реестр ещё не прочитан: список прав появится по нему</Text>
-        ) : (
-          <Text className={styles.note} role="status" aria-live="polite">
-            {rightsCount(rightsTally)}
-          </Text>
-        )}
-        {rightsRules.map((rule) => (
-          <Text key={`right-${rule.what}`} className={styles.note}>
-            {`не делаю: ${rule.what} — ${rule.proof}`}
-          </Text>
-        ))}
-        {rightsNeverList.map((item) => (
-          <Text key={`never-${item.what}`} className={styles.note}>
-            {`никогда: ${item.what} (${item.why}); вместо этого — ${item.instead}`}
-          </Text>
-        ))}
       </div>
 
       <div className={styles.section}>

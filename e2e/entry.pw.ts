@@ -85,6 +85,9 @@ test("ответ ядра виден без раскрытия деталей; �
   const field = page.getByRole("textbox", { name: "Услышал" });
   await field.fill("покажи тестовый отчёт");
   await field.press("Enter");
+  await expect(page.getByText(/Ограничение по выбранным папкам не применяется/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Выполнить", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Согласиться на план целиком" })).toHaveCount(0);
   await page.getByLabel("разрешить шаг 1").check();
   await page.getByRole("button", { name: "Выполнить", exact: true }).click();
   await expect(page.getByText(/Шаг 1: test\|проверить\|место.*свободно 12 ГБ/)).toBeVisible();
