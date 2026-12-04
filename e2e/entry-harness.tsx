@@ -14,7 +14,7 @@ localStorage.setItem("zshelper.welcome.seen", "1");
 
 const actions: unknown[] = [];
 
-mockIPC((command) => {
+mockIPC((command, args) => {
   switch (command) {
     case "plugin:event|listen":
     case "plugin:event|unlisten":
@@ -108,6 +108,25 @@ mockIPC((command) => {
       return undefined;
     case "voice_tray_status":
       return { hotkey: "Ctrl+Alt+Space", listening: false, note: "тест" };
+    case "plan_for":
+      document.documentElement.dataset.lastPlanQuery = String((args as { query?: string })?.query ?? "");
+      return [];
+    case "draft_plan": {
+      const query = String((args as { query?: string })?.query ?? "");
+      if (query !== "покажи тестовый отчёт") return null;
+      return {
+        plan: { goal: query, steps: [{ registry: "test|проверить|место", params: {} }] },
+        problems: [], questions: [],
+        gates: [{ position: 1, registry: "test|проверить|место", decision: "confirm", risk: "read", wants_approval: true }],
+      };
+    }
+    case "run_plan":
+      return { goal: "покажи тестовый отчёт", steps: [{ position: 1, registry: "test|проверить|место", status: "ok", reason: "свободно 12 ГБ", evidence: "count", duration_ms: 1 }], stopped: null, run_id: 1, sight: null };
+    case "undo_report":
+      return { session: "тест", steps: [], note: "журнал текущей сессии" };
+    case "undo_apply":
+      document.documentElement.dataset.undoCalled = "yes";
+      return { session: "тест", undone: 0, refused: [] };
     case "plan_checkpoint":
       return null;
     case "list_models":

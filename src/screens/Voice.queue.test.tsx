@@ -154,6 +154,19 @@ function addToQueue(phrase: string) {
 }
 
 describe("очередь дел на экране", () => {
+  it("отложенная и отрицательная просьбы в очереди не запускаются", async () => {
+    vi.mocked(draftPlan).mockResolvedValue(safePlan as never);
+    render(<Voice onOpen={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
+    addToQueue("проверь место завтра");
+    addToQueue("не открывай папку");
+    fireEvent.click(screen.getByText("Работать без меня"));
+    await waitFor(() => expect(screen.getByText(/запрос не запланирован/i)).toBeTruthy());
+    expect(screen.getByText(/не могу надёжно учесть отрицание/i)).toBeTruthy();
+    expect(draftPlan).not.toHaveBeenCalled();
+    expect(runPlan).not.toHaveBeenCalled();
+  });
+
   it("человек отошёл — очередь идёт сама: простое исполняет, на требующем слова встаёт", async () => {
     vi.mocked(draftPlan).mockResolvedValueOnce(safePlan as never).mockResolvedValueOnce(needsWord as never);
     vi.mocked(runPlan).mockResolvedValue({

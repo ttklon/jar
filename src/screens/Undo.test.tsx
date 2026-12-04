@@ -105,6 +105,19 @@ describe("карточка отката", () => {
     expect(await screen.findByText("откачено дел: 1")).toBeTruthy();
   });
 
+  it("после ошибки применения не разрешает повторять по устаревшему списку", async () => {
+    vi.mocked(undoReport).mockResolvedValue(preview());
+    vi.mocked(undoApply).mockRejectedValue(new Error("результат неизвестен"));
+    render(<UndoCard />);
+    expect(await screen.findByText(/всей текущей сессии, не отдельной задачи/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Откатить дел: 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Точно откатить?" }));
+    await screen.findByText(/откат не подтвердился: результат неизвестен.*Изменения могли произойти/);
+    expect(screen.queryByRole("button", { name: "Точно откатить?" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Откатить дел/ })).toBeNull();
+    expect(undoApply).toHaveBeenCalledTimes(1);
+  });
+
   it("«не надо» отменяет взвод и ничего не делает", async () => {
     vi.mocked(undoReport).mockResolvedValue(preview());
 
@@ -137,12 +150,12 @@ describe("карточка отката", () => {
     expect(screen.queryByRole("button", { name: /Откатить дел/ })).toBeNull();
   });
 
-  it("пустая сессия говорит «откатывать нечего», а не показывает пустой список", async () => {
+  it("пустой снимок журнала назван снимком, а не доказательством отсутствия действий", async () => {
     vi.mocked(undoReport).mockResolvedValue(preview({ steps: [] }));
 
     render(<UndoCard />);
 
-    await waitFor(() => expect(screen.getByText(/откатывать нечего/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/в снимке журнала нет записей этой сессии/)).toBeTruthy());
     expect(screen.queryByRole("button", { name: /Откатить дел/ })).toBeNull();
   });
 

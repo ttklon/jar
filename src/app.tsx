@@ -117,6 +117,7 @@ const useStyles = makeStyles({
     display: "grid",
     gridTemplateColumns: "236px 1fr",
     height: "100vh",
+    minHeight: 0,
     backgroundColor: tokens.colorNeutralBackground1,
     color: tokens.colorNeutralForeground1,
     fontFamily: tokens.fontFamilyBase,
@@ -128,9 +129,15 @@ const useStyles = makeStyles({
     padding: "20px 14px",
     borderRight: `1px solid ${tokens.colorNeutralStroke2}`,
     backgroundColor: tokens.colorNeutralBackground2,
-    overflow: "hidden",
+    overflowY: "auto",
+    minHeight: 0,
   },
-  brand: { display: "flex", flexDirection: "column", gap: "2px", padding: "0 8px" },
+  workspace: { display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, overflow: "hidden" },
+  brand: { display: "flex", flexDirection: "column", gap: "4px", padding: "8px 10px 12px" },
+  brandMark: { display: "grid", placeItems: "center", width: "38px", height: "38px", borderRadius: "12px", backgroundColor: tokens.colorBrandBackground, color: tokens.colorNeutralForegroundOnBrand, fontSize: "19px", fontWeight: 700, marginBottom: "10px" },
+  navMore: { marginTop: "14px", color: tokens.colorNeutralForeground2 },
+  navSummary: { cursor: "pointer", padding: "10px", fontSize: tokens.fontSizeBase200, fontWeight: tokens.fontWeightSemibold },
+  navMoreItems: { display: "flex", flexDirection: "column", gap: "4px" },
   paletteList: { listStyle: "none", margin: "10px 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "2px" },
   // Подпись «экран / настройка / возможность». Мелкая и тихая: она отвечает
   // на вопрос «куда я иду», но не спорит с названием за внимание.
@@ -162,7 +169,7 @@ const useStyles = makeStyles({
     color: tokens.colorNeutralForeground3,
     fontSize: tokens.fontSizeBase200,
   },
-  brandName: { fontSize: "19px", fontWeight: tokens.fontWeightSemibold, letterSpacing: "-0.2px" },
+  brandName: { fontSize: "19px", fontWeight: tokens.fontWeightSemibold, letterSpacing: "-0.4px" },
   tagline: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
   nav: { display: "flex", flexDirection: "column", gap: "4px" },
   navItem: {
@@ -203,7 +210,7 @@ const useStyles = makeStyles({
     fontSize: tokens.fontSizeBase100,
     lineHeight: tokens.lineHeightBase200,
   },
-  main: { overflowY: "auto", padding: "30px 36px 60px" },
+  main: { flex: 1, minHeight: 0, minWidth: 0, overflowY: "auto", padding: "28px 40px 64px" },
   center: {
     display: "flex",
     alignItems: "center",
@@ -216,9 +223,9 @@ const useStyles = makeStyles({
   // Поле единого входа: над содержимым, во всю ширину, но не во всю высоту —
   // это вход, а не экран. Высота 44 px: та же мера, что у кнопок (шаг 196).
   entry: {
-    gridColumn: "2",
     display: "flex",
-    padding: "10px 20px 0",
+    flexShrink: 0,
+    padding: "14px 24px 0",
   },
   entryField: { width: "100%", minHeight: "44px" },
 });
@@ -565,6 +572,23 @@ export function App() {
   }, []);
 
   const source = isTauri() ? t.dataSource.core : t.dataSource.dev;
+  const primaryNav: readonly Screen[] = ["voice", "journal", "catalog", "settings"];
+  const navButton = (item: (typeof NAV)[number]) => (
+    <button
+      key={item.id}
+      type="button"
+      className={mergeClasses(styles.navItem, screen === item.id && styles.navItemActive)}
+      onClick={() => {
+        if (welcome) { markWelcomeSeen(); setWelcome(false); }
+        setScreen(item.id);
+      }}
+      style={{ minHeight: `${target.control}px` }}
+      aria-current={screen === item.id && !welcome ? "page" : undefined}
+    >
+      {item.icon}
+      {item.label}
+    </button>
+  );
 
   return (
     <FluentProvider theme={dark ? webDarkTheme : webLightTheme} style={{ height: "100vh" }}>
@@ -600,9 +624,10 @@ export function App() {
               : undefined
           }
         >
-          <div className={styles.brand}>
+          <div className={styles.brand} style={layout.narrow ? { flexDirection: "row", alignItems: "center", padding: "0", gap: "10px" } : undefined}>
+            <span className={styles.brandMark} style={layout.narrow ? { width: "30px", height: "30px", marginBottom: 0, fontSize: "16px" } : undefined} aria-hidden="true">Z</span>
             <span className={styles.brandName}>{t.appName}</span>
-            <span className={styles.tagline}>{t.appTagline}</span>
+            {layout.narrow ? null : <span className={styles.tagline}>{t.appTagline}</span>}
           </div>
 
           <nav
@@ -618,7 +643,7 @@ export function App() {
               if (!keys.includes(event.key)) return;
               const buttons = Array.from(
                 (event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>("button"),
-              );
+              ).filter((button) => !button.closest("details:not([open])"));
               if (buttons.length === 0) return;
               const at = buttons.findIndex((button) => button === document.activeElement);
               const forward = event.key === "ArrowDown" || event.key === "ArrowRight";
@@ -641,20 +666,13 @@ export function App() {
                 : undefined
             }
           >
-            {NAV.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={mergeClasses(styles.navItem, screen === item.id && styles.navItemActive)}
-                onClick={() => setScreen(item.id)}
-                // Палец попадает в пункт, а не мимо: высота идёт от указателя.
-                style={{ minHeight: `${target.control}px` }}
-                aria-current={screen === item.id ? "page" : undefined}
-              >
-                {item.icon}
-                {item.label}
-              </button>
-            ))}
+            {NAV.filter((item) => primaryNav.includes(item.id)).map(navButton)}
+            <details className={styles.navMore} open={!primaryNav.includes(screen) ? true : undefined}>
+              <summary className={styles.navSummary}>Все разделы</summary>
+              <div className={styles.navMoreItems}>
+                {NAV.filter((item) => !primaryNav.includes(item.id)).map(navButton)}
+              </div>
+            </details>
           </nav>
 
           {layout.narrow ? null : <div className={styles.paletteHint}>{t.paletteHint}</div>}
@@ -663,7 +681,7 @@ export function App() {
               она съедает высоту экрана и выталкивает подпись за край. */}
           {layout.narrow ? null : <div className={styles.spacer} />}
 
-          <div className={styles.sourceBox}>
+          {layout.narrow ? <details className={styles.sourceBox}><summary>Состояние и безопасность</summary><PauseSwitch /><span>{source}</span>{localeNotice() ? <span>{localeNotice()}</span> : null}</details> : <div className={styles.sourceBox}>
             <span>
               {snapshot ? `${snapshot.stats.actions} ${t.statActions}` : "—"} ·{" "}
               {snapshot ? snapshot.stats.domains : "—"} {t.statDomains}
@@ -678,9 +696,11 @@ export function App() {
                 приложению. Одна строка — и причина названа. */}
             {localeNotice() ? <span>{localeNotice()}</span> : null}
             <span>v{APP_VERSION}</span>
-          </div>
+            <details><summary>Остановка и безопасность</summary><PauseSwitch /></details>
+          </div>}
         </aside>
 
+        <div className={styles.workspace}>
           {/*
             Шаг 33: загрузка видна с любого экрана. Стоит в `main`, а не в
             карточке готовности: карточка живёт на знакомстве, и ушедший в
@@ -696,6 +716,7 @@ export function App() {
         */}
         <form
           className={styles.entry}
+          style={screen === "voice" || welcome ? { display: "none" } : undefined}
           onSubmit={(event) => {
             event.preventDefault();
             const outcome = readEntry(NAV_COMMANDS, entry);
@@ -733,8 +754,6 @@ export function App() {
           )}
           {/* Показываем записи из выборки; отсутствие человека и факт прочтения неизвестны. */}
           {readState === "ready" ? <RecentHistory runs={history} /> : null}
-          {/* Общая пауза отключена до реализации безопасной остановки. */}
-          <PauseSwitch />
           {!error && snapshot && !welcome ? (
             <div
               style={{ display: screen === "voice" ? "contents" : "none" }}
@@ -837,6 +856,7 @@ export function App() {
             </Suspense>
           )}
         </main>
+        </div>
       </div>
 
       {/*

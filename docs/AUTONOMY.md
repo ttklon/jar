@@ -17,17 +17,17 @@
 опасны: чтение статуса нужно, иначе экран пустой. Опасным было бы **писать**
 или **ходить в сеть** из такого эффекта — и вот этого здесь быть не должно.
 
-* `src/app.tsx:295` — useEffect(() => {
-* `src/app.tsx:311` — useEffect(() => {
-* `src/app.tsx:333` — useEffect(() => {
-* `src/app.tsx:349` — useEffect(() => {
-* `src/app.tsx:375` — useEffect(() => {
-* `src/app.tsx:472` — useEffect(() => {
-* `src/app.tsx:492` — useEffect(() => {
-* `src/app.tsx:513` — useEffect(() => {
-* `src/app.tsx:539` — useEffect(() => {
+* `src/app.tsx:302` — useEffect(() => {
+* `src/app.tsx:318` — useEffect(() => {
+* `src/app.tsx:340` — useEffect(() => {
+* `src/app.tsx:356` — useEffect(() => {
+* `src/app.tsx:382` — useEffect(() => {
+* `src/app.tsx:479` — useEffect(() => {
+* `src/app.tsx:499` — useEffect(() => {
+* `src/app.tsx:520` — useEffect(() => {
 * `src/app.tsx:546` — useEffect(() => {
 * `src/app.tsx:553` — useEffect(() => {
+* `src/app.tsx:560` — useEffect(() => {
 * `src/screens/Apps.tsx:25` — useEffect(() => {
 * `src/screens/Ask.tsx:168` — useEffect(() => {
 * `src/screens/DataPlaces.tsx:53` — useEffect(() => {
@@ -43,34 +43,34 @@
 * `src/screens/Settings.tsx:91` — useEffect(() => {
 * `src/screens/StateRoute.tsx:37` — useEffect(() => {
 * `src/screens/StateRoute.tsx:78` — useEffect(() => {
-* `src/screens/Undo.tsx:68` — useEffect(load, [load]);
-* `src/screens/Voice.tsx:686` — useEffect(() => {
-* `src/screens/Voice.tsx:717` — useEffect(() => {
-* `src/screens/Voice.tsx:1080` — useEffect(() => {
-* `src/screens/Voice.tsx:1159` — useEffect(() => {
-* `src/screens/Voice.tsx:1163` — useEffect(
+* `src/screens/Undo.tsx:72` — useEffect(load, [load]);
+* `src/screens/Voice.tsx:634` — useEffect(() => {
+* `src/screens/Voice.tsx:665` — useEffect(() => {
+* `src/screens/Voice.tsx:1018` — useEffect(() => {
+* `src/screens/Voice.tsx:1098` — useEffect(() => {
+* `src/screens/Voice.tsx:1102` — useEffect(
+* `src/screens/Voice.tsx:1166` — useEffect(() => {
 * `src/screens/Voice.tsx:1227` — useEffect(() => {
-* `src/screens/Voice.tsx:1288` — useEffect(() => {
-* `src/screens/Voice.tsx:1968` — useEffect(() => {
-* `src/screens/Voice.tsx:1984` — useEffect(() => {
-* `src/screens/Voice.tsx:2592` — useEffect(() => {
-* `src/screens/Voice.tsx:2647` — useEffect(() => {
-* `src/screens/Voice.tsx:2657` — useEffect(() => {
-* `src/screens/Voice.tsx:2679` — useEffect(() => {
-* `src/screens/Voice.tsx:2885` — useEffect(() => {
-* `src/screens/Voice.tsx:2911` — useEffect(() => {
-* `src/screens/Voice.tsx:2947` — useEffect(() => {
-* `src/screens/Voice.tsx:2955` — useEffect(() => {
-* `src/screens/Voice.tsx:2962` — useEffect(() => {
-* `src/screens/Voice.tsx:2987` — useEffect(() => {
-* `src/screens/Voice.tsx:3002` — useEffect(() => {
-* `src/screens/Voice.tsx:3028` — useEffect(() => {
-* `src/screens/Voice.tsx:3096` — useEffect(() => {
-* `src/screens/Voice.tsx:3102` — useEffect(() => {
-* `src/screens/Voice.tsx:3116` — useEffect(() => {
-* `src/screens/Voice.tsx:3377` — useEffect(() => {
-* `src/screens/Voice.tsx:3412` — useEffect(
-* `src/screens/Voice.tsx:3514` — useEffect(() => {
+* `src/screens/Voice.tsx:1918` — useEffect(() => {
+* `src/screens/Voice.tsx:1934` — useEffect(() => {
+* `src/screens/Voice.tsx:2553` — useEffect(() => {
+* `src/screens/Voice.tsx:2608` — useEffect(() => {
+* `src/screens/Voice.tsx:2618` — useEffect(() => {
+* `src/screens/Voice.tsx:2640` — useEffect(() => {
+* `src/screens/Voice.tsx:2831` — useEffect(() => {
+* `src/screens/Voice.tsx:2857` — useEffect(() => {
+* `src/screens/Voice.tsx:2893` — useEffect(() => {
+* `src/screens/Voice.tsx:2901` — useEffect(() => {
+* `src/screens/Voice.tsx:2908` — useEffect(() => {
+* `src/screens/Voice.tsx:2933` — useEffect(() => {
+* `src/screens/Voice.tsx:2948` — useEffect(() => {
+* `src/screens/Voice.tsx:2974` — useEffect(() => {
+* `src/screens/Voice.tsx:3042` — useEffect(() => {
+* `src/screens/Voice.tsx:3048` — useEffect(() => {
+* `src/screens/Voice.tsx:3062` — useEffect(() => {
+* `src/screens/Voice.tsx:3332` — useEffect(() => {
+* `src/screens/Voice.tsx:3367` — useEffect(
+* `src/screens/Voice.tsx:3469` — useEffect(() => {
 * `src/components/DownloadBar.tsx:73` — useEffect(() => {
 * `src/components/DownloadBar.tsx:80` — useEffect(() => {
 * `src/components/EveryDayCard.tsx:53` — useEffect(() => {
@@ -106,10 +106,10 @@
 
 | Где | Строка | Как вызывается |
 | --- | --- | --- |
-| `src/components/ReadinessCard.tsx` | 700 | по нажатию |
-| `src/components/ReadinessCard.tsx` | 727 | по нажатию |
-| `src/components/ReadinessCard.tsx` | 761 | по нажатию |
-| `src/components/ReadinessCard.tsx` | 792 | по нажатию |
+| `src/components/ReadinessCard.tsx` | 701 | по нажатию |
+| `src/components/ReadinessCard.tsx` | 728 | по нажатию |
+| `src/components/ReadinessCard.tsx` | 762 | по нажатию |
+| `src/components/ReadinessCard.tsx` | 793 | по нажатию |
 
 ## Что это значит
 

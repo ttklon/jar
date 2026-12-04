@@ -659,6 +659,9 @@ export function ReadinessCard({
       ) : null}
       {!browser && plan.block === "runtime-owned" ? <ErrorLine className={styles.error} text={text.prepareOwned} /> : null}
 
+      {assessment.ready ? <Text className={styles.ok}>{text.readyText}</Text> : <Text className={styles.note}>{browser ? "В браузере подготовка компонентов недоступна. Откройте установленное приложение." : "Компоненты для разговора можно подготовить здесь. Подробности и источники — ниже."}</Text>}
+      <details>
+        <summary>Состав и подробности подготовки</summary>
       {/*
         Шаг 40: журнал первого запуска. Стоит ниже действий и выше итога: это
         не то, что надо делать, а то, что уже случилось. Пустой журнал не
@@ -682,9 +685,7 @@ export function ReadinessCard({
         </div>
       ) : null}
 
-      {assessment.ready ? (
-        <Text className={styles.ok}>{text.readyText}</Text>
-      ) : (
+      {!assessment.ready ? (
         <>
           {assessment.missing.includes("engine") ? (
             <div className={styles.item}>
@@ -736,7 +737,7 @@ export function ReadinessCard({
             </div>
           ) : null}
         </>
-      )}
+      ) : null}
 
       {assessment.speechMissing.length > 0 ? (
         <div className={styles.item}>
@@ -825,6 +826,8 @@ export function ReadinessCard({
           )}
         </div>
       ) : null}
+
+      </details>
 
       {/* Загрузка, начатая не этой карточкой (например, из экрана «Модели»),
           тоже видна и тоже отменяется — но одной строкой, а не второй копией:

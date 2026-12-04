@@ -134,24 +134,12 @@ describe("App", () => {
     });
     fireEvent.keyDown(screen.getByLabelText("Поиск экрана"), { key: "Enter" });
 
-    // 3. Поле задачи доступно с клавиатуры и подписано клавишей Enter.
-    //    Ищем среди всех полей «Услышал»: голосовой экран остаётся смонтированным
-    //    за скрытыми экранами, и полей два — это не дубль, а цена фонового голоса.
-    const fields = await screen.findAllByLabelText("Услышал", {}, { timeout: 2000 });
-    const field = fields[fields.length - 1];
-    expect(field).toBeTruthy();
-    fireEvent.change(field as HTMLElement, { target: { value: "сколько места на диске" } });
-    // Кнопка подписана клавишей, а не молчит. Ищем по обеим подписям: после
-    // заполнения шагов поле может ждать ответа, и это тоже честная подсказка.
-    // Проверяем через eventual-ожидание: поиск по фразе асинхронный.
-    await waitFor(
-      () =>
-        expect(
-          screen.queryByTitle("Enter — найти. Ctrl+K — любой экран") ??
-            screen.queryByTitle("Enter — отправить ответ. Ctrl+K — любой экран"),
-        ).toBeTruthy(),
-      { timeout: 2000 },
-    );
+    // На экране разговора есть один основной ввод; Enter отправляет именно его.
+    const field = await screen.findByLabelText("Услышал", {}, { timeout: 5000 });
+    expect(screen.queryByRole("textbox", { name: /скажи или напиши/ })).toBeNull();
+    fireEvent.change(field, { target: { value: "сколько места на диске" } });
+    expect(screen.getByRole("button", { name: "Отправить" })).toBeTruthy();
+
   });
 
   it("размер текста, выбранный раньше, действует с первого кадра", async () => {
@@ -198,7 +186,7 @@ describe("App", () => {
     render(<App />);
     await loaded();
 
-    const shell = document.querySelector("main")?.parentElement;
+    const shell = document.querySelector("main")?.parentElement?.parentElement;
     expect(shell).toBeTruthy();
     // Одна колонка: боковая панель не занимает 236 px.
     expect((shell as HTMLElement).style.gridTemplateColumns).toBe("1fr");
@@ -446,8 +434,8 @@ describe("App", () => {
     await waitFor(() =>
       expect((field as HTMLInputElement).value).toBe("создай папку на рабочем столе"),
     );
-    // А из единого входа фраза ушла: иначе она отправилась бы дважды.
-    expect((entry as HTMLInputElement).value).toBe("");
+    // Глобальное поле скрыто на экране разговора, чтобы не было дубля.
+    expect(screen.queryByRole("textbox", { name: /скажи или напиши/ })).toBeNull();
     // И фокус переехал в поле разговора (шаг 190). Без этого человек после
     // Enter печатал «в никуда»: поле единого входа уже не на экране, а курсор
     // остался в нём. Дефект поймал e2e на Windows, а не этот тест.
@@ -536,7 +524,7 @@ describe("App", () => {
     await loaded();
 
     const items = Array.from(
-      screen.getByRole("navigation").querySelectorAll<HTMLButtonElement>("button"),
+      screen.getByRole("navigation").querySelectorAll<HTMLButtonElement>("button:not(details:not([open]) button)"),
     );
     expect(items.length).toBeGreaterThan(2);
     items[0]!.focus();
@@ -565,15 +553,14 @@ describe("App", () => {
     render(<App />);
     await loaded();
 
-    const entry = screen.getByRole("textbox", { name: /скажи или напиши/ });
-    fireEvent.change(entry, { target: { value: "история" } });
-    fireEvent.submit(entry.closest("form")!);
+    // На основном экране переходы — отдельная навигация, не команда задачи.
+    fireEvent.click(nav().getByRole("button", { name: "История" }));
 
     // Увели на «Историю», а не оставили фразу «история» в поле разговора.
     // Заголовок экрана, а не «Что болит»: второе появляется, лишь когда пришли
     // данные журнала, и ждать его — значит проверять чужую загрузку.
     await screen.findByRole("heading", { name: "История", level: 1 }, { timeout: 5000 });
-    expect((entry as HTMLInputElement).value).toBe("");
+    expect(screen.getByRole("textbox", { name: /скажи или напиши/ })).toBeTruthy();
   });
 });
 

@@ -65,7 +65,7 @@ describe("ответ голосом", () => {
     fireEvent.change(screen.getByLabelText("Услышал"), {
       target: { value: "создай папку" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     const path = await screen.findByLabelText("Путь");
 
@@ -89,7 +89,7 @@ describe("ответ голосом", () => {
     render(<Voice onOpen={() => {}} />);
 
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "создай папку" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await screen.findByLabelText("Путь");
 
     // Зажали «сказать ответ» — цель поставлена, но человек передумал и сказал «стоп».
@@ -108,11 +108,22 @@ describe("ответ голосом", () => {
     expect(screen.queryByLabelText("Путь")).toBeNull();
   });
 
+  it("отказ у микрофона вопроса отменяет план, а не заполняет поле", async () => {
+    render(<Voice onOpen={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "создай папку" } });
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
+    await screen.findByLabelText("Путь");
+    fireEvent.pointerDown(screen.getByRole("button", { name: /Сказать ответ: Путь/ }));
+    mocks.options?.onText("нет, не создавай папку");
+    await waitFor(() => expect(screen.queryByLabelText("Путь")).toBeNull());
+    expect(screen.getByText(/не могу надёжно учесть отрицание/)).toBeTruthy();
+  });
+
   it("«да», сказанное у поля вопроса, не становится путём", async () => {
     render(<Voice onOpen={() => {}} />);
 
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "создай папку" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     const path = await screen.findByLabelText("Путь");
 
     fireEvent.pointerDown(screen.getByRole("button", { name: /Сказать ответ: Путь/ }));
@@ -129,7 +140,7 @@ describe("ответ голосом", () => {
     // получалось перекрикивание.
     render(<Voice onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "создай папку" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await screen.findByLabelText("Путь");
 
     fireEvent.pointerDown(screen.getByRole("button", { name: /Сказать ответ: Путь/ }));
@@ -143,7 +154,7 @@ describe("ответ голосом", () => {
     fireEvent.change(screen.getByLabelText("Услышал"), {
       target: { value: "создай папку" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     const path = await screen.findByLabelText("Путь");
     fireEvent.pointerDown(screen.getByRole("button", { name: /Сказать ответ: Путь/ }));

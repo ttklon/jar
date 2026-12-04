@@ -95,16 +95,17 @@ export function parse(phrase: string): Negation {
     return { polarity: "do", target: null, why: "фразы нет — и отрицать нечего" };
   }
 
-  if (!/не|без|ни/i.test(clean)) {
-    return { polarity: "do", target: null, why: "отрицания во фразе нет" };
-  }
-
   for (const pattern of SOFTENERS) {
     const found = pattern.exec(clean);
     // Смягчение — не отрицание действия: «не только найди» — это «найди и ещё».
     if (found !== null) {
       return { polarity: "soften", target: null, why: `«${found[0]}» — смягчение, а не запрет` };
     }
+  }
+
+  // Подстрока внутри слова (например, «изменение») не является частицей.
+  if (!/(?:^|[^\p{L}\p{N}])(?:не|без|ни)(?=$|[^\p{L}\p{N}])/iu.test(clean)) {
+    return { polarity: "do", target: null, why: "отрицания во фразе нет" };
   }
 
   const wait = WAIT.exec(clean);

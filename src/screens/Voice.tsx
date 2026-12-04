@@ -33,8 +33,6 @@ import {
   uiDump,
   uiPress,
   uiType,
-  undoReport,
-  undoApply,
   auditTail,
 } from "../ipc";
 import type {
@@ -65,12 +63,9 @@ import type { Screen as WhatNowScreen } from "../lib/whatNowLive";
 import { WeekStatsCard } from "../components/WeekStatsCard";
 import { TrustCard } from "../components/TrustCard";
 import { firstOpenQuestion, phraseIsAnswer, questionField } from "../lib/answer";
-import { mark as repeatMark } from "../lib/repeatHand";
 import { allows as grantAllows, book as grantBook, EMPTY as EMPTY_GRANTS, give as grantGive, load as loadGrants, onRevoke as grantOnRevoke, revoke as grantRevoke, save as saveGrants, type Book as GrantBook, type Channel as GrantChannel } from "../lib/grants";
 import { filled as permsFilled, sheet as permsSheet, summary as permsSummary } from "../lib/permissionsSheet";
-import { needsDryFirst as dryNeedsFirst, report as dryReport, type Step as DryStep } from "../lib/dryRun";
 import { line as signatureLine } from "../lib/signature";
-import { items as undoItemsList, summary as undoItemsSummary } from "../lib/undoItems";
 import { executable as launchExecutable, line as launchLine, needsAsk as launchNeedsAsk, origin as launchOrigin } from "../lib/launchOrigin";
 import { fits as hintFits, hint as buildHint, MAX_TERMS, sayHint } from "../lib/dictHint";
 import { KNOWN } from "../lib/context";
@@ -84,7 +79,6 @@ import {
 } from "../lib/outbound";
 import { answer as scriptAnswer, limits as scriptLimits, limitsLine as scriptLimitsLine } from "../lib/scriptRules";
 import { allow as folderAllow, allowWith as folderAllowWith, consentTo as folderConsentTo, NOTHING as NO_FOLDERS, say as folderSay, suggest as folderSuggest, type Consent as FolderConsent, type Limits as FolderLimits } from "../lib/folderLimit";
-import { journalNote as trashJournalNote, restoreCount as trashRestoreCount, say as trashSay, where as trashWhere } from "../lib/trashFirst";
 import { blast as blastOf, fromParams as blastFromParams, kindOf as blastKindOf, line as blastLine, louder as blastLouder } from "../lib/blast";
 import { neverDones as rightsNever, countWords as rightsCount, RULES as rightsRules, type Row as RightsRow } from "../lib/rights";
 import { consentCanRun, consentPositions, isSpokenConsent, keepsPendingPlan } from "../lib/consent";
@@ -164,6 +158,7 @@ import { clearDraft, readDraft, saveDraft } from "../lib/draft";
 import { STALL_LINE, STALL_MS, decide as firstWordsDecide, stallDelay } from "../lib/firstWords";
 // Шаг 86: пустой экран — три примера, а не «догадайся сам».
 import { screen as emptyScreenOf } from "../lib/firstScreen";
+import { negationGuard, taskGuard } from "../lib/taskGuard";
 import { record as recordBarge, settleAfter as settleBarge } from "../lib/bargeMeasure";
 import { MIC_WORD, sayWord, type MicState } from "../lib/listening";
 import { cue, cueForState, cueWord, playCue, type Cue } from "../lib/micSound";
@@ -171,7 +166,6 @@ import { differ as intentDiffer, missing as intentMissing, parse as parseIntent,
 import { need as askNeed, question as askQuestion, rule as askRule, type Plan as AskPlan } from "../lib/askWhen";
 import { plan as deedsPlan, says as deedsSays, split as splitDeeds, type Deed } from "../lib/twoDeeds";
 import { canDo as canDoNegated, parse as parseNegation, say as sayNegation, type Negation } from "../lib/negation";
-import { check as checkFit, say as sayFit, stop as fitStops } from "../lib/doesItFit";
 import { worst as parseWorst, type Outcome as ParseOutcome, type Row as ParseRow } from "../lib/parseLog";
 import { ambiguous as whenAmbiguous, parse as parseWhen, ready as whenReady, say as sayWhen, type When as WhenPlan } from "../lib/whenTo";
 import { enough as amountEnough, parse as parseAmount, say as sayAmount, type Amount } from "../lib/amount";
@@ -195,19 +189,6 @@ import {
   type Node as DepNode,
 } from "../lib/depOrder";
 import {
-  allows as strongAllows,
-  mark as strongMark,
-  question as strongQuestion,
-  summary as strongSummary,
-  type Danger as StrongDanger,
-} from "../lib/strongAsk";
-import {
-  judge as idemJudge,
-  remember as idemRemember,
-  summary as idemSummary,
-  type Past as IdemPast,
-} from "../lib/idempotent";
-import {
   judge as refuseJudge,
   learn as refuseLearn,
   say as sayRefuse,
@@ -225,26 +206,6 @@ import {
   say as sayPlanConsent,
   type Seen as PlanSeen,
 } from "../lib/planConsent";
-import {
-  answer as threeAnswer,
-  say as sayThree,
-  tally as threeTally,
-  type Raw as ThreeRaw,
-} from "../lib/threeWords";
-import {
-  line as failureLine,
-  resumable as failureResumable,
-  tell as failureTell,
-  type StepReport as FailureStep,
-} from "../lib/failureKeeps";
-import {
-  after as undoAfter,
-  at as undoAt,
-  here as undoHere,
-  offer as undoOffer,
-  oneClick as undoOneClick,
-  type Undoable as UndoStepHere,
-} from "../lib/undoHere";
 import {
   delta as segmentsDelta,
   lines as segmentLines,
@@ -376,17 +337,6 @@ import {
   step as budgetStep,
   type Budget as RunBudget,
 } from "../lib/budget";
-import { already as repeatAlready, decide as repeatDecide, offer as repeatOffer } from "../lib/repeatDeed";
-import { attention as reportAttention, one as oneReport, summary as reportSummary, whole as wholeReport } from "../lib/oneReport";
-import { answer as handAnswer, coverage as handCoverage, line as handLine, worst as handWorst } from "../lib/handAnswer";
-import {
-  checkFor as proofFor,
-  done as proofDone,
-  plan as proofPlan,
-  say as sayProof,
-  type Proof as StepProof,
-} from "../lib/stepProof";
-import { finished as cancelFinished, say as cancelSay, stop as cancelStop, start as cancelStart } from "../lib/cancelRun";
 import {
   create as createQuick,
   checkName as checkQuickName,
@@ -402,14 +352,6 @@ import {
   sayAge as sayYesterdayAge,
   when as whenYesterday,
 } from "../lib/likeYesterday";
-import {
-  breaks as removeBreaks,
-  done as removeDone,
-  enoughFor as removeEnough,
-  lastOne as removeLastOne,
-  size as removeSize,
-  willFree as removeWillFree,
-} from "../lib/removeModel";
 import {
   change as whyChange,
   lines as whyLines,
@@ -576,7 +518,10 @@ const LIMIT = 8;
 const SCREEN_NODES = 120;
 
 const useStyles = makeStyles({
-  root: { display: "flex", flexDirection: "column", gap: "16px", maxWidth: "96ch" },
+  root: { display: "flex", flexDirection: "column", gap: "16px", maxWidth: "860px", margin: "0 auto", paddingTop: "28px" },
+  composer: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", padding: "14px", borderRadius: "18px", backgroundColor: tokens.colorNeutralBackground2, border: `1px solid ${tokens.colorNeutralStroke1}` },
+  advanced: { marginTop: "12px", padding: "18px", borderRadius: "16px", backgroundColor: tokens.colorNeutralBackground2, border: `1px solid ${tokens.colorNeutralStroke2}` },
+  advancedContent: { display: "flex", flexDirection: "column", gap: "18px", paddingTop: "18px" },
   lead: { color: tokens.colorNeutralForeground2, maxWidth: "78ch" },
   note: {
     color: tokens.colorNeutralForeground3,
@@ -598,14 +543,16 @@ const useStyles = makeStyles({
     border: `1px solid ${tokens.colorNeutralStroke2}`,
   },
   mic: {
-    minHeight: "92px",
+    alignSelf: "flex-start",
+    minHeight: "52px",
     fontSize: tokens.fontSizeBase500,
     fontWeight: tokens.fontWeightSemibold,
     justifyContent: "center",
     gap: "12px",
   },
   micListening: {
-    minHeight: "92px",
+    alignSelf: "flex-start",
+    minHeight: "52px",
     fontSize: tokens.fontSizeBase500,
     fontWeight: tokens.fontWeightSemibold,
     justifyContent: "center",
@@ -628,7 +575,8 @@ const useStyles = makeStyles({
   title: { fontWeight: tokens.fontWeightSemibold },
   answer: { display: "flex", gap: "8px", alignItems: "center" },
   bar: { display: "flex", gap: "10px", alignItems: "center" },
-  input: { flex: 1 },
+  exampleRow: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", minWidth: 0 },
+  input: { flex: 1, minWidth: "220px", minHeight: "48px" },
   error: { color: tokens.colorPaletteRedForeground2 },
   spoken: { color: tokens.colorNeutralForeground3, fontStyle: "italic" },
   draft: {
@@ -815,16 +763,10 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   // согласия — обход, и он закрыт: отпечаток изменился, согласие снято.
   const [consents, setConsents] = useState<ConsentGranted[]>([]);
   const [consentNote, setConsentNote] = useState<string | null>(null);
-  // Шаг 104: отмена — состояние, которое читают перед каждым шагом, а не флаг,
-  // выставленный один раз.
-  const [cancel, setCancel] = useState(() => cancelStart(0));
-  const [cancelNote, setCancelNote] = useState<string | null>(null);
   // Шаг 109: у дела есть бюджет, и по нему — остановка с причиной. Три предела
   // названы числом: предел, который не назван, наступает неожиданно.
   const [runBudget] = useState<RunBudget>(defaultBudget);
   const [spent, setSpent] = useState(() => budgetNothing());
-  // Шаг 114: что уже сделано в прошлый раз — по отпечатку шага и параметров.
-  const [pastRuns, setPastRuns] = useState<IdemPast[]>([]);
   // Шаг 116: план правится **полями со словами**, а не JSON. Правки — до запуска,
   // и каждая проверяется сразу.
   const [planEdits, setPlanEdits] = useState<{ position: number; name: string; value: string }[]>([]);
@@ -1026,10 +968,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
    * Шаг 163: что вернёт журнал отката — числом, а не «вернуть можно». Журнал
    * пишет ядро; читаем его по кнопке, а не на каждом кадре: это чтение файла.
    */
-  const [journal, setJournal] = useState<{ can: number; total: number; said: string } | null>(null);
-  const [journalSaid, setJournalSaid] = useState<string | null>(null);
-  /** Шаг 175: предметный список «что вернётся» — до нажатия, а не после. */
-  const [undoList, setUndoList] = useState<{ lines: string[]; summary: string } | null>(null);
   /**
    * Шаг 179: один свод «что мне разрешено». Собирается **по кнопке**, а не на
    * каждом кадре: `Date.now()` в рендере — это лишний повод перерисовать экран
@@ -1113,6 +1051,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   /** Поля, заполненные из памяти, — экран говорит, откуда значение. */
   const [remembered, setRemembered] = useState<string[]>([]);
   const [learning, setLearning] = useState<Learning | null>(null);
+  const [taskBlocked, setTaskBlocked] = useState<string | null>(null);
   /** Режим «слушаю всегда»: микрофон открыт, фразу вырезает тишина. */
   const [always, setAlways] = useState(false);
   /**
@@ -1460,6 +1399,11 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       let outcome: RoundOutcome | null = null;
 
       const task = (async () => {
+        const blocked = taskGuard(item.goal) ?? (item.origin ? taskGuard(item.origin) : null);
+        if (blocked) {
+          mine((current) => setState(current, item.id, "held", blocked));
+          return;
+        }
         const check = plans.get(item.id) ?? null;
         const verdict = unattended(check);
 
@@ -1766,6 +1710,11 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           (item) => item.state === "waiting" && item.touchesScreen === undefined,
         );
         for (const item of unknown.slice(0, 3)) {
+          const blocked = taskGuard(item.goal) ?? (item.origin ? taskGuard(item.origin) : null);
+          if (blocked) {
+            mine((current) => setState(current, item.id, "held", blocked));
+            continue;
+          }
           const check = await draftPlan(item.goal).catch(() => null);
           if (queueStopRef.current) break;
           plans.set(item.id, check);
@@ -1862,6 +1811,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         order: cancelOrder().said,
       });
       executeRequestRef.current += 1;
+      planRunRef.current += 1;
       thoughtRequestRef.current += 1;
       promptRequestRef.current += 1;
       searchRequestRef.current += 1;
@@ -2066,10 +2016,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     setRemembered([]);
     setApproved([]);
     setReport(null);
-    // Шаг 104: план модели — тоже прогон, и отмена его тоже касается. Новый план
-    // начинает с нуля: «хватит» из прошлого к нему не относится.
-    setCancel(cancelStart(check.plan?.steps.length ?? 0));
-    setCancelNote(null);
     if (phraseIsEnough(check)) {
       setSpoken(voice.autoRun);
       speak(voice.autoRun);
@@ -2097,6 +2043,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     thoughtRequestRef.current += 1;
     promptRequestRef.current += 1;
     const query = phrase.trim();
+    setTaskBlocked(null);
     /**
      * Шаг 116: что считать командой и что — не фразой. Раньше это решалось
      * здесь своим списком: «стоп» сравнивался по точному совпадению, а «кхм»
@@ -2130,6 +2077,28 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     }
     const request = ++searchRequestRef.current;
     const pending = draftRef.current;
+    // Отказ не становится ответом на вопрос и не даёт запустить старый план.
+    // Обычные даты/числа в ответе остаются допустимыми значениями поля.
+    const answerBlock = pending ? negationGuard(query) : null;
+    if (answerBlock) {
+      setDraft(null);
+      setAnswers({});
+      answersRef.current = {};
+      setApproved([]);
+      setRemembered([]);
+      setAnswerTarget(null);
+      setItems(null);
+      setLearning(null);
+      setReport(null);
+      setThinkError(null);
+      setEnginePrompt(null);
+      setEngineGap(null);
+      setBusy(false);
+      setSpoken(null);
+      setTaskBlocked(answerBlock);
+      speak(answerBlock);
+      return;
+    }
     // «Да» на уже показанный план — отдельное слово, а не новая задача.
     if (query.length > 0 && pending && isSpokenConsent(query) && !runningRef.current) {
       setText(query);
@@ -2199,6 +2168,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     setReport(null);
     setThought(null);
     setThinking(false);
+    setThinkError(null);
     setEnginePrompt(null);
     setEngineGap(null);
     if (query.length === 0) {
@@ -2213,9 +2183,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     setSecretSay(saySecrets(scrubbed) === "" ? null : saySecrets(scrubbed));
     const safeQuery = secretsForLog(scrubbed);
 
-    // Фраза стала делом — черновик убран (шаг 26). Иначе на следующем запуске
-    // человек видит свой же прошлый вопрос и решает, что он не ушёл.
-    clearDraft();
     setBusy(true);
     setError(null);
     // Шаг 81: разбор намерения — глагол, объект и определение, а не совпадение
@@ -2294,19 +2261,23 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       const when = parseWhen(safeQuery, Date.now());
       setWhenPlan(when);
       if (!whenReady(when, Date.now())) setApproved([]);
-      // Шаг 86: «готово» — только когда шаг сходится с фразой.
-      const steps = draftRef.current?.plan?.steps ?? [];
-      const got = {
-        what: steps.length > 0 ? (steps[0]?.why ?? steps[0]?.registry ?? "") : parsed.object,
-        by: parsed.qualifier,
-        count: steps.length,
-      };
-      const fit = checkFit({ object: parsed.object, qualifier: parsed.qualifier }, got);
-      setFitSay(sayFit({ object: parsed.object, qualifier: parsed.qualifier }, got));
-      // Не тот предмет останавливает план: следующие шаги опираются на результат
-      // этого, и продолжать значит делать не то, что просили.
-      if (fitStops(fit)) setApproved([]);
+
     }
+    // Проверяем исходную просьбу до поиска/модели: показанное предупреждение
+    // не является запретом запуска. Особенно важно для автоисполнения read-плана.
+    const blocked = taskGuard(query) ?? (asked !== query ? taskGuard(asked) : null);
+    if (blocked) {
+      setTaskBlocked(blocked);
+      setItems(null);
+      setLearning(null);
+      setBusy(false);
+      setSpoken(null);
+      speak(blocked);
+      return;
+    }
+    // Только принятый запрос снимаем с черновика. Отклонённую фразу человек
+    // может поправить, в том числе после перезапуска окна.
+    clearDraft();
     planFor(asked, LIMIT)
       .then(async (raw) => {
         if (request !== searchRequestRef.current) return;
@@ -2329,12 +2300,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         // параметров. Снятые названы причиной, а не «снова подтвердите».
         const proposed = proposal?.plan ?? null;
         if (proposed !== null) {
-          // Шаг 104: новый план — новый прогон. Прежняя отмена к нему не относится:
-          // иначе «хватит» из прошлого плана молча блокирует новый.
-          setCancel((current) =>
-            current.total === proposed.steps.length && current.done === 0 ? current : cancelStart(proposed.steps.length),
-          );
-          setCancelNote(null);
           // Шаг 102: согласие привязано к отпечатку параметров, поэтому новая
           // проверка плана (план мог поправиться по ответам) не должна снимать
           // согласие на шаги, которых правка не коснулась.
@@ -2392,8 +2357,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           } catch (reason: unknown) {
             if (request !== searchRequestRef.current) return;
             const message = reason instanceof Error ? reason.message : String(reason);
-            // Только «движок не запущен» — не тупик обучения: умения хватает, некому разобрать.
-            // Другой отказ (в браузере модели нет) по-прежнему идёт в запись «не умею».
+            // Ошибка разбора не доказывает, что приложение не умеет выполнять задачу.
             if (isEngineDown(message)) {
               await wakeEngine(
                 query,
@@ -2403,9 +2367,9 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
               return;
             }
             setThinkError(message);
-            // Ошибка памяти не доказывает отсутствие умения и не повод записать обучение.
-            if (isModelMemoryError(message)) return;
-            answered = null;
+            // Любая ошибка модели — не доказательство отсутствия умения и не повод
+            // записывать случайный пример как новую задачу на обучение.
+            return;
           }
           if (request !== searchRequestRef.current) return;
           engineAttemptRef.current = null;
@@ -2526,9 +2490,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   const [negation, setNegation] = useState<Negation | null>(null);
   // Шаг 85: «как вчера» — из настоящего журнала фраз, а не из догадки.
   const [repeatSay, setRepeatSay] = useState<string[] | null>(null);
-  // Шаг 86: понимание проверяется по результату, а не по факту исполнения.
-  const [fitSay, setFitSay] = useState<string | null>(null);
-  const [currentPlan, setCurrentPlan] = useState<PlanCheck["plan"] | null>(null);
   // Шаг 91: «когда» отдельно от «что»: время, событие и условие — три разные вещи.
   const [whenPlan, setWhenPlan] = useState<WhenPlan | null>(null);
   // Шаг 92: «сколько» и «какие именно» — числа, диапазоны, даты.
@@ -2710,7 +2671,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
 
       // «Да» и «ещё» — не значение поля, даже если микрофон зажали у самого вопроса:
       // разрешение и продолжение разбираются там же, где всегда, а не становятся путём.
-      if (target && !phraseIsAnswer(heard)) {
+      if (target && (negationGuard(heard) !== null || !phraseIsAnswer(heard))) {
         setAnswerTarget(null);
         setText(heard);
         search(heard);
@@ -2759,21 +2720,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       // Шаг 84: разбор отрицания — **до** исполнения. Цена ошибки тут — стёртое,
       // поэтому сомнение не угадывается, а переспрашивается.
       setNegation(parseNegation(heard));
-      // Шаг 86: «готово» — только когда шаг сходится с фразой. Предмет сверяем
-      // с тем, что понял разбор; если планировщик ничего не нашёл — это «пусто»,
-      // а не «выполнено». План берётся из последнего результата планировщика.
-      setCurrentPlan(draft?.plan ?? null);
-      {
-        const steps = currentPlan?.steps ?? [];
-        const got = {
-          what: steps.length > 0 ? (steps[0]?.why ?? steps[0]?.registry ?? "") : parsed.object,
-          by: parsed.qualifier,
-          count: steps.length,
-        };
-        const fit = checkFit({ object: parsed.object, qualifier: parsed.qualifier }, got);
-        setFitSay(sayFit({ object: parsed.object, qualifier: parsed.qualifier }, got));
-        if (fitStops(fit)) setDeviceNotice("");
-      }
       setHeardIntent(heard);
       setSaidIntent(
         intentMissing(parsed).length > 0
@@ -3180,6 +3126,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     startsAtRequestRef.current = kernelRef.current.starts;
     setRunning(true);
     setError(null);
+    setReport(null);
     setDraft(check);
     void runPlan(JSON.stringify(plan), [])
       .then((result) => {
@@ -3200,7 +3147,9 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         setPhrases((current) => logTimed(current, markRef.current.loggedAt ?? 0, took));
         const phrase = result.stopped
           ? voice.draftSpokenStopped(result.stopped)
-          : voice.planSpeech(result.steps.length);
+          : completePlanReport(plan, result)
+            ? voice.planSpeech(result.steps.length)
+            : "Отчёт неполный или противоречивый. Проверьте результат перед повтором.";
         setSpoken(speak(phrase) ? voice.said(phrase) : voice.silent);
       })
       .catch((reason: unknown) => {
@@ -3221,6 +3170,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     const plan = draft?.plan;
     if (!plan) return;
     const usedAnswers = answerOverride ?? answers;
+    let executedPlan = plan;
 
     const asked = draft.questions.map((question) => ({
       position: question.position,
@@ -3260,6 +3210,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
 
     setRunning(true);
     setError(null);
+    setReport(null);
 
     // Сначала отвечаем на вопросы и перепроверяем: запускать план, которому всё ещё
     // чего-то не хватает, значит узнать об этом уже после согласия.
@@ -3296,6 +3247,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           speak(voice.draftChangedReview);
           return null;
         }
+        if (!checked.plan) return null;
+        executedPlan = checked.plan;
         return runPlan(JSON.stringify(checked.plan), allowed);
       })
       .then((result) => {
@@ -3320,7 +3273,9 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         }
         const phrase = result.stopped
           ? voice.draftSpokenStopped(result.stopped)
-          : voice.planSpeech(result.steps.length);
+          : completePlanReport(executedPlan, result)
+            ? voice.planSpeech(result.steps.length)
+            : "Отчёт неполный или противоречивый. Проверьте результат перед повтором.";
         setSpoken(speak(phrase) ? voice.said(phrase) : voice.silent);
       })
       .catch((reason: unknown) => {
@@ -3537,6 +3492,32 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   }, []);
 
   askModelRef.current = (requestedText: string) => {
+    const blocked = taskGuard(requestedText);
+    if (blocked) {
+      // Даже ручной запрос модели не должен оставить исполнимым старый план,
+      // если новый текст — отказ или отложенное действие.
+      executeRequestRef.current += 1;
+      thoughtRequestRef.current += 1;
+      searchRequestRef.current += 1;
+      setBusy(false);
+      setDraft(null);
+      setAnswers({});
+      answersRef.current = {};
+      setApproved([]);
+      setRemembered([]);
+      setAnswerTarget(null);
+      setReport(null);
+      setThought(null);
+      setThinking(false);
+      setThinkError(null);
+      setEnginePrompt(null);
+      setEngineGap(null);
+      setTaskBlocked(blocked);
+      setSpoken(null);
+      speak(blocked);
+      return;
+    }
+    setTaskBlocked(null);
     // Шаг 127: частый вопрос отвечается из реестра, **без модели**, и сказано, откуда
     // ответ. «Что ты умеешь» не должно ждать 3 секунды за пересказ того, что уже есть.
     // Пока реестр не прочитан, кэш молчит: «0 действий» — ложь, а не ответ.
@@ -3692,27 +3673,80 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </Text>
       </div>
 
-      <ReadinessCard
-        active={active}
-        onRefresh={reloadSpeech}
-        onToModels={onOpen ? () => onOpen("models") : undefined}
-      />
-
-      {/* «Что сейчас» — прямо над полем, где говорят: человек, который не понял,
-          шевелится приложение или нет, спрашивает именно здесь. Правило
-          `rightNow` показывает и не управляет: «остановить всё» рядом с идущим
-          делом — худшая кнопка из возможных. */}
-      <RightNowCard />
-      {/* «Покажи, что ты сейчас делаешь» — рядом с «что сейчас»: один вопрос,
-          два способа его задать. Сводка отвечает всегда, кнопка — про идущее
-          дело и по просьбе. */}
-      <WhatNowCard screen={whatNowScreen} />
-      {/* «Как у меня дела» — сразу после «что сейчас»: два ответа на один вопрос
-          «что вообще происходит», и оба нужны при первом запуске. */}
-      <WeekStatsCard />
-      {/* Ограничение доверия — рядом со сводкой: успех запуска не подтверждение,
-          а исполнение расписаний пока не подключено. */}
-      <TrustCard />
+      <form
+        className={styles.composer}
+        onSubmit={(event) => {
+          event.preventDefault();
+          search(text);
+        }}
+      >
+        <Input
+          className={styles.input}
+          // Отдать поле по ссылке, а не атрибутом: проверка `no_storefront`
+          // ищет партнёрские метки адресов по всему исходнику и на атрибут
+          // ссылки React ругается справедливо — он выглядит как метка.
+          {...{ ref: heardField }}
+          value={text}
+          aria-label={voice.heard}
+          placeholder={
+            draftWaitingAnswer ? voice.answerPlaceholder : voice.heardPlaceholder
+          }
+          onChange={(_, data) => {
+            // Шаг 26: пишем черновик на каждое изменение. Момент закрытия окна
+            // выбрать нельзя, поэтому «сохранить при уходе» — не вариант.
+            saveDraft(data.value);
+            setTaskBlocked(null);
+            // Набор «да» — разрешение. Пока вопрос открыт, набор — ответ, не новая задача.
+            const pendingDraft = draftRef.current;
+            if (
+              pendingDraft &&
+              (keepsPendingPlan(data.value) || pendingDraft.questions.length > 0)
+            ) {
+              setText(data.value);
+              return;
+            }
+            thoughtRequestRef.current += 1;
+            promptRequestRef.current += 1;
+            // Даже без повторной отправки исправленный текст отменяет старый
+            // поиск: его поздний план не должен начать старую просьбу.
+            searchRequestRef.current += 1;
+            setBusy(false);
+            setThinking(false);
+            executeRequestRef.current += 1;
+            setText(data.value);
+            setNegation(null);
+            setWhenPlan(null);
+            setLostSay(null);
+            setDraft(null);
+            setAnswers({});
+            setRemembered([]);
+            setApproved([]);
+            setReport(null);
+            setPromptText(null);
+            setPromptError(null);
+          }}
+        />
+        <Button
+          type="submit"
+          appearance="primary"
+          size="large"
+          // Шаг 126: недоступно только то, что столкнётся (второй разбор), и сказано
+          // почему — «серая кнопка» ответом не является.
+          // Недоступно только то, что столкнётся, и сказано почему — «серая кнопка»
+          // ответом не является. Подпись подсказывает клавишу: сценарий «напечатал и
+          // нажал Enter» должен находиться сам, а не угадываться.
+          disabled={!reactiveCan(job, "submit")}
+          title={
+            reactiveCan(job, "submit")
+              ? draftWaitingAnswer
+                ? voice.answerSubmitHint
+                : voice.findHint
+              : reactiveWhy(job, "submit")
+          }
+        >
+          {draftWaitingAnswer ? voice.answerSubmit : voice.find}
+        </Button>
+      </form>
 
       {mic.listening && !always ? (
         <Text className={styles.note}>{voice.pauseSend}</Text>
@@ -3735,17 +3769,10 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
 
       {cancelled ? <Text className={styles.note}>{cancelledAsr ? voice.asrCancelled : voice.cancelled}</Text> : null}
 
-      {/*
-        Шаг 24: согласие в момент разговора, а не клик вслепую. Блок стоит на
-        месте кнопки микрофона и отвечает на три вопроса: что слушают, куда это
-        уходит и что будет с разрешением. Два выхода — оба настоящие: «включить»
-        ведёт к разговору, «пока без голоса» оставляет человека в приложении с
-        полем текста. Отказаться — тоже законный выбор (шаг 36).
-      */}
       {micIntro ? (
         <div className={styles.micIntro} role="dialog" aria-label={voice.micBefore.title}>
           <Text weight="semibold">{voice.micBefore.title}</Text>
-          <Text className={styles.note}>{voice.micBefore.what}</Text>
+          <Text className={styles.note}>{localEngine ? voice.micBefore.what : "Пока вы говорите, запись обрабатывает системная служба распознавания. Она может передавать звук за пределы компьютера; для неё нужно отдельное согласие ниже."}</Text>
           <Text className={styles.note}>{voice.micBefore.permission}</Text>
           <Text className={styles.note}>{voice.micBefore.typed}</Text>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -3853,13 +3880,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
             : voice.hold}
       </Button>
 
-      {/* Шаг 16: граница видна **до** нажатия, а не после. Человек имеет право
-          знать, что здесь это ещё не проверяли, прежде чем нажмёт кнопку, —
-          иначе первая же неудача читается как «приложение сломано», хотя
-          проверено просто не было. */}
-      {/* Явный индикатор (шаг 49): слово, а не только цвет кнопки. Цвет не
-          видит дальтоник, не слышит диктор и не замечает тот, кто смотрит в
-          сторону; человек говорит в пустоту и решает, что приложение сломалось. */}
       <Text
         className={[
           styles.note,
@@ -3885,36 +3905,897 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         {MIC_WORD[micState]}
       </Text>
 
-      {/* D-106: прежняя кнопка только меняла текст и не останавливала захват. */}
-      <Text className={styles.note}>
-        Пауза микрофона временно недоступна. Отмена запрашивает отмену текущей фразы;
-        в режиме «слушаю всегда» захват может продолжиться. Проверьте устройство отдельно.
-      </Text>
       {deviceNotice ? (
         <Text className={styles.note} role="status" aria-live="polite">
           {deviceNotice}
         </Text>
       ) : null}
 
+      {speech?.found && speech?.model ? null : (
+        <Text className={styles.note}>{voice.notProvenHere}</Text>
+      )}
+
+      <Text className={styles.note}>{localEngine ? voice.privacyLocal : voice.privacy}</Text>
+
+      {!localEngine ? (
+        <>
+          <label>
+            <input
+              type="checkbox"
+              checked={systemSpeechConsent}
+              onChange={(event) => setSystemSpeechConsent(event.target.checked)}
+            />{" "}
+            {voice.systemSpeechConsent}
+          </label>
+          <Text className={styles.note}>{voice.systemSpeechConsentHint}</Text>
+        </>
+      ) : null}
+
+      {taskBlocked ? <Text className={styles.error} role="alert" aria-live="polite">{taskBlocked}</Text> : null}
+
+      {voiceError ? (
+        <div className={styles.bar}>
+          <Text className={styles.error} role="alert" aria-live="polite">{voiceError}</Text>
+          {/* Ошибка — про попытку, а не про приговор: убираем её, не дожидаясь,
+              когда человек сам догадается, что старое уже неправда. */}
+          <Button size="small" appearance="subtle" onClick={() => setVoiceError(null)}>
+            {voice.errorDismiss}
+          </Button>
+        </div>
+      ) : null}
+
+      {memorySavePending > 0 ? (
+        <Text className={styles.note} role="status" block>
+          Ответы ещё сохраняются в памяти; выполнение дела от этого не зависит.
+        </Text>
+      ) : null}
+
+      {memorySaveFailures > 0 ? (
+        <div>
+          <Text className={styles.error} role="alert" block>
+            {`Не удалось запомнить ответов: ${memorySaveFailures}. Дело проверяется отдельно; ответ может понадобиться снова.`}
+          </Text>
+          <Button size="small" appearance="secondary" onClick={() => setMemorySaveFailures(0)}>
+            Скрыть предупреждение о памяти
+          </Button>
+        </div>
+      ) : null}
+
+      {memoryReadError ? (
+        <div>
+          <Text className={styles.error} role="alert" block>
+            Не удалось прочитать память: раньше сказанные ответы сейчас не подставляются.
+          </Text>
+          <Button size="small" appearance="secondary" onClick={reloadKnownFacts} disabled={memorySavePending > 0}>
+            Прочитать память снова
+          </Button>
+        </div>
+      ) : null}
+
+      {secretSay !== null ? (
+        <div className={styles.section}>
+          <Text className={styles.title}>Секрет</Text>
+          <Text className={styles.note} role="alert" aria-live="polite">
+            {secretSay}
+          </Text>
+        </div>
+      ) : null}
+
+      {lostSay !== null ? (
+        <div className={styles.section}>
+          <Text className={styles.title}>Не понял</Text>
+          <Text className={styles.note} role="alert" aria-live="polite">
+            {lostSay}
+          </Text>
+        </div>
+      ) : null}
+
+      {handAsk !== null ? (
+        <div className={styles.section}>
+          <Text className={styles.title}>Что именно</Text>
+          <Text className={styles.note} role="alert" aria-live="polite">
+            {handAsk}
+          </Text>
+          <Text className={styles.note}>
+            {handBlocked
+              ? "пока не выбран — ничего не делаю: молча выбранный вариант это выбор за вас"
+              : "опасный вариант назван опасным до выбора, а не после"}
+          </Text>
+        </div>
+      ) : null}
+
+      {danger !== null && danger.found ? (
+        <div className={styles.section}>
+          <Text className={styles.title}>Опасное намерение</Text>
+          <Text className={styles.note} role="alert" aria-live="polite">
+            {sayJoke(danger, draft?.plan?.steps.length ?? null)}
+          </Text>
+          <Text className={styles.note}>
+            эмоции не меняют объём: шутка не оправдывает удаление
+          </Text>
+        </div>
+      ) : null}
+
+      {whenPlan !== null && taskBlocked === null ? (
+        <div className={styles.section}>
+          <Text className={styles.title}>Когда</Text>
+          <Text
+            className={styles.note}
+            role={whenReady(whenPlan, Date.now()) ? "status" : "alert"}
+            aria-live="polite"
+          >
+            {sayWhen(whenPlan, Date.now())}
+          </Text>
+          {whenPlan.kind !== "now" ? (
+            <Text className={styles.note}>
+              {whenAmbiguous(heardIntent ?? "") && whenPlan.kind === "time"
+                ? "«в девять» без утра или вечера — скажите, какое, я не решаю за вас"
+                : "сейчас не начинаю: автоматический запуск по времени, событию или условию пока не подключён"}
+            </Text>
+          ) : null}
+        </div>
+      ) : null}
+
+
+      {taskBlocked === null && negation !== null && (negation.polarity !== "do" || negation.target !== null) ? (
+        <div className={styles.section}>
+          <Text className={styles.title}>Отрицание</Text>
+          <Text
+            className={styles.note}
+            role={canDoNegated(negation) ? "status" : "alert"}
+            aria-live="polite"
+          >
+            {sayNegation(negation)}
+          </Text>
+          {canDoNegated(negation) ? null : (
+            <Text className={styles.note}>
+              действие не выполнено: сначала подтвердите, что запрет снят
+            </Text>
+          )}
+        </div>
+      ) : null}
+
+      {text.trim().length > 0 ? (
+        <div>
+          <details className={styles.advanced}>
+            <summary>Дополнительные действия с запросом</summary>
+          <Button
+            size="small"
+            appearance="subtle"
+            onClick={() => {
+              const request = ++promptRequestRef.current;
+              if (promptText !== null) {
+                setPromptText(null);
+                return;
+              }
+              const requestedText = text.trim();
+              modelPrompt(requestedText, front ? { title: front.title, process: front.process } : null)
+                .then((value) => {
+                  if (request !== promptRequestRef.current) return;
+                  setPromptText(value);
+                  setPromptError(null);
+                })
+                .catch((reason: unknown) => {
+                  if (request !== promptRequestRef.current) return;
+                  setPromptText(null);
+                  setPromptError(reason instanceof Error ? reason.message : String(reason));
+                });
+            }}
+          >
+            {promptText === null ? voice.modelPromptShow : voice.modelPromptHide}
+          </Button>
+          {promptError ? (
+            <Text className={styles.note}>{`${voice.modelPromptNone}: ${promptError}`}</Text>
+          ) : null}
+          {promptText !== null ? (
+            <>
+              <Text className={styles.note}>{voice.modelPromptTitle}</Text>
+              <pre className={styles.prompt}>{promptText}</pre>
+            </>
+          ) : null}
+
+          <Button
+            size="small"
+            appearance="subtle"
+            disabled={thinking}
+            onClick={() => {
+              askModelRef.current(text.trim());
+            }}
+          >
+            {thinking ? voice.thinkThinking : voice.thinkShow}
+          </Button>
+          <Button
+            size="small"
+            appearance="subtle"
+            disabled={thinking || text.trim().length === 0}
+            // Ответ — обычный текст, а не намерение: его можно слушать.
+            title={voice.thinkSayHint}
+            onClick={() => {
+              sayRef.current(text.trim());
+            }}
+          >
+            {voice.thinkSay}
+          </Button>
+          <Button
+            size="small"
+            appearance="subtle"
+            disabled={machineBusy}
+            onClick={() => {
+              void measureMachine();
+            }}
+          >
+            {machineBusy ? voice.machineMeasuring : voice.machineMeasure}
+          </Button>
+          <Button
+            size="small"
+            appearance="subtle"
+            onClick={() => {
+              const id = `q${Date.now()}${Math.random().toString(16).slice(2, 6)}`;
+              const updated = add(queueRef.current, text, id);
+              queueRef.current = updated;
+              setQueue(updated);
+            }}
+          >
+            {voice.queueAdd}
+          </Button>
+          <Button
+            size="small"
+            appearance="subtle"
+            disabled={queueOn || queueSummary.waiting === 0}
+            onClick={() => {
+              void startQueue();
+            }}
+          >
+            {voice.queueRun}
+          </Button>
+          </details>
+          <Button
+            size="small"
+            appearance="subtle"
+            // Шаг 126: «стоп» доступен, когда есть что останавливать — в том числе
+            // посреди работы. Именно тогда он и нужен.
+            disabled={!reactiveCan(job, "stop") && !queueOn && queueSummary.waiting === 0 && !engineBusy}
+            onClick={() => halt("стоп")}
+          >
+            {voice.queueStop}
+          </Button>
+          {thinkError && !enginePrompt ? (
+            <Text className={styles.error} role="alert" aria-live="polite">{voice.thinkError(thinkError)}</Text>
+          ) : null}
+          {enginePrompt ? (
+            <div className={styles.bar}>
+              <Text className={styles.note}>
+                {engineGap === "files"
+                  ? voice.engineFilesMissing
+                  : engineBusy
+                    ? voice.engineStarting
+                    : thinkError?.includes("нет модели")
+                      ? voice.engineNoModel
+                      : engineGap === "failed" && thinkError
+                        ? thinkError
+                        : voice.engineDown}
+              </Text>
+              {engineGap === "files" || engineBusy || thinkError?.includes("нет модели") ? null : (
+                <Button
+                  appearance="primary"
+                  disabled={engineBusy}
+                  onClick={() => {
+                    const phrase = enginePrompt;
+                    engineAttemptRef.current = phrase;
+                    setEngineBusy(true);
+                    setThinkError(null);
+                    speak(voice.engineStarting);
+                    void smokeCheck()
+                      .then((result) => {
+                        if (!result.ok) {
+                          setEngineGap("failed");
+                          setThinkError(voice.engineStartFailed(result.note));
+                          return;
+                        }
+                        setEnginePrompt(null);
+                        setEngineGap(null);
+                        search(phrase);
+                      })
+                      .catch((reason: unknown) => {
+                        setEngineGap("failed");
+                        setThinkError(reason instanceof Error ? reason.message : String(reason));
+                      })
+                      .finally(() => setEngineBusy(false));
+                  }}
+                >
+                  {engineBusy ? voice.engineStarting : voice.engineStartAndRetry}
+                </Button>
+              )}
+            </div>
+          ) : null}
+          {thought?.proposal ? (
+            <>
+              <Text className={styles.spoken}>{describeThought(thought)}</Text>
+              {thought.plan && phraseIsEnough(thought.plan) ? null : (
+                <Text className={styles.note}>{voice.thinkNotExecuted}</Text>
+              )}
+              {"Split" in thought.proposal
+                ? thought.proposal.Split.deeds.map((deed, index) => (
+                    <Text key={`deed-${index}`} className={styles.note}>
+                      {voice.splitDeed(index + 1, deed)}
+                    </Text>
+                  ))
+                : null}
+              {"Split" in thought.proposal ? (
+                <Button
+                  size="small"
+                  // Дела ставятся в очередь, а не выполняются: очередь спросит своё.
+                  onClick={() => {
+                    if (!thought.proposal || !("Split" in thought.proposal)) return;
+                    const split = thought.proposal.Split;
+                    let next = queueRef.current;
+                    const stamp = Date.now();
+                    // Цель запоминается у каждого дела: по ней очередь поймёт, что
+                    // продолжать, когда эти дела кончатся.
+                    split.deeds.forEach((deed, index) => {
+                      next = add(next, deed, `d${stamp}${index}`, split.goal);
+                    });
+                    queueRef.current = next;
+                    setQueue(next);
+                  }}
+                >
+                  {voice.splitQueue}
+                </Button>
+              ) : null}
+              {"Chain" in thought.proposal
+                ? thought.proposal.Chain.steps.map((step, index) => (
+                    <Text key={`${step.registry}-${index}`} className={styles.note}>
+                      {voice.thinkChainStep(index + 1, step.registry, step.why)}
+                    </Text>
+                  ))
+                : null}
+            </>
+          ) : null}
+          {thought && !thought.proposal ? (
+            <>
+              <Text className={styles.error} role="alert" aria-live="polite">{voice.thinkBroken(thought.problem ?? "")}</Text>
+              <pre className={styles.prompt}>{thought.answer}</pre>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {spoken ? <Text className={styles.spoken}>{spoken}</Text> : null}
+
+      {draft?.plan ? (
+        <section className={styles.draft}>
+          <Text weight="semibold">{voice.draftTitle}</Text>
+          <Text className={styles.note}>{`${voice.draftPreview}: ${draft.plan.goal}`}</Text>
+          <ol className={styles.problems}>
+            {draft.plan.steps.map((step, index) => (
+              <li key={`${step.registry}-${index}`}>
+                {`${index + 1}. ${step.registry} · ${describePlanParams(step.params)}${step.why ? ` · ${step.why}` : ""}`}
+              </li>
+            ))}
+          </ol>
+          <ul className={styles.problems}>
+            {draft.gates.map((gate) => (
+              <li key={gate.position}>
+                <label>
+                  {gate.decision === "confirm" ? (
+                    <input
+                      type="checkbox"
+                      aria-label={voice.draftApprove(gate.position)}
+                      checked={approved.includes(gate.position)}
+                      onChange={(event) => {
+                        executeRequestRef.current += 1;
+                        setApproved((current) =>
+                          event.target.checked
+                            ? [...new Set([...current, gate.position])]
+                            : current.filter((position) => position !== gate.position),
+                        );
+                      }}
+                    />
+                  ) : null}{" "}
+                  {gate.registry} · {voice.planRisk[gate.risk] ?? gate.risk}
+                  {gate.decision === "confirm" ? ` · ${voice.draftNeed}` : ""}
+                </label>
+              </li>
+            ))}
+          </ul>
+          {draft.questions.length > 0 ? (
+            <>
+              <Text className={styles.note}>{voice.askTitle}</Text>
+              {draft.questions.map((question) => {
+                const key = `${question.position}:${question.name}`;
+                const target = answerTarget?.position === question.position &&
+                  answerTarget?.name === question.name;
+
+                return (
+                  <div key={key} className={styles.answer}>
+                    <Input
+                      value={answers[key] ?? ""}
+                      aria-label={question.label}
+                      placeholder={question.hint || question.label}
+                      onChange={(_, data) => {
+                        executeRequestRef.current += 1;
+                        setAnswers((current) => ({ ...current, [key]: data.value }));
+                        setApproved((current) =>
+                          current.filter((position) => position !== question.position),
+                        );
+                        // Человек поправил — это уже не память, а его слово.
+                        setRemembered((current) => current.filter((field) => field !== key));
+                      }}
+                    />
+                    {remembered.includes(key) ? (
+                      <Text className={styles.note}>{voice.fromMemory}</Text>
+                    ) : null}
+                    <Button
+                      size="small"
+                      appearance="subtle"
+                      icon={<MicRegular />}
+                      aria-label={`${voice.answerSay}: ${question.label}`}
+                      onPointerDown={(event) => {
+                        event.preventDefault();
+                        // Тот же человек, та же причина: заговорил — приложение
+                        // молчит. Здесь это отдельная кнопка у поля вопроса, и
+                        // забыть её было бы легко: речь шла бы поверх ответа.
+                        stopSpeaking();
+                        setAnswerTarget({ position: question.position, name: question.name });
+                        mic.start();
+                      }}
+                      onPointerUp={() => mic.stop()}
+                      onPointerLeave={() => mic.stop()}
+                      onPointerCancel={() => mic.stop()}
+                    >
+                      {target && mic.listening ? voice.answerListening : voice.answerSay}
+                    </Button>
+                  </div>
+                );
+              })}
+              <Text className={styles.note}>{voice.answerHint}</Text>
+            </>
+          ) : null}
+
+          {draft.problems
+            .filter(
+              (problem) =>
+                !(draft.questions.length > 0 && problem.problem.includes("не хватает данных")),
+            )
+            .map((problem, index) => (
+              <Text key={`${problem.position}-${index}`} role="alert" aria-live="polite" className={styles.error}>
+                {`${voice.draftMissing}: ${problem.problem}`}
+              </Text>
+            ))}
+          <div className={styles.bar}>
+            <Button
+              appearance="primary"
+              disabled={
+                running ||
+                draft.gates.some(
+                  (gate) => gate.decision === "confirm" && !approved.includes(gate.position),
+                ) ||
+                draft.questions.some(
+                  (question) =>
+                    (answers[`${question.position}:${question.name}`] ?? "").trim().length === 0,
+                ) ||
+                draft.problems.some(
+                  (problem) =>
+                    !(draft.questions.length > 0 && problem.problem.includes("не хватает данных")),
+                )
+              }
+              onClick={() => {
+                // Шаг 121: точка отсчёта — здесь, на нажатии. Замер, начатый в
+                // одном пути и не начатый в другом, даёт отрезки только у одного.
+                if (markRef.current.start === 0) markRef.current.start = Date.now();
+                execute();
+              }}
+            >
+              {running
+                ? voice.draftRunning
+                : draft.questions.length > 0
+                  ? voice.askRun
+                  : voice.draftRun}
+            </Button>
+            {report ? (
+              <Text
+                className={report.stopped || !completePlanReport(draft.plan, report) ? styles.error : styles.localReady}
+                role={report.stopped || !completePlanReport(draft.plan, report) ? "alert" : "status"}
+              >
+                {report.stopped ? report.stopped : completePlanReport(draft.plan, report) ? voice.draftDone : "Отчёт неполный или противоречивый; проверьте результат перед повтором."}
+              </Text>
+            ) : null}
+            {report?.stopped ? <Text className={styles.note}>{voice.draftReviewWarning}</Text> : null}
+            {report ? (
+              <div role="status" aria-live="polite">
+                <Text className={styles.note}>Это ответ ядра; достижение цели отдельно не проверено.</Text>
+                <ul className={styles.problems}>
+                  {report.steps.map((step) => (
+                    <li key={`${step.position}-${step.registry}`}>
+                      {`Шаг ${step.position}: ${step.registry} — ${step.status === "ok" ? "ядро сообщило об успехе" : step.status === "cancelled" ? "отменён" : "ошибка"}${step.reason ? ` · ${step.reason}` : ""}${step.evidence ? ` · вид проверки: ${step.evidence}` : ""}`}
+                    </li>
+                  ))}
+                </ul>
+                {report.stopped || !completePlanReport(draft.plan, report) ? <Text className={styles.note}>Действие могло изменить данные. Проверьте результат перед повтором.</Text> : null}
+                <Button size="small" appearance="subtle" onClick={() => onOpen?.("settings")}>
+                  Открыть журнал отката за сессию
+                </Button>
+              </div>
+            ) : null}
+            {report?.sight ? (
+              <>
+                <Text className={styles.title}>{voice.sightTitle}</Text>
+                <Text className={report.sight.changed ? styles.localReady : styles.note}>
+                  {voice.sightNote(report.sight.note)}
+                </Text>
+                {report.sight.text ? (
+                  <pre className={styles.prompt}>{report.sight.text}</pre>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
+      {learning ? (
+        <section className={styles.draft}>
+          <Text weight="semibold">{voice.learnTitle}</Text>
+          <Text className={styles.note}>
+            {`${voice.learnNothing}: «${learning.example}» · ${voice.learnTimes(learning.times)}`}
+          </Text>
+          {learning.implementation.length > 0 ? (
+            <>
+              <Text className={styles.note}>{voice.learnHow}</Text>
+              <ul className={styles.problems}>
+                {learning.implementation.map((how) => (
+                  <li key={how}>{how}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          <Text className={styles.note}>{voice.learnSteps}</Text>
+          <ul className={styles.problems}>
+            {learning.steps.map((step) => (
+              <li key={step.title}>
+                {step.done ? "✓" : "—"} {step.title}
+              </li>
+            ))}
+          </ul>
+          <Text className={styles.note}>{voice.learnRisk(learning.risk)}</Text>
+
+          <Button
+            size="small"
+            appearance="subtle"
+            disabled={handBusy}
+            onClick={() => {
+              setHandBusy(true);
+              setHandError(null);
+              draftHand(learning.registry)
+                .then((draft) => {
+                  setHandDraft(draft);
+                  speak(voice.thinkHandDraft(draft.goal));
+                })
+                .catch((reason: unknown) =>
+                  setHandError(reason instanceof Error ? reason.message : String(reason)),
+                )
+                .finally(() => setHandBusy(false));
+            }}
+          >
+            {voice.handTitle}
+          </Button>
+
+          {handError ? (
+            <Text className={styles.error} role="alert" aria-live="polite">{voice.handFilter(handError)}</Text>
+          ) : null}
+
+          {handDraft ? (
+            <>
+              <Text weight="semibold">{`${voice.handTitle}: ${handDraft.goal}`}</Text>
+              <Text className={styles.note}>{voice.handNever}</Text>
+              <pre className={styles.prompt}>{handDraft.code}</pre>
+              {handDraft.why.length > 0 ? (
+                <Text className={styles.note}>{handDraft.why}</Text>
+              ) : null}
+              {/*
+                Шаг 165: проверка и пределы — **до** нажатия, а не после. Ядро и
+                раньше не запускало запрещённое, но человек узнавал правило только
+                по факту отказа; а «снимается через 20 с» после запуска — это факт,
+                до запуска — обещание, по которому решают, пробовать ли.
+              */}
+              {(() => {
+                const verdict = scriptAnswer(handDraft.code);
+                return (
+                  <>
+                    <Text className={styles.note}>{scriptLimitsLine(scriptLimits("cell"))}</Text>
+                    {verdict.ok ? null : (
+                      <Text className={styles.error} role="alert" aria-live="polite">
+                        {verdict.said}
+                      </Text>
+                    )}
+                  </>
+                );
+              })()}
+
+              <Button
+                size="small"
+                appearance="subtle"
+                disabled={trialBusy}
+                onClick={() => {
+                  setTrialBusy(true);
+                  setTrial(null);
+                  trialHand(handDraft.key)
+                    .then((report) => {
+                      setTrial(report);
+                      speak(report.note);
+                    })
+                    .catch((reason: unknown) => {
+                      const message = reason instanceof Error ? reason.message : String(reason);
+                      setTrial(null);
+                      setHandError(message);
+                    })
+                    .finally(() => setTrialBusy(false));
+                }}
+              >
+                {trialBusy ? voice.trialRunning : voice.trialRun}
+              </Button>
+
+              {trial ? (
+                <>
+                  <Text weight="semibold">{trial.note}</Text>
+                  <Text className={styles.note}>{voice.trialCell(trial.cell)}</Text>
+                  <Text className={styles.note}>{voice.trialNotHand}</Text>
+                  {trial.ran && trial.stdout.length > 0 ? (
+                    <pre className={styles.prompt}>{trial.stdout}</pre>
+                  ) : null}
+                  {trial.ran && trial.stderr.length > 0 ? (
+                    <pre className={styles.prompt}>{trial.stderr}</pre>
+                  ) : null}
+                  {!trial.ran ? (
+                    <Text className={styles.error} role="alert" aria-live="polite">{voice.trialNotRan(trial.note)}</Text>
+                  ) : null}
+
+                  {/* Рукой черновик становится только по слову человека и только после пробы. */}
+                  {trial.ok ? (
+                    <Button
+                      size="small"
+                      appearance="subtle"
+                      onClick={() =>
+                        adoptHand(handDraft.key, handDraft.goal)
+                          .then((hand) => {
+                            setAdopted(hand);
+                            speak(voice.adoptDone(hand.title));
+                          })
+                          .catch((reason: unknown) =>
+                            setHandError(reason instanceof Error ? reason.message : String(reason)),
+                          )
+                      }
+                    >
+                      {voice.adoptShow}
+                    </Button>
+                  ) : null}
+
+                  {adopted ? <Text className={styles.note}>{voice.adoptDone(adopted.title)}</Text> : null}
+                </>
+              ) : null}
+            </>
+          ) : null}
+        </section>
+      ) : null}
+
+      {error ? (
+        <Text className={styles.error} role="alert" aria-live="polite">{`${voice.loadError}: ${error}`}</Text>
+      ) : taskBlocked ? null : items === null || items.length === 0 ? (
+        <>
+          <Text className={styles.note}>{items === null ? voice.nothingYet : voice.spokenNothing}</Text>
+          {/* Пустой экран — не «догадайся сам» (шаг 86). Правило `firstScreen`
+              было написано (шаг 379) и не подключено: три примера разных
+              жанров, первым — самое безопасное, и сказано, что будет по
+              каждому. Пустое поле без примеров человек читает как «надо знать
+              словарь». */}
+          <div className={styles.section} aria-label="с чего начать">
+            <Text className={styles.title}>{emptyScreen.hint}</Text>
+            {emptyScreen.examples.map((example) => (
+              <div key={example.said} className={styles.exampleRow}>
+                <Text className={styles.note}>«{example.said}»</Text>
+                <Text className={styles.note}>{`— ${example.what}`}</Text>
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  aria-label={`подставить: ${example.said}`}
+                  onClick={() => {
+                    // Подставляем в поле, а не отправляем: последний взгляд
+                    // перед действием остаётся человеку.
+                    setText(example.said);
+                    saveDraft(example.said);
+                    heardField.current?.focus();
+                  }}
+                >
+                  подставить
+                </Button>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <details className={styles.advanced}>
+          <summary>Возможные совпадения в каталоге — не выполненные действия</summary>
+          <ActionList items={items} />
+        </details>
+      )}
+
+      {interrupted > 0 ? (
+        <div className={styles.section} role="status">
+          <Text className={styles.title}>{voice.interruptedTitle(interrupted)}</Text>
+          <Text className={styles.note}>{voice.interruptedLead}</Text>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Button
+              size="small"
+              appearance="primary"
+              onClick={() => {
+                // Только закрываем предупреждение, ничего не запускаем.
+                setInterrupted(0);
+              }}
+            >
+              {voice.interruptedGo}
+            </Button>
+            <Button
+              size="small"
+              appearance="subtle"
+              onClick={() => {
+                setInterrupted(0);
+                // Убрать — убрать именно прерванные: остальные дела человека не
+                // трогаем, они его, а не наши.
+                const next = queueRef.current.filter((item) => !item.note?.startsWith("прервано перезапуском"));
+                queueRef.current = next;
+                setQueue(next);
+              }}
+            >
+              {voice.interruptedDrop}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {queue.length > 0 || queueIdle ? (
+        <div className={styles.section}>
+          <Text className={styles.title}>{voice.queueTitle(queueSummary.waiting, queueSummary.done)}</Text>
+          {goals.map((goal) => {
+            // Счётчик уже посчитан выше, на изменение очереди. Второго расчёта
+            // здесь нет намеренно: разметка не считает.
+            const done = goalProgress.get(goal);
+            if (!done) return null;
+            const stopped = stoppedGoals.includes(goal);
+            return (
+              <div key={`goal-${goal}`} className={styles.bar}>
+                <Text className={styles.note}>
+                  {voice.queueGoalLine(done.goal, done.done, done.left, done.stuck)}
+                </Text>
+                {loopLines[goal] ? (
+                  <Text className={styles.note}>{loopLines[goal]}</Text>
+                ) : null}
+                {stopped ? (
+                  <Text className={styles.note}>{voice.queueGoalStopped}</Text>
+                ) : (
+                  <Button size="small" appearance="subtle" onClick={() => stopOneGoal(goal)}>
+                    {voice.queueStopGoal}
+                  </Button>
+                )}
+              </div>
+            );
+          })}
+          <Text className={styles.note}>{voice.queueHour(hour.deeds, DEEDS_PER_HOUR)}</Text>
+          {queueIdle ? <Text className={styles.note}>{voice.queueIdle(queueIdle)}</Text> : null}
+          {queue.map((item) => (
+            <div key={item.id} className={styles.bar}>
+              <Text
+                className={item.state === "held" ? styles.error : styles.note}
+                role={item.state === "held" ? "alert" : undefined}
+              >
+                {voice.queueLine(item.goal, item.state, item.note)}
+              </Text>
+              {item.resumeAt !== undefined && item.state !== "done" ? (
+                // Видно ДО запуска, а не после: человек должен знать, что повтор
+                // начнётся с третьего шага, а не с первого — это про то, что уже
+                // сделано с его файлами.
+                <Text className={styles.note}>{voice.queueResumeAt(item.resumeAt)}</Text>
+              ) : null}
+              {item.state === "held" ? (
+                // «Нужно ваше слово» — это про этот экран, а не про память человека.
+                // Забираем дело обратно в поле и разбираем заново, уже с его словом.
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  onClick={() => {
+                    const uncertain = item.note.startsWith("прервано перезапуском");
+                    const next = uncertain ? queueRef.current : revive(queueRef.current, item.id);
+                    queueRef.current = next;
+                    setQueue(next);
+                    setText(item.goal);
+                    setSpoken(uncertain
+                      ? "Проверьте историю и изменения перед повтором: результат прерванного действия неизвестен."
+                      : voice.queueRevived(item.goal));
+                    setQueueIdle(null);
+                  }}
+                >
+                  {voice.queueTake}
+                </Button>
+              ) : null}
+              {item.state === "waiting" || item.state === "held" || item.state === "failed" ? (
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  onClick={() => {
+                    const next = remove(queueRef.current, item.id);
+                    queueRef.current = next;
+                    setQueue(next);
+                  }}
+                >
+                  {voice.queueRemove}
+                </Button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      <ReadinessCard
+        active={active}
+        onRefresh={reloadSpeech}
+        onToModels={onOpen ? () => onOpen("models") : undefined}
+      />
+
+
+
+      {/* «Что сейчас» — прямо над полем, где говорят: человек, который не понял,
+          шевелится приложение или нет, спрашивает именно здесь. Правило
+          `rightNow` показывает и не управляет: «остановить всё» рядом с идущим
+          делом — худшая кнопка из возможных. */}
+
+      {/* «Покажи, что ты сейчас делаешь» — рядом с «что сейчас»: один вопрос,
+          два способа его задать. Сводка отвечает всегда, кнопка — про идущее
+          дело и по просьбе. */}
+
+      {/* «Как у меня дела» — сразу после «что сейчас»: два ответа на один вопрос
+          «что вообще происходит», и оба нужны при первом запуске. */}
+
+      {/* Ограничение доверия — рядом со сводкой: успех запуска не подтверждение,
+          а исполнение расписаний пока не подключено. */}
+
+
+
+
+
+
+
+
+
+
+      {/*
+        Шаг 24: согласие в момент разговора, а не клик вслепую. Блок стоит на
+        месте кнопки микрофона и отвечает на три вопроса: что слушают, куда это
+        уходит и что будет с разрешением. Два выхода — оба настоящие: «включить»
+        ведёт к разговору, «пока без голоса» оставляет человека в приложении с
+        полем текста. Отказаться — тоже законный выбор (шаг 36).
+      */}
+
+
+
+
+      {/* Шаг 16: граница видна **до** нажатия, а не после. Человек имеет право
+          знать, что здесь это ещё не проверяли, прежде чем нажмёт кнопку, —
+          иначе первая же неудача читается как «приложение сломано», хотя
+          проверено просто не было. */}
+      {/* Явный индикатор (шаг 49): слово, а не только цвет кнопки. Цвет не
+          видит дальтоник, не слышит диктор и не замечает тот, кто смотрит в
+          сторону; человек говорит в пустоту и решает, что приложение сломалось. */}
+
+
+      {/* D-106: прежняя кнопка только меняла текст и не останавливала захват. */}
+      <Text className={styles.note}>
+        Пауза микрофона временно недоступна. Отмена запрашивает отмену текущей фразы;
+        в режиме «слушаю всегда» захват может продолжиться. Проверьте устройство отдельно.
+      </Text>
+
+
       {/* Шаг 65: замер на этой машине, а не по паспорту. Пуск и скорость —
           разные числа: пять секунд тишины человек считает зависанием, даже если
           потом ответ идёт бойко. Единицы честные: слов в секунду, а не токенов. */}
-      <div className={styles.section}>
-        <Text className={styles.title}>Скорость на этой машине</Text>
-        {speed ? (
-          <>
-            <Text className={styles.note}>{saySpeed(speed, Date.now())}</Text>
-            <Text className={styles.note}>
-              ответ из 10 слов: {waitWord(waitMs(speed, 10))}
-            </Text>
-          </>
-        ) : (
-          <Text className={styles.note}>
-            ещё не мерили — первый прогон читает модель с диска, поэтому замер
-            после прогрева
-          </Text>
-        )}
-      </div>
+
 
       {/* Шаг 74: выгрузка по простою. Молчаливая выгрузка — это «приложение
           что-то сделало с памятью»; если потом что-то пойдёт не так, виноватым
@@ -3928,225 +4809,41 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       {/* Шаг 71: экран моделей — четыре факта, по которым выбирают. Порядок не
           случайный: сначала можно ли (лицензия), потом влезет ли, потом сколько
           ждать, и только потом что умеет. */}
-      {hw ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Модели</Text>
-          {cards.filter((item) => cardOffered(item, hwForModel(hw))).length === 0 ? (
-            <Text className={styles.note}>{nothingFits(hwForModel(hw))}</Text>
-          ) : null}
-          {cards.map((item) => (
-            <div key={item.name} className={styles.note}>
-              {cardLines(item, hwForModel(hw)).map((line) => (
-                <div key={line}>{line}</div>
-              ))}
-            </div>
-          ))}
-          <Text className={styles.note}>
-            всего на диске: {cardSize(cards.reduce((sum, item) => sum + item.sizeMb, 0))} — но
-            ставить нужно только ту, которая помещается
-          </Text>
-        </div>
-      ) : null}
+
 
       {/* Шаг 69: квоты и счёта нет — модели лежат файлами. Обещание через
           отсутствие механизма сильнее, чем «мы не будем»: нечему ломаться. */}
-      <div className={styles.section}>
-        <Text className={styles.title}>Модели — файлы на этом компьютере</Text>
-        <Text className={styles.note}>{noQuotaPromise()}</Text>
-        {modelFile === null ? (
-          <Text className={styles.note}>{modelMissing("модель")}</Text>
-        ) : modelReady ? (
-          <Text className={styles.note}>{modelAsFile(modelFile)}</Text>
-        ) : (
-          // Хеш не совпал: файл повреждён или подменён — запускать нельзя.
-          <Text className={styles.note}>{hashDamage(modelFile)}</Text>
-        )}
-        <Text className={styles.note}>
-          {looksLikeQuota(noQuotaPromise())
-            ? "в обещании затесался счётчик — это ошибка"
-            : "счётчика здесь нет ни в каком виде: ни баланса, ни «осталось фраз»"}
-        </Text>
-      </div>
+
 
       {/* Шаг 68: кэш токенизации. Экономия названа числом, а не «работает»:
           если экономия нулевая, кэш занимает память зря. */}
-      <div className={styles.section}>
-        <Text className={styles.title}>Кэш токенизации</Text>
-        <Text className={styles.note}>
-          {tokenCache.length === 0
-            ? "кэш пуст — после первой фразы повтор не пересчитывает историю заново"
-            : `${tokenCache.length} реплик в кэше, сэкономлено ${tokensSkipped} токенов`}
-        </Text>
-        <Text className={styles.note}>
-          кэш ограничен {KEEP_TOKENS} репликами: он ради скорости, и без предела сам
-          станет причиной нехватки памяти
-        </Text>
-      </div>
+
 
       {/* Шаг 67: окно памяти по задаче. «С запасом» платит памятью и временем
           всегда: внимание считается по всему окну, и пустое место в нём тоже. */}
-      <div className={styles.section}>
-        <Text className={styles.title}>Память контекста</Text>
-        <Text className={styles.note}>{sayWindow("voice")}</Text>
-        <Text className={styles.note}>{sayWindow("chat")}</Text>
-        <Text className={styles.note}>{sayWindow("plan")}</Text>
-        <Text className={styles.note}>{sayWindow("code")}</Text>
-        {windowWasteful("voice", windowFor("code")) ? (
-          <Text className={styles.note}>
-            одно окно на всё — это потеря: голосу хватает {windowFor("voice")} токенов
-            ({windowCache("voice")} МБ вместо {windowCache("code")} МБ)
-          </Text>
-        ) : null}
-      </div>
+
 
       {/* Шаг 66: дешёвая модель разбирает намерение, большая не просыпается.
           Сказано, сколько фраз дешёвая закрывает сама: меньше половины значит,
           что вторая модель только занимает память. */}
-      <div className={styles.section}>
-        <Text className={styles.title}>Разбор намерения</Text>
-        <Text className={styles.note}>
-          {intentStats.cheap + intentStats.big === 0
-            ? "быстрая модель разбирает простые фразы — 7B для этого не нужна"
-            : sayIntent({ ok: true, command: "команда", sure: 1 })}
-        </Text>
-        {intentStats.cheap + intentStats.big > 0 ? (
-          <Text className={styles.note}>
-            быстро разобрано {intentStats.cheap} из {intentStats.cheap + intentStats.big} (
-            {Math.round(intentShare(intentStats) * 100)}%)
-            {intentWorthTwo(intentStats) ? "" : " — вторая модель пока больше занимает память, чем помогает"}
-          </Text>
-        ) : null}
-        <Text className={styles.note}>
-          чтобы проверить: скажите простую фразу и посмотрите, ушла ли она большой
-          модели
-        </Text>
-      </div>
+
 
       {/* Шаг 63: лестница моделей. Предлагается самая большая из **влезающих**:
           «попробуйте, может, пойдёт» — не выбор, а лотерея. Потери названы
           заранее: выбирают не «лучшую модель», а потери, которые устраивают. */}
-      {hw ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Какая модель поместится</Text>
-          {(() => {
-            const available = hwForModel(hw);
-            const chosen = ladderPick(available);
-            if (chosen === null) {
-              return <Text className={styles.note}>{ladderNothing()}</Text>;
-            }
-            return (
-              <>
-                <Text className={styles.note}>
-                  на этой машине помещается «{chosen.name}» — {chosen.good}
-                </Text>
-                <Text className={styles.note}>{ladderWarning(chosen)}</Text>
-                {/* Шаг 64: квантование по умолчанию — Q4_K_M, с названной ценой.
-                    Q8 — только по доказанному замеру, иначе человек платит
-                    памятью за точность, которой не увидит. */}
-                <Text className={styles.note}>
-                  {sayQuant(chooseQuant().kind, Number.parseFloat(chosen.name))}
-                </Text>
-                <Text className={styles.note}>
-                  {whyNotSmaller()}
-                </Text>
-                <Text className={styles.note}>
-                  файл: {Math.round(quantSize(Number.parseFloat(chosen.name), chooseQuant().kind) / 102.4) / 10} ГБ
-                </Text>
-                <Text className={styles.note}>
-                  по паспорту: {speedWord({ step: chosen, measured: null, passport: 9 })}
-                </Text>
-                <Text className={styles.note}>
-                  ступени: {LADDER.map((step) => step.name).join(" · ")} — каждая
-                  следующая умнее и требует больше памяти
-                </Text>
-              </>
-            );
-          })()}
-        </div>
-      ) : null}
+
 
       {/* Шаг 99: повтор — одно слово. Имя выбирает человек: «мойка» вспомнят,
           «очистка диска C:» — нет. */}
-      {(() => {
-        const offers = suggestQuick(phrases, quick);
-        const first = offers[0];
-        return (
-          <div className={styles.section}>
-            <Text className={styles.title}>Быстрые команды</Text>
-            <Text className={styles.note}>{sayQuick(quick)}</Text>
-            {first ? (
-              <>
-                <Text className={styles.note}>{first.why}</Text>
-                <Text className={styles.note}>«{first.phrase}»</Text>
-                <Input
-                  value={quickName}
-                  placeholder="ваше слово"
-                  aria-label="Слово для быстрой команды"
-                  onChange={(_, data) => setQuickName(data.value)}
-                />
-                <Button
-                  appearance="subtle"
-                  onClick={() => {
-                    const check = checkQuickName(quickName, quick);
-                    if (!check.ok) {
-                      setQuickSay(check.why);
-                      return;
-                    }
-                    const made = createQuick(
-                      quickName,
-                      first,
-                      // Опасность берём у того, что уже распознано, а не выводим:
-                      // сокращение не должно становиться безопаснее.
-                      danger?.found === true,
-                      quick,
-                    );
-                    if (Array.isArray(made)) {
-                      setQuick(made);
-                      setQuickName("");
-                      setQuickSay(
-                        quickNeedsConfirm(made[made.length - 1] as Quick)
-                          ? "команда создана — подтверждение остаётся: необратимое не становится безопасным"
-                          : "команда создана",
-                      );
-                    } else {
-                      setQuickSay(made.why);
-                    }
-                  }}
-                >
-                  Назвать одним словом
-                </Button>
-              </>
-            ) : null}
-            {quickSay ? (
-              <Text className={styles.note} role="status" aria-live="polite">
-                {quickSay}
-              </Text>
-            ) : null}
-          </div>
-        );
-      })()}
+
 
       {/* Шаг 98: секрет вычищен до отправки. Сказано, что уйдёт модели, — иначе
           человек решит, что его не поняли. */}
-      {secretSay !== null ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Секрет</Text>
-          <Text className={styles.note} role="alert" aria-live="polite">
-            {secretSay}
-          </Text>
-        </div>
-      ) : null}
+
 
       {/* Шаг 97: «не понял» — результат, а не пустота. Сказано, что не понято,
           и есть пример, как сказать иначе. */}
-      {lostSay !== null ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Не понял</Text>
-          <Text className={styles.note} role="alert" aria-live="polite">
-            {lostSay}
-          </Text>
-        </div>
-      ) : null}
+
 
       {/* Шаг 96: «то же» — по прошлому разложению, а не по прошлому тексту.
           Иначе «с другой папкой» скопирует в ту же папку. */}
@@ -4196,210 +4893,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
               </Text>
             );
           })}
-        </div>
-      ) : null}
-
-      {/* Шаг 104: отмена обрывает текущий шаг и не запускает следующий.
-          Сделанное не отменяется молча — оно названо числом. */}
-      {draft?.plan ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Отмена</Text>
-          <Text className={styles.note} role="status" aria-live="polite">
-            {cancelNote ?? cancelSay(cancel)}
-          </Text>
-          {report !== null ? (
-            <Text className={styles.note}>
-              {`шагов отчиталось: ${report.steps.length} из ${cancel.total}`}
-              {" "}
-              <Button
-                appearance="subtle"
-                size="small"
-                onClick={() => {
-                  // Счёт — по **завершённым** шагам из отчёта, а не по нажатиям:
-                  // «сделано» должно значить «сделано».
-                  const after = report.steps.reduce((acc) => cancelFinished(acc), cancel);
-                  setCancel(after);
-                  setCancelNote(cancelSay(after));
-                }}
-              >
-                Отметить отчитавшиеся шаги
-              </Button>
-            </Text>
-          ) : null}
-          <Text className={styles.note}>
-            {"следующий шаг "}
-            {cancel.stopped || cancel.done >= cancel.total ? "не начнётся" : "начнётся"}
-            {" — проверка читается перед каждым шагом, а не один раз в начале"}
-          </Text>
-          <Button
-            appearance="subtle"
-            size="small"
-            onClick={() => {
-              // Отмена — только флаг: текущий шаг доводится до конца, обрывать его
-              // посередине значит оставить полдела, о которых не просили.
-              const stopped = cancelStop(cancel);
-              setCancel(stopped);
-              setCancelNote(cancelSay(stopped));
-            }}
-          >
-            Отменить выполнение
-          </Button>
-        </div>
-      ) : null}
-
-      {/* Шаг 105: любая рука отвечает — что сделано, чем доказано, что не
-          отменяется. Три поля обязательны: пустое доказательство читалось как
-          «всё хорошо», а неотменяемость узнавали после нажатия «отменить». */}
-      {report !== null ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Что сделано</Text>
-          {(() => {
-            const gates = draft?.gates ?? [];
-            // Шаг 106: все формы отчёта приведены к одной — экран не решает,
-            // какая у него в руках, и не показывает три правды об одном факте.
-            const reports = report.steps.map((step) => oneReport(step));
-            const total = wholeReport(reports);
-            const answers = reports.map((step) =>
-              handAnswer(
-                {
-                  did: `${step.tool} (${step.ok ? "выполнено" : step.reason})`,
-                  proof: step.proof,
-                  risk: gates.find((gate) => gate.position === step.position)?.risk ?? null,
-                },
-                step.tool,
-              ),
-            );
-            const cover = handCoverage(answers);
-            const attention = reportAttention(total);
-            // Шаг 118: три слова на каждый шаг. `failed` — не всегда «не сделано»:
-            // шаг мог выполниться и сломаться на проверке, и тогда честный ответ —
-            // «неизвестно».
-            const raws: ThreeRaw[] = report.steps.map((step) => ({
-              status: step.status,
-              proof: step.evidence,
-              confirmed: step.status === "ok" && (step.evidence ?? "").trim().length > 0,
-              conflicted: reports.find((item) => item.position === step.position)?.conflicts.length !== 0,
-              interrupted: step.status === "cancelled" && (step.reason ?? "").includes("время"),
-            }));
-            const three = threeTally(raws);
-            // Шаг 119: сбой не скрывает сделанного до него. Отчёт начинается с
-            // того, что получилось, и только потом — провал.
-            const failureSteps: FailureStep[] = report.steps.map((step, index) => ({
-              position: step.position,
-              what: step.registry,
-              answer: threeAnswer(raws[index] ?? { status: "pending" }),
-              reason: step.reason,
-            }));
-            const story = failureTell(failureSteps, three);
-            // Шаг 120: отчёт и откат — рядом. У каждого шага видно, можно ли его
-            // вернуть, и причины отказа названы, а не спрятаны за серой кнопкой.
-            const undoSteps: UndoStepHere[] = report.steps.map((step) => {
-              const risk = (draft?.gates ?? []).find((gate) => gate.registry === step.registry)?.risk ?? "read";
-              const reversible = risk === "read" || risk === "write-local";
-              return {
-                position: step.position,
-                what: step.registry,
-                undoable: reversible && step.status === "ok",
-                refusal: reversible
-                  ? step.status === "ok"
-                    ? ""
-                    : "шаг не выполнялся — возвращать нечего"
-                  : `риск ${risk}: сделанное не отменяется`,
-              };
-            });
-            const undo = undoHere(undoSteps);
-            // Шаг 144: повтор — по риску шага, а не по одному факту «не вышло».
-            // Безопасное повторяется само, необратимое — только со слова, и вопрос
-            // называет причину. Двойное удаление хуже отказа.
-            const repeatNotes = report.steps
-              .filter((step) => step.status !== "ok")
-              .map((step) => {
-                const risk = (draft?.gates ?? []).find((gate) => gate.registry === step.registry)?.risk ?? "read";
-                return { position: step.position, risk, note: repeatMark(risk, step.reason ?? "шаг не сделался") };
-              })
-              .filter((item) => item.note.length > 0);
-            return (
-              <>
-                <Text className={styles.note}>{reportSummary(total)}</Text>
-                <Text className={styles.note} role="status" aria-live="polite">
-                  {sayThree(three)}
-                </Text>
-                {report.stopped !== null || three.notDone > 0 ? (
-                  <>
-                    <Text className={styles.note}>{`сбой — ${failureLine(story)}`}</Text>
-                    {story.said.map((line) => (
-                      <Text key={`story-${line}`} className={styles.note}>
-                        {line}
-                      </Text>
-                    ))}
-                    {story.next.map((line) => (
-                      <Text key={`next-${line}`} className={styles.note}>
-                        {line}
-                      </Text>
-                    ))}
-                    <Text className={styles.note} role="status" aria-live="polite">
-                      {failureResumable(story).why}
-                    </Text>
-                  </>
-                ) : null}
-                <Text className={styles.note}>
-                  {`рука ответила полностью: ${cover.full} из ${cover.total}`}
-                </Text>
-                {/* Шаг 120: откат рядом с отчётом. У каждого шага видно, можно ли
-                    его вернуть, и причины отказа названы, а не спрятаны. */}
-                <Text className={styles.note} role="status" aria-live="polite">
-                  {`откат: ${undo.said}`}
-                </Text>
-                {undo.steps.map((step) => (
-                  <Text key={`undo-${step.position}`} className={styles.note}>
-                    {`${step.position}. ${step.what} — ${undoAt(step)}`}
-                  </Text>
-                ))}
-                {repeatNotes.map((item) => (
-                  <Text key={`repeat-${item.position}`} className={styles.note} role="status" aria-live="polite">
-                    {`${item.position}. ${item.note}`}
-                  </Text>
-                ))}
-                {undoOffer(undo) ? (
-                  <Button
-                    appearance="subtle"
-                    size="small"
-                    onClick={() => {
-                      // Одним нажатием — только то, что можно вернуть, в обратном
-                      // порядке: вернуть последнее первым.
-                      const can = undoOneClick(undo);
-                      const refused = undo.steps.filter((step) => !step.undoable && step.refusal);
-                      setEditNote(
-                        undoAfter(
-                          can.map((step) => `шаг ${step.position}`),
-                          refused.map((step) => `шаг ${step.position}: ${step.refusal ?? ""}`),
-                          undo.steps.length,
-                        ),
-                      );
-                      speak("откат начат — верну то, что можно вернуть");
-                    }}
-                  >
-                    Вернуть сделанное
-                  </Button>
-                ) : null}
-                {reports.map((step) => (
-                  <Text key={`answer-${step.position}`} className={styles.note}>
-                    {`${step.position + 1}. ${threeAnswer(raws[reports.indexOf(step)] ?? { status: "pending" })} — ${handLine(answers[reports.indexOf(step)] ?? answers[0]!)}`}
-                  </Text>
-                ))}
-                {attention.length > 0 ? (
-                  <Text className={styles.note}>{`внимание: ${attention.join("; ")}`}</Text>
-                ) : null}
-                {handWorst(answers).length > 0 ? (
-                  <Text className={styles.note}>
-                    {`чаще всего не хватает: ${handWorst(answers)
-                      .map((item) => `${item.gap} (${item.times})`)
-                      .join(", ")}`}
-                  </Text>
-                ) : null}
-              </>
-            );
-          })()}
         </div>
       ) : null}
 
@@ -4490,51 +4983,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </div>
       ) : null}
 
-      {/* Шаг 111: у каждого шага своя проверка — названа **до** запуска. «Готово»
-          говорит проверка, а не удобство: шаг без проверки помечен заранее. */}
-      {draft?.plan ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Как проверю результат</Text>
-          {(() => {
-            const steps = draft.plan?.steps ?? [];
-            // Вид проверки берётся из реестра: у одной руки результат — путь, у
-            // другой — число. Одна проверка на весь план была бы верой.
-            const checks = steps.map((step) => {
-              // Реестр — из того, что экран уже знает о руках. Без записи в
-              // реестре проверки нет, и это честно помечается как «none».
-              const tool = (items ?? []).find((item) => item.tool === step.registry) ?? null;
-              const registry = `${tool?.key ?? ""} ${tool?.example ?? ""}`.toLowerCase();
-              const proof: StepProof = /переименован|посчита|найдено|файлов/.test(registry)
-                ? "count"
-                : /созда|перемест|скопир|удал|путь/.test(registry)
-                  ? "path"
-                  : /текст|содержим|запиш/.test(registry)
-                    ? "content"
-                    : tool === null
-                      ? "none"
-                      : "marker";
-              return proofFor(step.why ?? step.registry, proof, step.params?.["path"] ?? "");
-            });
-            const got = proofPlan(checks);
-            return (
-              <>
-                <Text className={styles.note}>{sayProof(got)}</Text>
-                {got.said.map((line) => (
-                  <Text key={line} className={styles.note}>
-                    {line}
-                  </Text>
-                ))}
-                {report !== null ? (
-                  <Text className={styles.note} role="status" aria-live="polite">
-                    {`после запуска: ${report.steps.map((step, index) => proofDone(checks[index]?.proof ?? "none", step.status === "ok").said).join("; ")}`}
-                  </Text>
-                ) : null}
-              </>
-            );
-          })()}
-        </div>
-      ) : null}
-
       {/* Шаг 112: порядок — из зависимостей, а не из файла. Перестановка названа
           причиной, а не применена молча. */}
       {draft?.plan && draft.plan.steps.length > 1 ? (
@@ -4575,62 +5023,17 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           <Text className={styles.title}>Цена ошибки</Text>
           {(() => {
             const steps = draft.plan?.steps ?? [];
-            const dangers: StrongDanger[] = steps.map((step) => {
-              const gate = (draft.gates ?? []).find((item) => item.registry === step.registry) ?? null;
-              const risk = gate?.risk ?? "read";
-              return {
-                what: step.why ?? step.registry,
-                undoable: risk === "read" || risk === "write-local",
-                // Цена — из того, что шаг делает с настоящими параметрами.
-                price: Object.values(step.params ?? {}).filter((value) => value.trim().length > 0).join(", "),
-                risk,
-              };
-            });
             return (
               <>
-                <Text className={styles.note} role="status" aria-live="polite">
-                  {strongSummary(dangers)}
-                </Text>
-                {(() => {
-                  /*
-                    Шаг 180: «что бы это сделало» — без исполнения. Предпросмотр
-                    отвечал, что будет **делаться**; согласие дают на **результат**.
-                    И «неизвестно сколько» здесь отдельный ответ, а не ноль.
-                  */
-                  const drySteps: DryStep[] = steps.map((item) => {
-                    const gate = (draft.gates ?? []).find((one) => one.registry === item.registry) ?? null;
-                    const risk = gate?.risk ?? "read";
-                    const seen = blastFromParams(item.params ?? {});
-                    return {
-                      what: item.why ?? item.registry,
-                      from: Object.values(item.params ?? {}).find((value) => value.includes("\\")) ?? "",
-                      to: "",
-                      count: seen === null ? null : seen.files.length,
-                      bytes: seen === null ? null : seen.files.reduce((sum, file) => sum + file.bytes, 0),
-                      undoable: risk === "read" || risk === "write-local",
-                    };
-                  });
-                  const dry = dryReport(drySteps);
-                  const first = dryNeedsFirst(dry);
-                  return (
-                    <>
-                      <Text className={styles.note}>{dry.said}</Text>
-                      {first.first ? <Text className={styles.note}>{first.why}</Text> : null}
-                    </>
-                  );
-                })()}
-                {dangers.map((danger, index) => {
-                  const asked = strongQuestion(danger);
+                <Text className={styles.note}>Возможность отката этого плана не определена по уровню риска.</Text>
+                {steps.map((step, index) => {
+                  const gate = (draft.gates ?? []).find((item) => item.position === index + 1);
                   // Шаг 162: объём до нажатия. Риск говорит «что может быть», смета —
                   // «сколько именно»: «удалить 340 файлов» понятнее, чем «удалить папку».
-                  const step = steps[index];
                   const kind = blastKindOf(step?.registry ?? "");
                   const seen = blastFromParams(step?.params ?? {});
                   const size = blastOf(kind, seen, seen === null ? "папку не удалось посмотреть до запуска" : "");
                   const loud = blastLouder(size, seen?.files.length ?? 0, kind);
-                  // Шаг 163: куда уйдёт удаление — до нажатия. «Удали» без уточнения
-                  // значит корзину: ошибка в чужом деле должна быть поправима.
-                  const trash = kind === "delete" || kind === "trash" ? trashWhere(step?.why ?? "") : null;
                   // Шаг 164: путь из шага проверяется пределом **до** запуска. `..`
                   // и соседняя папка с похожим именем — разные и обе вне предела.
                   const paths = Object.entries(step?.params ?? {})
@@ -4674,10 +5077,9 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
                   const asks = blocked.map((item) => netAskBefore(item.value).said);
                   return (
                     <Text key={`danger-${index}`} className={styles.note}>
-                      {`${index + 1}. ${strongMark(danger)} · ${asked.text}`}
+                      {`${index + 1}. ${step.registry} · риск: ${gate?.risk ?? "неизвестен"}`}
                       {step?.params ? ` · ${blastLine(size)}` : ""}
                       {loud.loud ? ` · ${loud.why}` : ""}
-                      {trash ? ` · ${trashSay(trash, true)} · ${trashJournalNote(true, trash.where)}` : ""}
                       {outside.map((item) => (
                         <span key={`outside-${item.value}`}>{` · ${folderSay(item.got)}`}</span>
                       ))}
@@ -4694,21 +5096,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
                           } · ${item.sig}`}
                         </span>
                       ))}
-                      {" "}
-                      <Button
-                        appearance="subtle"
-                        size="small"
-                        onClick={() => {
-                          // Слабый ответ не отвечает на сильный вопрос.
-                          const ok = strongAllows(danger, { checked: true, word: "удалить" });
-                          setApproved((current) =>
-                            ok ? [...new Set([...current, index])] : current.filter((position) => position !== index),
-                          );
-                          speak(ok ? `шаг ${index + 1}: согласен` : `шаг ${index + 1}: так нельзя — нужно назвать цену словом`);
-                        }}
-                      >
-                        {asked.ask === "word" ? "Подтвердить словом" : "Согласиться"}
-                      </Button>
                     </Text>
                   );
                 })}
@@ -4814,133 +5201,15 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         ) : null}
       </div>
 
-      {/* Шаг 163: корзина вместо удаления по умолчанию — и путь назад из журнала.
-          Ядро пишет журнал отката само; здесь он читается числом, чтобы «вернуть
-          можно» не было обещанием без основания. */}
       <div className={styles.section}>
-        <Text className={styles.title}>Вернуть удалённое</Text>
+        <Text className={styles.title}>Откат за сессию</Text>
         <Text className={styles.note}>
-          удаление по умолчанию идёт в корзину: ошибка должна быть поправима
+          Журнал относится ко всей текущей сессии, а не к отдельной задаче. Удалённое в корзину через него не восстанавливается.
         </Text>
-        <Button
-          size="small"
-          appearance="subtle"
-          onClick={() => {
-            void undoReport()
-              .then((preview) => {
-                // Считаем только то, что действительно вернёт файлы: журнал помнит
-                // и то, чего уже нет, и «вернётся 3 из 5» — честный ответ.
-                // Только выполнимые шаги: `refusal === null` значит «вернётся», а
-                // строка — причину, по которой нет. Обещать больше журнала нельзя.
-                const doable = preview.steps.filter((step) => step.refusal === null);
-                const got = trashRestoreCount(
-                  doable.map((step) => ({ from: step.entry.from, kind: step.entry.kind })),
-                  (path) => doable.some((step) => step.entry.from === path),
-                );
-                setJournal(got);
-                setJournalSaid(preview.note);
-                /*
-                  Шаг 175: «что именно вернётся» — предметами, до нажатия. Шаг 120
-                  называл **шаги**; человеку нужны **файлы**: куда вернётся и откуда
-                  уйдёт. И честно про те, что вернуть уже нельзя.
-                */
-                // «На месте» — только то, про что ядро не сказало `refusal`:
-                // проверять существование по самому журналу значило бы отвечать
-                // «да» на вопрос, на который ядро уже ответило «нет».
-                const alivePaths = new Set(
-                  preview.steps.filter((step) => step.refusal === null).map((step) => step.entry.from),
-                );
-                const listed = undoItemsList(
-                  preview.steps.map((step) => ({ kind: step.entry.kind, from: step.entry.from, to: step.entry.to })),
-                  (path) => alivePaths.has(path),
-                );
-                setUndoList({
-                  lines: listed.map((item) => item.said),
-                  summary: undoItemsSummary(listed, 0).said,
-                });
-              })
-              .catch((problem: unknown) => {
-                setJournal({ can: 0, total: 0, said: problem instanceof Error ? problem.message : String(problem) });
-              });
-          }}
-        >
-          Что вернёт журнал
+        <Button size="small" appearance="subtle" onClick={() => onOpen?.("settings")}>
+          Открыть журнал отката в настройках
         </Button>
-        {journal ? (
-          <Text className={styles.note} role="status" aria-live="polite">
-            {`${journal.said}${journalSaid ? ` · ${journalSaid}` : ""}`}
-          </Text>
-        ) : null}
-        {/* Шаг 175: что именно вернётся — предметами. «Вернуть 3 из 5» без списка
-            заставляет верить на слово; список называет файлы и их пути. */}
-        {undoList !== null && undoList.lines.length > 0 ? (
-          <div className={styles.note}>
-            <Text className={styles.note}>{`что вернётся: ${undoList.summary}`}</Text>
-            {undoList.lines.slice(0, 5).map((said) => (
-              <Text key={said} className={styles.note}>
-                {`· ${said}`}
-              </Text>
-            ))}
-          </div>
-        ) : null}
-        {journal !== null && journal.can > 0 ? (
-          <Button
-            size="small"
-            appearance="primary"
-            onClick={() => {
-              void undoApply()
-                .then((report) => {
-                  speak(`вернул ${report.undone}; откажу не смог: ${report.refused.length}`);
-                })
-                .catch((problem: unknown) =>
-                  speak(problem instanceof Error ? problem.message : "вернуть не удалось"),
-                );
-            }}
-          >
-            Вернуть
-          </Button>
-        ) : null}
       </div>
-
-      {/* Шаг 114: повторный запуск видит, что уже сделано, и не делает дважды.
-          «Создать папку» на существующую — успех, а не провал. */}
-      {draft?.plan ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Что уже сделано</Text>
-          {(() => {
-            const steps = draft.plan?.steps ?? [];
-            const verdicts = steps.map((step) => idemJudge(step.registry, step.params, pastRuns, Date.now()));
-            return (
-              <>
-                <Text className={styles.note} role="status" aria-live="polite">
-                  {idemSummary(verdicts)}
-                </Text>
-                {verdicts.map((verdict, index) => (
-                  <Text key={`idem-${index}`} className={styles.note}>
-                    {`${index + 1}. ${verdict.kind === "skip" ? "пропущу" : "выполню"} — ${verdict.why}`}
-                  </Text>
-                ))}
-                <Button
-                  appearance="subtle"
-                  size="small"
-                  onClick={() => {
-                    // Лента прошлых запусков пополняется **по настоящему отчёту**:
-                    // отметка «сделано» должна значить «сделано», а не «нажал».
-                    const ok = report?.steps.filter((step) => step.status === "ok").length ?? 0;
-                    setPastRuns((current) => [
-                      ...current,
-                      ...steps.slice(0, ok).map((step) => idemRemember(step.registry, step.params, true, Date.now())),
-                    ]);
-                    speak(idemSummary(verdicts));
-                  }}
-                >
-                  Запомнить сделанное
-                </Button>
-              </>
-            );
-          })()}
-        </div>
-      ) : null}
 
       {/* Шаг 115: план, который нельзя собрать из рук, отказывает целиком — и
           называет, чего не хватает. Половина плана теряет файл, который хотели
@@ -5299,46 +5568,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           действительно останавливает. */}
       {/* Шаг 139: порог «слишком долго» задаёт человек: на слабой машине 4 с — это
           норма, а не зависание. Границы названы, кривое значение не ломает порог. */}
-      <div className={styles.section}>
-        <Text className={styles.title}>Что считать долгим</Text>
-        <Input
-          aria-label="порог «слишком долго», секунды"
-          value={longField}
-          onChange={(_, data) => {
-            // Пока печатают — не ругаемся: проверка на уходе из поля и по кнопке.
-            setLongField(data.value);
-          }}
-        />
-        <Text className={styles.note}>{longHint()}</Text>
-        <Button
-          size="small"
-          onClick={() => {
-            const got = longRead(longField, longSetting.setting);
-            setLongSetting(got);
-            setLongField(String(got.setting.seconds));
-            setLongEditSaid(got.said);
-            // Новый порог действует на **идущее** ожидание тоже: если он стал короче,
-            // вопрос должен прийти по новому числу, а не по старому таймеру.
-            setLongWait((was) => {
-              if (was === null || was.askedAt === null) return was;
-              return { ...was, askedAt: null };
-            });
-            try {
-              globalThis.localStorage?.setItem("jar.longMs", longSave(got.setting));
-            } catch {
-              // Хранилище недоступно — порог действует до перезапуска, и это не тайна.
-            }
-          }}
-        >
-          Сохранить порог
-        </Button>
-        <Text className={styles.note} role="status" aria-live="polite">
-          {longEditSaid !== "" ? longEditSaid : `сейчас: ${longSetting.setting.seconds} с`}
-        </Text>
-        {longSuggest(machine?.weak === true, kernel.coldMs).trim() !== "" ? (
-          <Text className={styles.note}>{longSuggest(machine?.weak === true, kernel.coldMs)}</Text>
-        ) : null}
-      </div>
+
       {longWait?.askedAt != null ? (
         <div className={styles.section}>
           <Text className={styles.title}>Это долго</Text>
@@ -5398,6 +5628,769 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       ) : null}
       {/* Шаг 127: частый вопрос отвечается из реестра, без модели — и сказано,
           откуда ответ. Это не про задержку и не про отрезки: отдельное место. */}
+
+      {/*
+        Шаги 168–169: согласие отдельно по каналам, с датой, и отзыв, который
+        действует сразу. «По умолчанию» здесь значит «не разрешено»: согласие по
+        умолчанию — не согласие.
+      */}
+      {/*
+        Шаг 179: граница прав была разрезана на пять мест — согласия, папки, хосты,
+        режим «без меня», «чего не делаю». Человек складывал ответ в голове и
+        терял половину. Кнопка собирает всё в один свод: разрешено / ждёт слова /
+        запрещено / нет вовсе.
+      */}
+
+
+
+
+      {/*
+        Шаг 167: «что уйдёт наружу» — наблюдаемое свойство, а не обещание.
+        Единственная дверь в сеть — загрузка модели; локальный движок назван
+        отдельно, потому что `127.0.0.1` — это свой же компьютер, и путать его с
+        интернетом значит и пугать зря, и прятать настоящее.
+      */}
+
+
+      {/* Шаг 161: один список прав. «Что умею» и «чего не делаю никогда» — в одном
+          месте и из одного снапшота реестра: второй перечень можно забыть обновить,
+          и он разойдётся с тем, что правда. */}
+
+      {/* Шаг 101: до запуска видно цель, шаги, риск и что изменится. Подробности
+          за кнопкой не читают: согласие дают на то, что видно при нажатии. */}
+      {draft?.plan ? (() => {
+        const steps: PreviewStep[] = draft.plan.steps.map((step, index) => {
+          const gate = (draft.gates ?? []).find((item) => item.position === index);
+          return {
+            what: step.why ?? step.registry,
+            // Что изменит шаг — словами действия, а не параметрами: параметры
+            // уже показаны выше, и второй раз они читаются как другой факт.
+            changes: step.why ?? "изменит файлы по параметрам шага",
+            risk: riskOf(gate?.risk ?? "read"),
+            // Отмена не возвращает уже сделанное: это другой факт, чем риск.
+            undoable: gate?.risk === "read" || gate?.risk === "write-local",
+          };
+        });
+        const view: PlanPreviewView = { goal: draft.plan.goal, steps };
+        return (
+          <div className={styles.section}>
+            <Text className={styles.title}>Что будет сделано</Text>
+            {previewLines(view).map((line) => (
+              <Text key={line} className={styles.note} role={previewSafe(view) ? "status" : "alert"} aria-live="polite">
+                {line}
+              </Text>
+            ))}
+            <Text className={styles.note}>
+              {previewScope(steps.length, draft.plan.goal)}
+            </Text>
+            {previewGaps(view).length > 0 ? (
+              <Text className={styles.note}>
+                не названо: {previewGaps(view).join(", ")} — спрошу до запуска
+              </Text>
+            ) : null}
+            {previewSafe(view) ? null : (
+              <Text className={styles.note}>
+                риск: {previewRiskWord(view.steps.reduce((high, item) => (high === "read" ? item.risk : high), "read" as PreviewStep["risk"]))} — согласие на слепой запуск это не согласие
+              </Text>
+            )}
+          </div>
+        );
+      })() : null}
+
+      {/* Шаг 95: две разные руки — один короткий вопрос из того, что нашлось.
+          Вариант меню — не вопрос, а отказ; десять вариантов — меню, а не выбор. */}
+
+
+      {/* Шаг 94: «снеси всё нафиг» — то же намерение, что «снеси всё». Названа
+          цена, а не мораль о шутках. */}
+
+
+      {/* Шаг 93: человек говорит своими словами — «почисти», «убери мусор»;
+          реестр знать не обязан. */}
+      {synonymSay.length > 0 ? (
+        <div className={styles.section}>
+          <Text className={styles.title}>Что вы хотели</Text>
+          {synonymSay.map((line) => (
+            <Text key={line} className={styles.note} role="status" aria-live="polite">
+              {line}
+            </Text>
+          ))}
+        </div>
+      ) : null}
+
+      {/* Шаг 92: сколько — числом, диапазоном или честным «не сказано».
+          «Несколько» для необратимого не годится: это лотерея. */}
+      {amount !== null && amount.kind !== "none" ? (
+        <div className={styles.section}>
+          <Text className={styles.title}>Сколько именно</Text>
+          <Text className={styles.note} role="status" aria-live="polite">
+            {sayAmount(amount)}
+          </Text>
+          {amountEnough(amount) ? null : (
+            <Text className={styles.note}>
+              для действия, которое не отменить, нужно точное число или диапазон
+            </Text>
+          )}
+        </div>
+      ) : null}
+
+      {/* Шаг 91: когда — до исполнения. Три разных «когда»: по часам, после
+          события, по условию. Сделать сразу то, что просили на завтра, — ошибка,
+          которую видно не сразу. */}
+
+
+      {/* Шаг 86: понимание проверяется по результату. «Готово» говорится
+          только когда сходится — иначе слово перестаёт значить «получилось». */}
+
+
+      {/* Шаг 85: «сделай как вчера» — память это не только факты, но и способы.
+          Хранится **сделанное**, и оно показано до повтора, а не угадано. */}
+
+
+      {/* Шаг 84: отрицание разобрано до исполнения. Самая дорогая ошибка —
+          полярность: «не удаляй» и «удали» отличаются одним словом. */}
+
+
+      {/* Шаг 83: два дела из одной фразы — списком, по очереди, в порядке
+          человека. Молчаливое деление хуже: непонятно, почему делается ещё. */}
+      {deedsSays(deeds) !== null ? (
+        <div className={styles.section}>
+          <Text className={styles.title}>Дел несколько</Text>
+          <Text className={styles.note} role="status" aria-live="polite">
+            {deedsSays(deeds)}
+          </Text>
+          {deedsPlan(deeds).map((line) => (
+            <Text key={line} className={styles.note}>
+              {line}
+            </Text>
+          ))}
+        </div>
+      ) : null}
+
+      {/* Шаг 82: вопрос — только если необратимо **и** неоднозначно. Лишний
+          вопрос учит отвечать не читая, и тогда настоящий пропустят. */}
+      {draft?.plan ? (() => {
+        // Необратимо — риск destructive: отменить нечем. Неоднозначно — в плане
+        // больше одного шага.
+        // Риск каждого шага — в gates плана; «точно» — когда объект один.
+        const destructive = (draft.gates ?? []).some(
+          (gate) => gate.risk === "destructive" || gate.risk === "money" || gate.risk === "identity",
+        );
+        const plan: AskPlan = {
+          irreversible: destructive,
+          matches: draft.plan.steps.length,
+          exact: draft.plan.steps.length === 1,
+        };
+        const check = askNeed(plan);
+        return (
+          <div className={styles.section}>
+            <Text className={styles.title}>Спрашивать или делать</Text>
+            <Text className={styles.note} role="status" aria-live="polite">
+              {check.ask
+                ? askQuestion(plan, draft.plan.steps.map((step) => step.why ?? step.registry))
+                : check.why}
+            </Text>
+            <Text className={styles.note}>{askRule()}</Text>
+          </div>
+        );
+      })() : null}
+
+      {/* Шаг 81: как понята фраза — до действия. Разбор не придумывает:
+          чего во фразе нет, того нет и в намерении. */}
+      {heardIntent !== null && saidIntent !== null ? (
+        <div className={styles.section}>
+          <Text className={styles.title}>Как я понял</Text>
+          <Text className={styles.note}>«{heardIntent}»</Text>
+          <Text className={styles.note} role="status" aria-live="polite">
+            {saidIntent}
+          </Text>
+          <Text className={styles.note}>
+            если понял не то — скажите иначе, я не угадываю
+          </Text>
+        </div>
+      ) : null}
+
+      {/* Шаг 80: удаление называет числа и следствие. «Удалить модель» не
+          говорит, 400 МБ это или 4.7 ГБ, — от этого зависит, поможет ли вообще. */}
+
+
+      {/* Шаг 79: отчёт «почему выбрана эта модель». Причина — **факт о его
+          машине**, а не «мы так решили»: иначе решение не понять, не оспорить и
+          не связать с изменениями. */}
+
+
+      {/* Шаг 78: совместимость с железом — до запуска, словами. Тихая
+          деградация худшая: модель работает втрое медленнее, а человек выбирает
+          меньшую, хотя дело было не в модели. */}
+
+
+      {/* Шаг 77: код и разговор — разные модели. Сказано, какая отвечает:
+          иначе разная длина ответов выглядит как нестабильность. */}
+
+
+      {/* Шаг 76: сравнение двух моделей на пяти своих фразах. Ответы рядом, а не
+          по очереди: по очереди сравнение требует памяти, а человек предыдущий
+          ответ помнит примерно никак. */}
+
+
+      {/* Шаг 75: один движок по умолчанию — проще, чем зоопарк. Своя модель на
+          роль включается с причиной и по одной; назад — одним действием. */}
+
+
+      {/* Шаг 62: какая модель на какую роль и **почему**. Без причины разная
+          скорость ответов выглядит как нестабильность. */}
+
+
+      {/* Шаг 61: профиль машины — факты и их следствие, а не голые цифры.
+          Оценка называется оценкой: диск определён по типу, а не замером. */}
+
+
+      {/* Шаг 60: журнал фраз — одна строка на фразу, в ней три факта. Слитый
+          текст «запрос/результат» не показал бы, **где** разошлось. Плохие строки
+          помечены: человек ищет не всё подряд, а где сломалось. */}
+
+
+      {/* Шаг 59: ответ голосом — одной кнопкой, а не в настройках. Состояние
+          словом, а не значком динамика: значок не читается ни диктором, ни
+          дальтоником, ни тем, кто смотрит в сторону. При выключенном голосе
+          подтверждение и ошибка всё равно звучат (см. speak). */}
+
+      {/* Шаг 57: свой словарь. Человек добавляет слова, которые распознавание не
+          знает, — и сразу работает, без «применить»: отложенное действие не
+          сделают. Сказано, сколько слов и сколько ещё поместится; удаление —
+          крестиком, иначе через месяц словарь полон мусора и хуже пустого. */}
+
+
+      {/* Шаг 58: уверенность словами и правка по словам. «Уверенность 90%»
+          человеку ничего не говорит, а «мог ослышаться в: блок нот» говорит,
+          куда смотреть. Правится одно слово — иначе точность наказывается. */}
+      {heardWords && heardWords.length > 0 ? (
+        <div className={styles.section}>
+          <Text className={styles.note} role="status" aria-live="polite">
+            {saySure(heardWords)}
+          </Text>
+          <div className={styles.answer}>
+            {heardWords.map((word, index) => (
+              <Input
+                key={`${index}:${word.text}`}
+                value={word.fixed ?? word.text}
+                aria-label={`Слово ${index + 1}: ${word.text}`}
+                onChange={(_, data) => {
+                  const next = fixWord(heardWords, index, data.value);
+                  setHeardWords(next);
+                  setText(sureText(next));
+                }}
+              />
+            ))}
+          </div>
+          {askConfirm(heardWords) ? (
+            <Text className={styles.note}>{askConfirm(heardWords)}</Text>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Только граница, без повтора того, что уже сказала карточка выше: если
+          распознавание готово, «работает здесь» там уже написано, и второй раз
+          это шум. */}
+
+
+      <Switch
+        checked={always}
+        disabled={!mic.alwaysSupported}
+        label={voice.always}
+        onChange={(_event, data) => {
+          setAlways(data.checked);
+          if (!data.checked && mic.listening) mic.stop();
+        }}
+      />
+      <Text className={styles.note}>{voice.alwaysHint}</Text>
+      {!mic.alwaysSupported ? (
+        <Text className={styles.note}>
+          {localEngine ? voice.alwaysNoMic : voice.alwaysNoEngine}
+        </Text>
+      ) : null}
+
+      {front ? (
+        <Text className={styles.note}>
+          {`${voice.contextTitle}: ${voice.contextLine(front.title, front.process)}`}
+        </Text>
+      ) : null}
+      {usedAround ? (
+        <Text className={styles.note}>{voice.contextUsing(usedAround)}</Text>
+      ) : null}
+      {frontError ? (
+        <Text className={styles.note}>{voice.contextNone(frontError)}</Text>
+      ) : null}
+
+      <Text className={styles.note}>{voice.hotkey}</Text>
+
+
+      {speech ? (
+        <Text className={speech.found && speech.model ? styles.localReady : styles.note}>
+          {speech.found && speech.model
+            ? voice.localReady(speech.program ?? "")
+            : speech.found
+              ? voice.localNoModel(speech.models_dir)
+              : voice.localNone(speech.search_dir)}
+        </Text>
+      ) : null}
+
+      {isolation ? (
+        <Text className={styles.note}>
+          {isolation.available
+            ? voice.ceilings(isolation.summary, isolation.note)
+            : voice.ceilingsNone(isolation.note)}
+        </Text>
+      ) : null}
+
+      <MicrophoneCheck
+        ref={micCheckRef}
+        active={active}
+        disabled={mic.listening || mic.processing}
+        canStart={() => !mic.isBusy()}
+        onBusyChange={setMicCheckBusy}
+      />
+
+
+
+      {/*
+        Слово человека о себе. Стоит выше поля задачи и не спрятано за измерениями:
+        чтобы сказать «я ухожу», не нужно сначала что-то напечатать.
+      */}
+      <div className={styles.bar}>
+        <Button
+          size="small"
+          appearance="subtle"
+          disabled={machineBusy}
+          onClick={() => {
+            void sayPresence("away");
+          }}
+        >
+          {voice.presenceAway}
+        </Button>
+        <Button
+          size="small"
+          appearance="subtle"
+          disabled={machineBusy}
+          onClick={() => {
+            void sayPresence("near");
+          }}
+        >
+          {voice.presenceNear}
+        </Button>
+        <Button
+          size="small"
+          appearance="subtle"
+          disabled={machineBusy || !machine?.declared}
+          onClick={() => {
+            void sayPresence(null);
+          }}
+        >
+          {voice.presenceClear}
+        </Button>
+        <Text className={styles.note}>
+          {machine?.declared ? voice.presenceSaid(machine.declared) : voice.presenceHint}
+        </Text>
+      </div>
+      {presenceError ? (
+        <Text className={styles.error} role="alert" aria-live="polite">{voice.presenceError(presenceError)}</Text>
+      ) : null}
+
+
+
+
+
+
+
+
+      {/*
+        Шаг 159: экран восстановления. Число прерванных дел раньше считалось и
+        выбрасывалось — человек не узнавал, что дело прервалось, пока не
+        заглядывал в очередь. Блок стоит выше очереди: он про прошлый запуск, и
+        сначала надо решить, что с ним, а потом смотреть на новые дела.
+        Кнопки — оба настоящих выхода: продолжать и убрать. Ни один не
+        происходит сам: дело уже потеряло процесс, и молча начать его заново
+        значит решать за человека.
+      */}
+
+
+
+
+      {machine || machineError ? (
+        <div className={styles.section}>
+          <Text className={styles.title}>{voice.machineTitle}</Text>
+          {machine ? (
+            <Text className={styles.note}>
+              {voice.machineSummary(
+                machine.budget.mode,
+                machine.budget.parallel,
+                machine.budget.reason,
+              )}
+            </Text>
+          ) : null}
+          {machine?.weak ? (
+            <Text className={styles.note}>{voice.machineWeak}</Text>
+          ) : null}
+          {machine?.sample ? (
+            <Text className={styles.note}>
+              {voice.machineNumbers(
+                machine.sample.cpu_percent,
+                machine.sample.ram_free_mb,
+                machine.sample.ram_total_mb,
+                machine.sample.idle_seconds,
+              )}
+            </Text>
+          ) : null}
+          {machine && !machine.budget.may_start ? (
+            <Text className={styles.error} role="alert" aria-live="polite">{voice.machineStop}</Text>
+          ) : null}
+          {machine ? <Text className={styles.note}>{machine.note}</Text> : null}
+          {machineError ? (
+            <Text className={styles.error} role="alert" aria-live="polite">{voice.machineError(machineError)}</Text>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Согласие на зрение, его срок и что попадёт в кадр — до снимка, а не
+          после. Это не баннер: строка живёт ровно столько, сколько сессия. */}
+      {gaze !== null || gazeSaid !== "" ? (
+        <div className={styles.section}>
+          {gaze !== null ? (
+            <>
+              <Text className={styles.note} role="status" aria-live="polite">
+                {gazeSaid} {gazeLeft}
+              </Text>
+              <Text className={styles.note}>
+                посмотрели {gaze.looks} {gaze.looks === 1 ? "раз" : "раза"}, кадры не сохранены
+              </Text>
+            </>
+          ) : (
+            <Text className={styles.note} role="status" aria-live="polite">
+              {gazeSaid}
+            </Text>
+          )}
+        </div>
+      ) : null}
+
+      {/* Секция видна всегда: иначе кнопка «Что на экране» появлялась бы только
+          после первого снимка — то есть зрение надо было бы сначала угадать, а
+          потом разрешить. Так было в первой правке шага 83, и это поймал тест. */}
+
+
+
+
+
+
+
+
+
+
+      {onOpen ? (
+        <div className={styles.hood}>
+          <Text className={styles.note}>{voice.underHood}</Text>
+          <Button appearance="subtle" size="small" onClick={() => onOpen("catalog")}>
+            {voice.openCatalog}
+          </Button>
+          <Button appearance="subtle" size="small" onClick={() => onOpen("hands")}>
+            {voice.openHands}
+          </Button>
+          <Button appearance="subtle" size="small" onClick={() => onOpen("flows")}>
+            {voice.openFlows}
+          </Button>
+          <Button appearance="subtle" size="small" onClick={() => onOpen("journal")}>
+            {voice.openJournal}
+          </Button>
+        </div>
+      ) : null}
+
+      {/*
+        Шаг 114: микрофон показывает, что он слышит, — числом и словами.
+        Без этого «не слышит» и «слишком тихо» неотличимы, и человек
+        крутит настройки вместо того, чтобы отодвинуться от микрофона.
+        Шумовой порог — второй половины: без него тихая комната даёт порог
+        ноль и ловит дыхание, а шумная — уводит порог так высоко, что
+        человека не слышно. Оба числа берутся из правил, а не из вёрстки.
+      */}
+
+
+      {/*
+        Шаг 135: когда человек говорит, а когда просто шумит комната. Без этого
+        «слушаю всегда» пишет часы тишины, а «конец фразы по паузе» рвёт её на
+        куски: приложение слышит «сделай» и «это» отдельно. Три правила показаны
+        прогоном на сигнале, а не обещанием: хлопок, фраза и тишина.
+      */}
+
+
+      {/*
+        Шаг 120: доказательство, а не обещание. Журнал фраз вычищает секреты
+        (`previewHeard`) — но путей записи пять, и достаточно одного без
+        вычистки, чтобы пароль оказался в файле. Поэтому здесь прогон: фразы с
+        настоящими секретами проходят через все пять путей, и значение ищется
+        в получившемся. Пусто — граница держит; иначе назван путь, а не факт.
+      */}
+
+
+      {/*
+        Шаг 146: словарь реестра подсказывает распознавателю имена программ.
+        Человек произносит единственное важное слово фразы — имя программы, — и
+        именно его слышат неправильно: «эксель» → «и к сердцу», «блокнот» → «блок
+        нот». Но подсказка — не приказ: она небольшая и не засоряет фразу частыми
+        словами, иначе начнёт перетягивать на себя чужую речь.
+      */}
+
+
+      <details className={styles.advanced}><summary>Дополнительные сведения и инструменты</summary>
+        <div className={styles.advancedContent}>
+      <RightNowCard />
+
+      <WhatNowCard screen={whatNowScreen} />
+
+      <WeekStatsCard />
+
+      <TrustCard />
+
+      <div className={styles.section}>
+        <Text className={styles.title}>Скорость на этой машине</Text>
+        {speed ? (
+          <>
+            <Text className={styles.note}>{saySpeed(speed, Date.now())}</Text>
+            <Text className={styles.note}>
+              ответ из 10 слов: {waitWord(waitMs(speed, 10))}
+            </Text>
+          </>
+        ) : (
+          <Text className={styles.note}>
+            ещё не мерили — первый прогон читает модель с диска, поэтому замер
+            после прогрева
+          </Text>
+        )}
+      </div>
+
+      {hw ? (
+        <div className={styles.section}>
+          <Text className={styles.title}>Модели</Text>
+          {cards.filter((item) => cardOffered(item, hwForModel(hw))).length === 0 ? (
+            <Text className={styles.note}>{nothingFits(hwForModel(hw))}</Text>
+          ) : null}
+          {cards.map((item) => (
+            <div key={item.name} className={styles.note}>
+              {cardLines(item, hwForModel(hw)).map((line) => (
+                <div key={line}>{line}</div>
+              ))}
+            </div>
+          ))}
+          <Text className={styles.note}>
+            всего на диске: {cardSize(cards.reduce((sum, item) => sum + item.sizeMb, 0))} — но
+            ставить нужно только ту, которая помещается
+          </Text>
+        </div>
+      ) : null}
+
+      <div className={styles.section}>
+        <Text className={styles.title}>Модели — файлы на этом компьютере</Text>
+        <Text className={styles.note}>{noQuotaPromise()}</Text>
+        {modelFile === null ? (
+          <Text className={styles.note}>{modelMissing("модель")}</Text>
+        ) : modelReady ? (
+          <Text className={styles.note}>{modelAsFile(modelFile)}</Text>
+        ) : (
+          // Хеш не совпал: файл повреждён или подменён — запускать нельзя.
+          <Text className={styles.note}>{hashDamage(modelFile)}</Text>
+        )}
+        <Text className={styles.note}>
+          {looksLikeQuota(noQuotaPromise())
+            ? "в обещании затесался счётчик — это ошибка"
+            : "счётчика здесь нет ни в каком виде: ни баланса, ни «осталось фраз»"}
+        </Text>
+      </div>
+
+      <div className={styles.section}>
+        <Text className={styles.title}>Кэш токенизации</Text>
+        <Text className={styles.note}>
+          {tokenCache.length === 0
+            ? "кэш пуст — после первой фразы повтор не пересчитывает историю заново"
+            : `${tokenCache.length} реплик в кэше, сэкономлено ${tokensSkipped} токенов`}
+        </Text>
+        <Text className={styles.note}>
+          кэш ограничен {KEEP_TOKENS} репликами: он ради скорости, и без предела сам
+          станет причиной нехватки памяти
+        </Text>
+      </div>
+
+      <div className={styles.section}>
+        <Text className={styles.title}>Память контекста</Text>
+        <Text className={styles.note}>{sayWindow("voice")}</Text>
+        <Text className={styles.note}>{sayWindow("chat")}</Text>
+        <Text className={styles.note}>{sayWindow("plan")}</Text>
+        <Text className={styles.note}>{sayWindow("code")}</Text>
+        {windowWasteful("voice", windowFor("code")) ? (
+          <Text className={styles.note}>
+            одно окно на всё — это потеря: голосу хватает {windowFor("voice")} токенов
+            ({windowCache("voice")} МБ вместо {windowCache("code")} МБ)
+          </Text>
+        ) : null}
+      </div>
+
+      <div className={styles.section}>
+        <Text className={styles.title}>Разбор намерения</Text>
+        <Text className={styles.note}>
+          {intentStats.cheap + intentStats.big === 0
+            ? "быстрая модель разбирает простые фразы — 7B для этого не нужна"
+            : sayIntent({ ok: true, command: "команда", sure: 1 })}
+        </Text>
+        {intentStats.cheap + intentStats.big > 0 ? (
+          <Text className={styles.note}>
+            быстро разобрано {intentStats.cheap} из {intentStats.cheap + intentStats.big} (
+            {Math.round(intentShare(intentStats) * 100)}%)
+            {intentWorthTwo(intentStats) ? "" : " — вторая модель пока больше занимает память, чем помогает"}
+          </Text>
+        ) : null}
+        <Text className={styles.note}>
+          чтобы проверить: скажите простую фразу и посмотрите, ушла ли она большой
+          модели
+        </Text>
+      </div>
+
+      {hw ? (
+        <div className={styles.section}>
+          <Text className={styles.title}>Какая модель поместится</Text>
+          {(() => {
+            const available = hwForModel(hw);
+            const chosen = ladderPick(available);
+            if (chosen === null) {
+              return <Text className={styles.note}>{ladderNothing()}</Text>;
+            }
+            return (
+              <>
+                <Text className={styles.note}>
+                  на этой машине помещается «{chosen.name}» — {chosen.good}
+                </Text>
+                <Text className={styles.note}>{ladderWarning(chosen)}</Text>
+                {/* Шаг 64: квантование по умолчанию — Q4_K_M, с названной ценой.
+                    Q8 — только по доказанному замеру, иначе человек платит
+                    памятью за точность, которой не увидит. */}
+                <Text className={styles.note}>
+                  {sayQuant(chooseQuant().kind, Number.parseFloat(chosen.name))}
+                </Text>
+                <Text className={styles.note}>
+                  {whyNotSmaller()}
+                </Text>
+                <Text className={styles.note}>
+                  файл: {Math.round(quantSize(Number.parseFloat(chosen.name), chooseQuant().kind) / 102.4) / 10} ГБ
+                </Text>
+                <Text className={styles.note}>
+                  по паспорту: {speedWord({ step: chosen, measured: null, passport: 9 })}
+                </Text>
+                <Text className={styles.note}>
+                  ступени: {LADDER.map((step) => step.name).join(" · ")} — каждая
+                  следующая умнее и требует больше памяти
+                </Text>
+              </>
+            );
+          })()}
+        </div>
+      ) : null}
+
+      {(() => {
+        const offers = suggestQuick(phrases, quick);
+        const first = offers[0];
+        return (
+          <div className={styles.section}>
+            <Text className={styles.title}>Быстрые команды</Text>
+            <Text className={styles.note}>{sayQuick(quick)}</Text>
+            {first ? (
+              <>
+                <Text className={styles.note}>{first.why}</Text>
+                <Text className={styles.note}>«{first.phrase}»</Text>
+                <Input
+                  value={quickName}
+                  placeholder="ваше слово"
+                  aria-label="Слово для быстрой команды"
+                  onChange={(_, data) => setQuickName(data.value)}
+                />
+                <Button
+                  appearance="subtle"
+                  onClick={() => {
+                    const check = checkQuickName(quickName, quick);
+                    if (!check.ok) {
+                      setQuickSay(check.why);
+                      return;
+                    }
+                    const made = createQuick(
+                      quickName,
+                      first,
+                      // Опасность берём у того, что уже распознано, а не выводим:
+                      // сокращение не должно становиться безопаснее.
+                      danger?.found === true,
+                      quick,
+                    );
+                    if (Array.isArray(made)) {
+                      setQuick(made);
+                      setQuickName("");
+                      setQuickSay(
+                        quickNeedsConfirm(made[made.length - 1] as Quick)
+                          ? "команда создана — подтверждение остаётся: необратимое не становится безопасным"
+                          : "команда создана",
+                      );
+                    } else {
+                      setQuickSay(made.why);
+                    }
+                  }}
+                >
+                  Назвать одним словом
+                </Button>
+              </>
+            ) : null}
+            {quickSay ? (
+              <Text className={styles.note} role="status" aria-live="polite">
+                {quickSay}
+              </Text>
+            ) : null}
+          </div>
+        );
+      })()}
+
+      <div className={styles.section}>
+        <Text className={styles.title}>Что считать долгим</Text>
+        <Input
+          aria-label="порог «слишком долго», секунды"
+          value={longField}
+          onChange={(_, data) => {
+            // Пока печатают — не ругаемся: проверка на уходе из поля и по кнопке.
+            setLongField(data.value);
+          }}
+        />
+        <Text className={styles.note}>{longHint()}</Text>
+        <Button
+          size="small"
+          onClick={() => {
+            const got = longRead(longField, longSetting.setting);
+            setLongSetting(got);
+            setLongField(String(got.setting.seconds));
+            setLongEditSaid(got.said);
+            // Новый порог действует на **идущее** ожидание тоже: если он стал короче,
+            // вопрос должен прийти по новому числу, а не по старому таймеру.
+            setLongWait((was) => {
+              if (was === null || was.askedAt === null) return was;
+              return { ...was, askedAt: null };
+            });
+            try {
+              globalThis.localStorage?.setItem("jar.longMs", longSave(got.setting));
+            } catch {
+              // Хранилище недоступно — порог действует до перезапуска, и это не тайна.
+            }
+          }}
+        >
+          Сохранить порог
+        </Button>
+        <Text className={styles.note} role="status" aria-live="polite">
+          {longEditSaid !== "" ? longEditSaid : `сейчас: ${longSetting.setting.seconds} с`}
+        </Text>
+        {longSuggest(machine?.weak === true, kernel.coldMs).trim() !== "" ? (
+          <Text className={styles.note}>{longSuggest(machine?.weak === true, kernel.coldMs)}</Text>
+        ) : null}
+      </div>
+
       <div className={styles.section}>
         <Text className={styles.title}>Ответы из реестра</Text>
         {registrySaid !== null ? (
@@ -5412,17 +6405,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </Text>
         <Text className={styles.note}>{registryReport(registryCacheRef.current)}</Text>
       </div>
-      {/*
-        Шаги 168–169: согласие отдельно по каналам, с датой, и отзыв, который
-        действует сразу. «По умолчанию» здесь значит «не разрешено»: согласие по
-        умолчанию — не согласие.
-      */}
-      {/*
-        Шаг 179: граница прав была разрезана на пять мест — согласия, папки, хосты,
-        режим «без меня», «чего не делаю». Человек складывал ответ в голове и
-        терял половину. Кнопка собирает всё в один свод: разрешено / ждёт слова /
-        запрещено / нет вовсе.
-      */}
+
       <div className={styles.section}>
         <Text className={styles.title}>Что мне разрешено</Text>
         <Button
@@ -5501,12 +6484,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </div>
       </div>
 
-      {/*
-        Шаг 167: «что уйдёт наружу» — наблюдаемое свойство, а не обещание.
-        Единственная дверь в сеть — загрузка модели; локальный движок назван
-        отдельно, потому что `127.0.0.1` — это свой же компьютер, и путать его с
-        интернетом значит и пугать зря, и прятать настоящее.
-      */}
       <div className={styles.section}>
         <Text className={styles.title}>Что уйдёт наружу</Text>
         <Text className={styles.note} role="status" aria-live="polite">
@@ -5540,9 +6517,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </Text>
       </div>
 
-      {/* Шаг 161: один список прав. «Что умею» и «чего не делаю никогда» — в одном
-          месте и из одного снапшота реестра: второй перечень можно забыть обновить,
-          и он разойдётся с тем, что правда. */}
       <div className={styles.section}>
         <Text className={styles.title}>Что делаю и чего не делаю никогда</Text>
         {rightsTally === null ? (
@@ -5563,145 +6537,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           </Text>
         ))}
       </div>
-      {/* Шаг 101: до запуска видно цель, шаги, риск и что изменится. Подробности
-          за кнопкой не читают: согласие дают на то, что видно при нажатии. */}
-      {draft?.plan ? (() => {
-        const steps: PreviewStep[] = draft.plan.steps.map((step, index) => {
-          const gate = (draft.gates ?? []).find((item) => item.position === index);
-          return {
-            what: step.why ?? step.registry,
-            // Что изменит шаг — словами действия, а не параметрами: параметры
-            // уже показаны выше, и второй раз они читаются как другой факт.
-            changes: step.why ?? "изменит файлы по параметрам шага",
-            risk: riskOf(gate?.risk ?? "read"),
-            // Отмена не возвращает уже сделанное: это другой факт, чем риск.
-            undoable: gate?.risk === "read" || gate?.risk === "write-local",
-          };
-        });
-        const view: PlanPreviewView = { goal: draft.plan.goal, steps };
-        return (
-          <div className={styles.section}>
-            <Text className={styles.title}>Что будет сделано</Text>
-            {previewLines(view).map((line) => (
-              <Text key={line} className={styles.note} role={previewSafe(view) ? "status" : "alert"} aria-live="polite">
-                {line}
-              </Text>
-            ))}
-            <Text className={styles.note}>
-              {previewScope(steps.length, draft.plan.goal)}
-            </Text>
-            {previewGaps(view).length > 0 ? (
-              <Text className={styles.note}>
-                не названо: {previewGaps(view).join(", ")} — спрошу до запуска
-              </Text>
-            ) : null}
-            {previewSafe(view) ? null : (
-              <Text className={styles.note}>
-                риск: {previewRiskWord(view.steps.reduce((high, item) => (high === "read" ? item.risk : high), "read" as PreviewStep["risk"]))} — согласие на слепой запуск это не согласие
-              </Text>
-            )}
-          </div>
-        );
-      })() : null}
 
-      {/* Шаг 95: две разные руки — один короткий вопрос из того, что нашлось.
-          Вариант меню — не вопрос, а отказ; десять вариантов — меню, а не выбор. */}
-      {handAsk !== null ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Что именно</Text>
-          <Text className={styles.note} role="alert" aria-live="polite">
-            {handAsk}
-          </Text>
-          <Text className={styles.note}>
-            {handBlocked
-              ? "пока не выбран — ничего не делаю: молча выбранный вариант это выбор за вас"
-              : "опасный вариант назван опасным до выбора, а не после"}
-          </Text>
-        </div>
-      ) : null}
-
-      {/* Шаг 94: «снеси всё нафиг» — то же намерение, что «снеси всё». Названа
-          цена, а не мораль о шутках. */}
-      {danger !== null && danger.found ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Опасное намерение</Text>
-          <Text className={styles.note} role="alert" aria-live="polite">
-            {sayJoke(danger, draft?.plan?.steps.length ?? null)}
-          </Text>
-          <Text className={styles.note}>
-            эмоции не меняют объём: шутка не оправдывает удаление
-          </Text>
-        </div>
-      ) : null}
-
-      {/* Шаг 93: человек говорит своими словами — «почисти», «убери мусор»;
-          реестр знать не обязан. */}
-      {synonymSay.length > 0 ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Что вы хотели</Text>
-          {synonymSay.map((line) => (
-            <Text key={line} className={styles.note} role="status" aria-live="polite">
-              {line}
-            </Text>
-          ))}
-        </div>
-      ) : null}
-
-      {/* Шаг 92: сколько — числом, диапазоном или честным «не сказано».
-          «Несколько» для необратимого не годится: это лотерея. */}
-      {amount !== null && amount.kind !== "none" ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Сколько именно</Text>
-          <Text className={styles.note} role="status" aria-live="polite">
-            {sayAmount(amount)}
-          </Text>
-          {amountEnough(amount) ? null : (
-            <Text className={styles.note}>
-              для действия, которое не отменить, нужно точное число или диапазон
-            </Text>
-          )}
-        </div>
-      ) : null}
-
-      {/* Шаг 91: когда — до исполнения. Три разных «когда»: по часам, после
-          события, по условию. Сделать сразу то, что просили на завтра, — ошибка,
-          которую видно не сразу. */}
-      {whenPlan !== null ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Когда</Text>
-          <Text
-            className={styles.note}
-            role={whenReady(whenPlan, Date.now()) ? "status" : "alert"}
-            aria-live="polite"
-          >
-            {sayWhen(whenPlan, Date.now())}
-          </Text>
-          {whenPlan.kind !== "now" ? (
-            <Text className={styles.note}>
-              {whenAmbiguous(heardIntent ?? "") && whenPlan.kind === "time"
-                ? "«в девять» без утра или вечера — скажите, какое, я не решаю за вас"
-                : "сейчас не начинаю: сначала наступит время, событие или условие"}
-            </Text>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* Шаг 86: понимание проверяется по результату. «Готово» говорится
-          только когда сходится — иначе слово перестаёт значить «получилось». */}
-      {fitSay !== null ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Сходится ли с фразой</Text>
-          <Text className={styles.note} role="status" aria-live="polite">
-            {fitSay}
-          </Text>
-          <Text className={styles.note}>
-            «готово» значит «получилось», а не «выполнено»
-          </Text>
-        </div>
-      ) : null}
-
-      {/* Шаг 85: «сделай как вчера» — память это не только факты, но и способы.
-          Хранится **сделанное**, и оно показано до повтора, а не угадано. */}
       <div className={styles.section}>
         <Text className={styles.title}>Повторить сделанное</Text>
         <Button
@@ -5726,48 +6562,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         >
           Сделать как вчера
         </Button>
-        {/* Шаг 107: повтор — другого дела, если данные изменились. Поэтому
-            сначала разница, и только потом **один** вопрос: второй «вы уверены»
-            обесценивает первый. */}
-        {report !== null ? (
-          (() => {
-            const steps = report.steps.length;
-            const done = report.steps.filter((step) => step.status === "ok").length;
-            // Прошлое дело — из истории, а не этот же отчёт: сравнение с самим
-            // собой всегда «ничего не изменится», и это враньё.
-            const lastDone = phrases.find((line) => line.did) ?? null;
-            const offer = repeatOffer(
-              [{ what: "шагов плана", then: lastDone === null ? null : steps, now: steps }],
-              steps > 0,
-              steps > 0 ? "" : "в прошлом деле не было шагов — повторять нечего",
-            );
-            const said = repeatAlready(done, steps, "шагов");
-
-            return (
-              <>
-                <Text className={styles.note} role="status" aria-live="polite">
-                  {offer.preview}
-                </Text>
-                {said ? <Text className={styles.note}>{said}</Text> : null}
-                <Button
-                  appearance="subtle"
-                  size="small"
-                  onClick={() => {
-                    const answer = repeatDecide(true, offer);
-                    setRepeatSay([answer.said]);
-                    // Один вопрос — один ответ: согласие дано на показанную разницу.
-                    if (answer.run) {
-                      setApproved(report.steps.map((step) => step.position));
-                    }
-                  }}
-                >
-                  {offer.question || "Повторить"}
-                </Button>
-              </>
-            );
-          })()
-        ) : null}
-
         {repeatSay !== null ? (
           repeatSay.map((line) => (
             <Text key={line} className={styles.note} role="status" aria-live="polite">
@@ -5781,115 +6575,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         )}
       </div>
 
-      {/* Шаг 84: отрицание разобрано до исполнения. Самая дорогая ошибка —
-          полярность: «не удаляй» и «удали» отличаются одним словом. */}
-      {negation !== null ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Отрицание</Text>
-          <Text
-            className={styles.note}
-            role={canDoNegated(negation) ? "status" : "alert"}
-            aria-live="polite"
-          >
-            {sayNegation(negation)}
-          </Text>
-          {canDoNegated(negation) ? null : (
-            <Text className={styles.note}>
-              действие не выполнено: сначала подтвердите, что запрет снят
-            </Text>
-          )}
-        </div>
-      ) : null}
-
-      {/* Шаг 83: два дела из одной фразы — списком, по очереди, в порядке
-          человека. Молчаливое деление хуже: непонятно, почему делается ещё. */}
-      {deedsSays(deeds) !== null ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Дел несколько</Text>
-          <Text className={styles.note} role="status" aria-live="polite">
-            {deedsSays(deeds)}
-          </Text>
-          {deedsPlan(deeds).map((line) => (
-            <Text key={line} className={styles.note}>
-              {line}
-            </Text>
-          ))}
-        </div>
-      ) : null}
-
-      {/* Шаг 82: вопрос — только если необратимо **и** неоднозначно. Лишний
-          вопрос учит отвечать не читая, и тогда настоящий пропустят. */}
-      {draft?.plan ? (() => {
-        // Необратимо — риск destructive: отменить нечем. Неоднозначно — в плане
-        // больше одного шага.
-        // Риск каждого шага — в gates плана; «точно» — когда объект один.
-        const destructive = (draft.gates ?? []).some(
-          (gate) => gate.risk === "destructive" || gate.risk === "money" || gate.risk === "identity",
-        );
-        const plan: AskPlan = {
-          irreversible: destructive,
-          matches: draft.plan.steps.length,
-          exact: draft.plan.steps.length === 1,
-        };
-        const check = askNeed(plan);
-        return (
-          <div className={styles.section}>
-            <Text className={styles.title}>Спрашивать или делать</Text>
-            <Text className={styles.note} role="status" aria-live="polite">
-              {check.ask
-                ? askQuestion(plan, draft.plan.steps.map((step) => step.why ?? step.registry))
-                : check.why}
-            </Text>
-            <Text className={styles.note}>{askRule()}</Text>
-          </div>
-        );
-      })() : null}
-
-      {/* Шаг 81: как понята фраза — до действия. Разбор не придумывает:
-          чего во фразе нет, того нет и в намерении. */}
-      {heardIntent !== null && saidIntent !== null ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>Как я понял</Text>
-          <Text className={styles.note}>«{heardIntent}»</Text>
-          <Text className={styles.note} role="status" aria-live="polite">
-            {saidIntent}
-          </Text>
-          <Text className={styles.note}>
-            если понял не то — скажите иначе, я не угадываю
-          </Text>
-        </div>
-      ) : null}
-
-      {/* Шаг 80: удаление называет числа и следствие. «Удалить модель» не
-          говорит, 400 МБ это или 4.7 ГБ, — от этого зависит, поможет ли вообще. */}
-      {hw ? (() => {
-        const available = hwForModel(hw);
-        const chosen = ladderPick(available);
-        const biggest = LADDER[LADDER.length - 1];
-        // Свободного места на диске профиль не знает — берём память как
-        // верхнюю оценку и говорим об этом прямо, а не выдаём её за диск.
-        const sizeMb = chosen !== null ? chosen.sizeMb : (biggest?.sizeMb ?? 0);
-        const space = { modelMb: sizeMb, freeMb: available };
-        return (
-          <div className={styles.section}>
-            <Text className={styles.title}>Удалить модель</Text>
-            <Text className={styles.note}>{removeWillFree(space)}</Text>
-            <Text className={styles.note}>{removeBreaks(chosen?.name ?? "модель")}</Text>
-            <Text className={styles.note}>{removeEnough(space, sizeMb)}</Text>
-            <Text className={styles.note}>{removeLastOne("1.5B")}</Text>
-            <Button
-              appearance="subtle"
-              onClick={() => setDeviceNotice(removeDone(space))}
-            >
-              Удалить {removeSize(sizeMb)}
-            </Button>
-          </div>
-        );
-      })() : null}
-
-      {/* Шаг 79: отчёт «почему выбрана эта модель». Причина — **факт о его
-          машине**, а не «мы так решили»: иначе решение не понять, не оспорить и
-          не связать с изменениями. */}
       {hw ? (() => {
         const fits = hwForModel(hw);
         const chosen = ladderPick(fits);
@@ -5930,9 +6615,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         );
       })() : null}
 
-      {/* Шаг 78: совместимость с железом — до запуска, словами. Тихая
-          деградация худшая: модель работает втрое медленнее, а человек выбирает
-          меньшую, хотя дело было не в модели. */}
       {(() => {
         // В приложении набор инструкций читается из системы, в браузере — нет;
         // тогда берём безопасное предположение (AVX2 есть, AVX512 нет).
@@ -5955,8 +6637,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         );
       })()}
 
-      {/* Шаг 77: код и разговор — разные модели. Сказано, какая отвечает:
-          иначе разная длина ответов выглядит как нестабильность. */}
       <div className={styles.section}>
         <Text className={styles.title}>Код и разговор</Text>
         <Text className={styles.note}>
@@ -5970,9 +6650,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </Button>
       </div>
 
-      {/* Шаг 76: сравнение двух моделей на пяти своих фразах. Ответы рядом, а не
-          по очереди: по очереди сравнение требует памяти, а человек предыдущий
-          ответ помнит примерно никак. */}
       <div className={styles.section}>
         <Text className={styles.title}>Сравнить две модели</Text>
         <Text className={styles.note}>
@@ -6008,8 +6685,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         )}
       </div>
 
-      {/* Шаг 75: один движок по умолчанию — проще, чем зоопарк. Своя модель на
-          роль включается с причиной и по одной; назад — одним действием. */}
       <div className={styles.section}>
         <Text className={styles.title}>Сколько моделей работает</Text>
         <Text className={styles.note}>{sayEngine(engines)}</Text>
@@ -6036,8 +6711,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </Button>
       </div>
 
-      {/* Шаг 62: какая модель на какую роль и **почему**. Без причины разная
-          скорость ответов выглядит как нестабильность. */}
       <div className={styles.section}>
         <Text className={styles.title}>Модели по ролям</Text>
         {sayRoles(roleChoices).map((line) => (
@@ -6050,8 +6723,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </Text>
       </div>
 
-      {/* Шаг 61: профиль машины — факты и их следствие, а не голые цифры.
-          Оценка называется оценкой: диск определён по типу, а не замером. */}
       {hw ? (
         <div className={styles.section}>
           <Text className={styles.title}>Эта машина</Text>
@@ -6062,9 +6733,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </div>
       ) : null}
 
-      {/* Шаг 60: журнал фраз — одна строка на фразу, в ней три факта. Слитый
-          текст «запрос/результат» не показал бы, **где** разошлось. Плохие строки
-          помечены: человек ищет не всё подряд, а где сломалось. */}
       <div className={styles.section}>
         <Text className={styles.title}>Журнал фраз</Text>
         {phrases.length === 0 ? (
@@ -6135,10 +6803,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         )}
       </div>
 
-      {/* Шаг 59: ответ голосом — одной кнопкой, а не в настройках. Состояние
-          словом, а не значком динамика: значок не читается ни диктором, ни
-          дальтоником, ни тем, кто смотрит в сторону. При выключенном голосе
-          подтверждение и ошибка всё равно звучат (см. speak). */}
       <div className={styles.answer}>
         <Button
           appearance="subtle"
@@ -6150,10 +6814,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           {voiceWord(voiceSwitch)}
         </Button>
       </div>
-      {/* Шаг 57: свой словарь. Человек добавляет слова, которые распознавание не
-          знает, — и сразу работает, без «применить»: отложенное действие не
-          сделают. Сказано, сколько слов и сколько ещё поместится; удаление —
-          крестиком, иначе через месяц словарь полон мусора и хуже пустого. */}
+
       <div className={styles.section}>
         <Text className={styles.title}>Свой словарь</Text>
         <Text className={styles.note}>{wordsStatus(words)}</Text>
@@ -6207,639 +6868,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         ) : null}
       </div>
 
-      {/* Шаг 58: уверенность словами и правка по словам. «Уверенность 90%»
-          человеку ничего не говорит, а «мог ослышаться в: блок нот» говорит,
-          куда смотреть. Правится одно слово — иначе точность наказывается. */}
-      {heardWords && heardWords.length > 0 ? (
-        <div className={styles.section}>
-          <Text className={styles.note} role="status" aria-live="polite">
-            {saySure(heardWords)}
-          </Text>
-          <div className={styles.answer}>
-            {heardWords.map((word, index) => (
-              <Input
-                key={`${index}:${word.text}`}
-                value={word.fixed ?? word.text}
-                aria-label={`Слово ${index + 1}: ${word.text}`}
-                onChange={(_, data) => {
-                  const next = fixWord(heardWords, index, data.value);
-                  setHeardWords(next);
-                  setText(sureText(next));
-                }}
-              />
-            ))}
-          </div>
-          {askConfirm(heardWords) ? (
-            <Text className={styles.note}>{askConfirm(heardWords)}</Text>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* Только граница, без повтора того, что уже сказала карточка выше: если
-          распознавание готово, «работает здесь» там уже написано, и второй раз
-          это шум. */}
-      {speech?.found && speech?.model ? null : (
-        <Text className={styles.note}>{voice.notProvenHere}</Text>
-      )}
-
-      <Switch
-        checked={always}
-        disabled={!mic.alwaysSupported}
-        label={voice.always}
-        onChange={(_event, data) => {
-          setAlways(data.checked);
-          if (!data.checked && mic.listening) mic.stop();
-        }}
-      />
-      <Text className={styles.note}>{voice.alwaysHint}</Text>
-      {!mic.alwaysSupported ? (
-        <Text className={styles.note}>
-          {localEngine ? voice.alwaysNoMic : voice.alwaysNoEngine}
-        </Text>
-      ) : null}
-
-      {front ? (
-        <Text className={styles.note}>
-          {`${voice.contextTitle}: ${voice.contextLine(front.title, front.process)}`}
-        </Text>
-      ) : null}
-      {usedAround ? (
-        <Text className={styles.note}>{voice.contextUsing(usedAround)}</Text>
-      ) : null}
-      {frontError ? (
-        <Text className={styles.note}>{voice.contextNone(frontError)}</Text>
-      ) : null}
-
-      <Text className={styles.note}>{voice.hotkey}</Text>
-      <Text className={styles.note}>{localEngine ? voice.privacyLocal : voice.privacy}</Text>
-      {!localEngine ? (
-        <>
-          <label>
-            <input
-              type="checkbox"
-              checked={systemSpeechConsent}
-              onChange={(event) => setSystemSpeechConsent(event.target.checked)}
-            />{" "}
-            {voice.systemSpeechConsent}
-          </label>
-          <Text className={styles.note}>{voice.systemSpeechConsentHint}</Text>
-        </>
-      ) : null}
-      {speech ? (
-        <Text className={speech.found && speech.model ? styles.localReady : styles.note}>
-          {speech.found && speech.model
-            ? voice.localReady(speech.program ?? "")
-            : speech.found
-              ? voice.localNoModel(speech.models_dir)
-              : voice.localNone(speech.search_dir)}
-        </Text>
-      ) : null}
-
-      {isolation ? (
-        <Text className={styles.note}>
-          {isolation.available
-            ? voice.ceilings(isolation.summary, isolation.note)
-            : voice.ceilingsNone(isolation.note)}
-        </Text>
-      ) : null}
-
-      <MicrophoneCheck
-        ref={micCheckRef}
-        active={active}
-        disabled={mic.listening || mic.processing}
-        canStart={() => !mic.isBusy()}
-        onBusyChange={setMicCheckBusy}
-      />
-
-      {voiceError ? (
-        <div className={styles.bar}>
-          <Text className={styles.error} role="alert" aria-live="polite">{voiceError}</Text>
-          {/* Ошибка — про попытку, а не про приговор: убираем её, не дожидаясь,
-              когда человек сам догадается, что старое уже неправда. */}
-          <Button size="small" appearance="subtle" onClick={() => setVoiceError(null)}>
-            {voice.errorDismiss}
-          </Button>
-        </div>
-      ) : null}
-
-      {/*
-        Слово человека о себе. Стоит выше поля задачи и не спрятано за измерениями:
-        чтобы сказать «я ухожу», не нужно сначала что-то напечатать.
-      */}
-      <div className={styles.bar}>
-        <Button
-          size="small"
-          appearance="subtle"
-          disabled={machineBusy}
-          onClick={() => {
-            void sayPresence("away");
-          }}
-        >
-          {voice.presenceAway}
-        </Button>
-        <Button
-          size="small"
-          appearance="subtle"
-          disabled={machineBusy}
-          onClick={() => {
-            void sayPresence("near");
-          }}
-        >
-          {voice.presenceNear}
-        </Button>
-        <Button
-          size="small"
-          appearance="subtle"
-          disabled={machineBusy || !machine?.declared}
-          onClick={() => {
-            void sayPresence(null);
-          }}
-        >
-          {voice.presenceClear}
-        </Button>
-        <Text className={styles.note}>
-          {machine?.declared ? voice.presenceSaid(machine.declared) : voice.presenceHint}
-        </Text>
-      </div>
-      {presenceError ? (
-        <Text className={styles.error} role="alert" aria-live="polite">{voice.presenceError(presenceError)}</Text>
-      ) : null}
-
-      {memorySavePending > 0 ? (
-        <Text className={styles.note} role="status" block>
-          Ответы ещё сохраняются в памяти; выполнение дела от этого не зависит.
-        </Text>
-      ) : null}
-      {memorySaveFailures > 0 ? (
-        <div>
-          <Text className={styles.error} role="alert" block>
-            {`Не удалось запомнить ответов: ${memorySaveFailures}. Дело проверяется отдельно; ответ может понадобиться снова.`}
-          </Text>
-          <Button size="small" appearance="secondary" onClick={() => setMemorySaveFailures(0)}>
-            Скрыть предупреждение о памяти
-          </Button>
-        </div>
-      ) : null}
-      {memoryReadError ? (
-        <div>
-          <Text className={styles.error} role="alert" block>
-            Не удалось прочитать память: раньше сказанные ответы сейчас не подставляются.
-          </Text>
-          <Button size="small" appearance="secondary" onClick={reloadKnownFacts} disabled={memorySavePending > 0}>
-            Прочитать память снова
-          </Button>
-        </div>
-      ) : null}
-      <form
-        className={styles.bar}
-        onSubmit={(event) => {
-          event.preventDefault();
-          search(text);
-        }}
-      >
-        <Input
-          className={styles.input}
-          // Отдать поле по ссылке, а не атрибутом: проверка `no_storefront`
-          // ищет партнёрские метки адресов по всему исходнику и на атрибут
-          // ссылки React ругается справедливо — он выглядит как метка.
-          {...{ ref: heardField }}
-          value={text}
-          aria-label={voice.heard}
-          placeholder={
-            draftWaitingAnswer ? voice.answerPlaceholder : voice.heardPlaceholder
-          }
-          onChange={(_, data) => {
-            // Шаг 26: пишем черновик на каждое изменение. Момент закрытия окна
-            // выбрать нельзя, поэтому «сохранить при уходе» — не вариант.
-            saveDraft(data.value);
-            // Набор «да» — разрешение. Пока вопрос открыт, набор — ответ, не новая задача.
-            const pendingDraft = draftRef.current;
-            if (
-              pendingDraft &&
-              (keepsPendingPlan(data.value) || pendingDraft.questions.length > 0)
-            ) {
-              setText(data.value);
-              return;
-            }
-            thoughtRequestRef.current += 1;
-            promptRequestRef.current += 1;
-            setThinking(false);
-            executeRequestRef.current += 1;
-            setText(data.value);
-            setDraft(null);
-            setAnswers({});
-            setRemembered([]);
-            setApproved([]);
-            setReport(null);
-            setPromptText(null);
-            setPromptError(null);
-          }}
-        />
-        <Button
-          type="submit"
-          // Шаг 126: недоступно только то, что столкнётся (второй разбор), и сказано
-          // почему — «серая кнопка» ответом не является.
-          // Недоступно только то, что столкнётся, и сказано почему — «серая кнопка»
-          // ответом не является. Подпись подсказывает клавишу: сценарий «напечатал и
-          // нажал Enter» должен находиться сам, а не угадываться.
-          disabled={!reactiveCan(job, "submit")}
-          title={
-            reactiveCan(job, "submit")
-              ? draftWaitingAnswer
-                ? voice.answerSubmitHint
-                : voice.findHint
-              : reactiveWhy(job, "submit")
-          }
-        >
-          {draftWaitingAnswer ? voice.answerSubmit : voice.find}
-        </Button>
-      </form>
-
-      {text.trim().length > 0 ? (
-        <div>
-          <Button
-            size="small"
-            appearance="subtle"
-            onClick={() => {
-              const request = ++promptRequestRef.current;
-              if (promptText !== null) {
-                setPromptText(null);
-                return;
-              }
-              const requestedText = text.trim();
-              modelPrompt(requestedText, front ? { title: front.title, process: front.process } : null)
-                .then((value) => {
-                  if (request !== promptRequestRef.current) return;
-                  setPromptText(value);
-                  setPromptError(null);
-                })
-                .catch((reason: unknown) => {
-                  if (request !== promptRequestRef.current) return;
-                  setPromptText(null);
-                  setPromptError(reason instanceof Error ? reason.message : String(reason));
-                });
-            }}
-          >
-            {promptText === null ? voice.modelPromptShow : voice.modelPromptHide}
-          </Button>
-          {promptError ? (
-            <Text className={styles.note}>{`${voice.modelPromptNone}: ${promptError}`}</Text>
-          ) : null}
-          {promptText !== null ? (
-            <>
-              <Text className={styles.note}>{voice.modelPromptTitle}</Text>
-              <pre className={styles.prompt}>{promptText}</pre>
-            </>
-          ) : null}
-
-          <Button
-            size="small"
-            appearance="subtle"
-            disabled={thinking}
-            onClick={() => {
-              askModelRef.current(text.trim());
-            }}
-          >
-            {thinking ? voice.thinkThinking : voice.thinkShow}
-          </Button>
-          <Button
-            size="small"
-            appearance="subtle"
-            disabled={thinking || text.trim().length === 0}
-            // Ответ — обычный текст, а не намерение: его можно слушать.
-            title={voice.thinkSayHint}
-            onClick={() => {
-              sayRef.current(text.trim());
-            }}
-          >
-            {voice.thinkSay}
-          </Button>
-          <Button
-            size="small"
-            appearance="subtle"
-            disabled={machineBusy}
-            onClick={() => {
-              void measureMachine();
-            }}
-          >
-            {machineBusy ? voice.machineMeasuring : voice.machineMeasure}
-          </Button>
-          <Button
-            size="small"
-            appearance="subtle"
-            onClick={() => {
-              const id = `q${Date.now()}${Math.random().toString(16).slice(2, 6)}`;
-              const updated = add(queueRef.current, text, id);
-              queueRef.current = updated;
-              setQueue(updated);
-            }}
-          >
-            {voice.queueAdd}
-          </Button>
-          <Button
-            size="small"
-            appearance="subtle"
-            disabled={queueOn || queueSummary.waiting === 0}
-            onClick={() => {
-              void startQueue();
-            }}
-          >
-            {voice.queueRun}
-          </Button>
-          <Button
-            size="small"
-            appearance="subtle"
-            // Шаг 126: «стоп» доступен, когда есть что останавливать — в том числе
-            // посреди работы. Именно тогда он и нужен.
-            disabled={!reactiveCan(job, "stop") && !queueOn && queueSummary.waiting === 0 && !engineBusy}
-            onClick={() => halt("стоп")}
-          >
-            {voice.queueStop}
-          </Button>
-          {thinkError && !enginePrompt ? (
-            <Text className={styles.error} role="alert" aria-live="polite">{voice.thinkError(thinkError)}</Text>
-          ) : null}
-          {enginePrompt ? (
-            <div className={styles.bar}>
-              <Text className={styles.note}>
-                {engineGap === "files"
-                  ? voice.engineFilesMissing
-                  : engineBusy
-                    ? voice.engineStarting
-                    : thinkError?.includes("нет модели")
-                      ? voice.engineNoModel
-                      : engineGap === "failed" && thinkError
-                        ? thinkError
-                        : voice.engineDown}
-              </Text>
-              {engineGap === "files" || engineBusy || thinkError?.includes("нет модели") ? null : (
-                <Button
-                  appearance="primary"
-                  disabled={engineBusy}
-                  onClick={() => {
-                    const phrase = enginePrompt;
-                    engineAttemptRef.current = phrase;
-                    setEngineBusy(true);
-                    setThinkError(null);
-                    speak(voice.engineStarting);
-                    void smokeCheck()
-                      .then((result) => {
-                        if (!result.ok) {
-                          setEngineGap("failed");
-                          setThinkError(voice.engineStartFailed(result.note));
-                          return;
-                        }
-                        setEnginePrompt(null);
-                        setEngineGap(null);
-                        search(phrase);
-                      })
-                      .catch((reason: unknown) => {
-                        setEngineGap("failed");
-                        setThinkError(reason instanceof Error ? reason.message : String(reason));
-                      })
-                      .finally(() => setEngineBusy(false));
-                  }}
-                >
-                  {engineBusy ? voice.engineStarting : voice.engineStartAndRetry}
-                </Button>
-              )}
-            </div>
-          ) : null}
-          {thought?.proposal ? (
-            <>
-              <Text className={styles.spoken}>{describeThought(thought)}</Text>
-              {thought.plan && phraseIsEnough(thought.plan) ? null : (
-                <Text className={styles.note}>{voice.thinkNotExecuted}</Text>
-              )}
-              {"Split" in thought.proposal
-                ? thought.proposal.Split.deeds.map((deed, index) => (
-                    <Text key={`deed-${index}`} className={styles.note}>
-                      {voice.splitDeed(index + 1, deed)}
-                    </Text>
-                  ))
-                : null}
-              {"Split" in thought.proposal ? (
-                <Button
-                  size="small"
-                  // Дела ставятся в очередь, а не выполняются: очередь спросит своё.
-                  onClick={() => {
-                    if (!thought.proposal || !("Split" in thought.proposal)) return;
-                    const split = thought.proposal.Split;
-                    let next = queueRef.current;
-                    const stamp = Date.now();
-                    // Цель запоминается у каждого дела: по ней очередь поймёт, что
-                    // продолжать, когда эти дела кончатся.
-                    split.deeds.forEach((deed, index) => {
-                      next = add(next, deed, `d${stamp}${index}`, split.goal);
-                    });
-                    queueRef.current = next;
-                    setQueue(next);
-                  }}
-                >
-                  {voice.splitQueue}
-                </Button>
-              ) : null}
-              {"Chain" in thought.proposal
-                ? thought.proposal.Chain.steps.map((step, index) => (
-                    <Text key={`${step.registry}-${index}`} className={styles.note}>
-                      {voice.thinkChainStep(index + 1, step.registry, step.why)}
-                    </Text>
-                  ))
-                : null}
-            </>
-          ) : null}
-          {thought && !thought.proposal ? (
-            <>
-              <Text className={styles.error} role="alert" aria-live="polite">{voice.thinkBroken(thought.problem ?? "")}</Text>
-              <pre className={styles.prompt}>{thought.answer}</pre>
-            </>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/*
-        Шаг 159: экран восстановления. Число прерванных дел раньше считалось и
-        выбрасывалось — человек не узнавал, что дело прервалось, пока не
-        заглядывал в очередь. Блок стоит выше очереди: он про прошлый запуск, и
-        сначала надо решить, что с ним, а потом смотреть на новые дела.
-        Кнопки — оба настоящих выхода: продолжать и убрать. Ни один не
-        происходит сам: дело уже потеряло процесс, и молча начать его заново
-        значит решать за человека.
-      */}
-      {interrupted > 0 ? (
-        <div className={styles.section} role="status">
-          <Text className={styles.title}>{voice.interruptedTitle(interrupted)}</Text>
-          <Text className={styles.note}>{voice.interruptedLead}</Text>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <Button
-              size="small"
-              appearance="primary"
-              onClick={() => {
-                // Только закрываем предупреждение, ничего не запускаем.
-                setInterrupted(0);
-              }}
-            >
-              {voice.interruptedGo}
-            </Button>
-            <Button
-              size="small"
-              appearance="subtle"
-              onClick={() => {
-                setInterrupted(0);
-                // Убрать — убрать именно прерванные: остальные дела человека не
-                // трогаем, они его, а не наши.
-                const next = queueRef.current.filter((item) => !item.note?.startsWith("прервано перезапуском"));
-                queueRef.current = next;
-                setQueue(next);
-              }}
-            >
-              {voice.interruptedDrop}
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
-      {queue.length > 0 || queueIdle ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>{voice.queueTitle(queueSummary.waiting, queueSummary.done)}</Text>
-          {goals.map((goal) => {
-            // Счётчик уже посчитан выше, на изменение очереди. Второго расчёта
-            // здесь нет намеренно: разметка не считает.
-            const done = goalProgress.get(goal);
-            if (!done) return null;
-            const stopped = stoppedGoals.includes(goal);
-            return (
-              <div key={`goal-${goal}`} className={styles.bar}>
-                <Text className={styles.note}>
-                  {voice.queueGoalLine(done.goal, done.done, done.left, done.stuck)}
-                </Text>
-                {loopLines[goal] ? (
-                  <Text className={styles.note}>{loopLines[goal]}</Text>
-                ) : null}
-                {stopped ? (
-                  <Text className={styles.note}>{voice.queueGoalStopped}</Text>
-                ) : (
-                  <Button size="small" appearance="subtle" onClick={() => stopOneGoal(goal)}>
-                    {voice.queueStopGoal}
-                  </Button>
-                )}
-              </div>
-            );
-          })}
-          <Text className={styles.note}>{voice.queueHour(hour.deeds, DEEDS_PER_HOUR)}</Text>
-          {queueIdle ? <Text className={styles.note}>{voice.queueIdle(queueIdle)}</Text> : null}
-          {queue.map((item) => (
-            <div key={item.id} className={styles.bar}>
-              <Text
-                className={item.state === "held" ? styles.error : styles.note}
-                role={item.state === "held" ? "alert" : undefined}
-              >
-                {voice.queueLine(item.goal, item.state, item.note)}
-              </Text>
-              {item.resumeAt !== undefined && item.state !== "done" ? (
-                // Видно ДО запуска, а не после: человек должен знать, что повтор
-                // начнётся с третьего шага, а не с первого — это про то, что уже
-                // сделано с его файлами.
-                <Text className={styles.note}>{voice.queueResumeAt(item.resumeAt)}</Text>
-              ) : null}
-              {item.state === "held" ? (
-                // «Нужно ваше слово» — это про этот экран, а не про память человека.
-                // Забираем дело обратно в поле и разбираем заново, уже с его словом.
-                <Button
-                  size="small"
-                  appearance="subtle"
-                  onClick={() => {
-                    const uncertain = item.note.startsWith("прервано перезапуском");
-                    const next = uncertain ? queueRef.current : revive(queueRef.current, item.id);
-                    queueRef.current = next;
-                    setQueue(next);
-                    setText(item.goal);
-                    setSpoken(uncertain
-                      ? "Проверьте историю и изменения перед повтором: результат прерванного действия неизвестен."
-                      : voice.queueRevived(item.goal));
-                    setQueueIdle(null);
-                  }}
-                >
-                  {voice.queueTake}
-                </Button>
-              ) : null}
-              {item.state === "waiting" || item.state === "held" || item.state === "failed" ? (
-                <Button
-                  size="small"
-                  appearance="subtle"
-                  onClick={() => {
-                    const next = remove(queueRef.current, item.id);
-                    queueRef.current = next;
-                    setQueue(next);
-                  }}
-                >
-                  {voice.queueRemove}
-                </Button>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      {machine || machineError ? (
-        <div className={styles.section}>
-          <Text className={styles.title}>{voice.machineTitle}</Text>
-          {machine ? (
-            <Text className={styles.note}>
-              {voice.machineSummary(
-                machine.budget.mode,
-                machine.budget.parallel,
-                machine.budget.reason,
-              )}
-            </Text>
-          ) : null}
-          {machine?.weak ? (
-            <Text className={styles.note}>{voice.machineWeak}</Text>
-          ) : null}
-          {machine?.sample ? (
-            <Text className={styles.note}>
-              {voice.machineNumbers(
-                machine.sample.cpu_percent,
-                machine.sample.ram_free_mb,
-                machine.sample.ram_total_mb,
-                machine.sample.idle_seconds,
-              )}
-            </Text>
-          ) : null}
-          {machine && !machine.budget.may_start ? (
-            <Text className={styles.error} role="alert" aria-live="polite">{voice.machineStop}</Text>
-          ) : null}
-          {machine ? <Text className={styles.note}>{machine.note}</Text> : null}
-          {machineError ? (
-            <Text className={styles.error} role="alert" aria-live="polite">{voice.machineError(machineError)}</Text>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* Согласие на зрение, его срок и что попадёт в кадр — до снимка, а не
-          после. Это не баннер: строка живёт ровно столько, сколько сессия. */}
-      {gaze !== null || gazeSaid !== "" ? (
-        <div className={styles.section}>
-          {gaze !== null ? (
-            <>
-              <Text className={styles.note} role="status" aria-live="polite">
-                {gazeSaid} {gazeLeft}
-              </Text>
-              <Text className={styles.note}>
-                посмотрели {gaze.looks} {gaze.looks === 1 ? "раз" : "раза"}, кадры не сохранены
-              </Text>
-            </>
-          ) : (
-            <Text className={styles.note} role="status" aria-live="polite">
-              {gazeSaid}
-            </Text>
-          )}
-        </div>
-      ) : null}
-
-      {/* Секция видна всегда: иначе кнопка «Что на экране» появлялась бы только
-          после первого снимка — то есть зрение надо было бы сначала угадать, а
-          потом разрешить. Так было в первой правке шага 83, и это поймал тест. */}
       {(
         <div className={styles.section}>
           <Text className={styles.title}>{voice.screenTitle}</Text>
@@ -6980,373 +7008,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </div>
       )}
 
-      {spoken ? <Text className={styles.spoken}>{spoken}</Text> : null}
-
-      {error ? (
-        <Text className={styles.error} role="alert" aria-live="polite">{`${voice.loadError}: ${error}`}</Text>
-      ) : items === null ? (
-        <Text className={styles.note}>{voice.nothingYet}</Text>
-      ) : items.length === 0 ? (
-        <>
-          <Text className={styles.note}>{voice.spokenNothing}</Text>
-          {/* Пустой экран — не «догадайся сам» (шаг 86). Правило `firstScreen`
-              было написано (шаг 379) и не подключено: три примера разных
-              жанров, первым — самое безопасное, и сказано, что будет по
-              каждому. Пустое поле без примеров человек читает как «надо знать
-              словарь». */}
-          <div className={styles.section} aria-label="с чего начать">
-            <Text className={styles.title}>{emptyScreen.hint}</Text>
-            {emptyScreen.examples.map((example) => (
-              <div key={example.said} className={styles.bar}>
-                <Text className={styles.note}>«{example.said}»</Text>
-                <Text className={styles.note}>{`— ${example.what}`}</Text>
-                <Button
-                  size="small"
-                  appearance="subtle"
-                  aria-label={`подставить: ${example.said}`}
-                  onClick={() => {
-                    // Подставляем в поле, а не отправляем: последний взгляд
-                    // перед действием остаётся человеку.
-                    setText(example.said);
-                    saveDraft(example.said);
-                    heardField.current?.focus();
-                  }}
-                >
-                  подставить
-                </Button>
-              </div>
-            ))}
-          </div>
-        </>
-      ) : (
-        <ActionList items={items} />
-      )}
-
-      {draft?.plan ? (
-        <section className={styles.draft}>
-          <Text weight="semibold">{voice.draftTitle}</Text>
-          <Text className={styles.note}>{`${voice.draftPreview}: ${draft.plan.goal}`}</Text>
-          <ol className={styles.problems}>
-            {draft.plan.steps.map((step, index) => (
-              <li key={`${step.registry}-${index}`}>
-                {`${index + 1}. ${step.registry} · ${describePlanParams(step.params)}${step.why ? ` · ${step.why}` : ""}`}
-              </li>
-            ))}
-          </ol>
-          <ul className={styles.problems}>
-            {draft.gates.map((gate) => (
-              <li key={gate.position}>
-                <label>
-                  {gate.decision === "confirm" ? (
-                    <input
-                      type="checkbox"
-                      aria-label={voice.draftApprove(gate.position)}
-                      checked={approved.includes(gate.position)}
-                      onChange={(event) => {
-                        executeRequestRef.current += 1;
-                        setApproved((current) =>
-                          event.target.checked
-                            ? [...new Set([...current, gate.position])]
-                            : current.filter((position) => position !== gate.position),
-                        );
-                      }}
-                    />
-                  ) : null}{" "}
-                  {gate.registry} · {voice.planRisk[gate.risk] ?? gate.risk}
-                  {gate.decision === "confirm" ? ` · ${voice.draftNeed}` : ""}
-                </label>
-              </li>
-            ))}
-          </ul>
-          {draft.questions.length > 0 ? (
-            <>
-              <Text className={styles.note}>{voice.askTitle}</Text>
-              {draft.questions.map((question) => {
-                const key = `${question.position}:${question.name}`;
-                const target = answerTarget?.position === question.position &&
-                  answerTarget?.name === question.name;
-
-                return (
-                  <div key={key} className={styles.answer}>
-                    <Input
-                      value={answers[key] ?? ""}
-                      aria-label={question.label}
-                      placeholder={question.hint || question.label}
-                      onChange={(_, data) => {
-                        executeRequestRef.current += 1;
-                        setAnswers((current) => ({ ...current, [key]: data.value }));
-                        setApproved((current) =>
-                          current.filter((position) => position !== question.position),
-                        );
-                        // Человек поправил — это уже не память, а его слово.
-                        setRemembered((current) => current.filter((field) => field !== key));
-                      }}
-                    />
-                    {remembered.includes(key) ? (
-                      <Text className={styles.note}>{voice.fromMemory}</Text>
-                    ) : null}
-                    <Button
-                      size="small"
-                      appearance="subtle"
-                      icon={<MicRegular />}
-                      aria-label={`${voice.answerSay}: ${question.label}`}
-                      onPointerDown={(event) => {
-                        event.preventDefault();
-                        // Тот же человек, та же причина: заговорил — приложение
-                        // молчит. Здесь это отдельная кнопка у поля вопроса, и
-                        // забыть её было бы легко: речь шла бы поверх ответа.
-                        stopSpeaking();
-                        setAnswerTarget({ position: question.position, name: question.name });
-                        mic.start();
-                      }}
-                      onPointerUp={() => mic.stop()}
-                      onPointerLeave={() => mic.stop()}
-                      onPointerCancel={() => mic.stop()}
-                    >
-                      {target && mic.listening ? voice.answerListening : voice.answerSay}
-                    </Button>
-                  </div>
-                );
-              })}
-              <Text className={styles.note}>{voice.answerHint}</Text>
-            </>
-          ) : null}
-
-          {draft.problems
-            .filter(
-              (problem) =>
-                !(draft.questions.length > 0 && problem.problem.includes("не хватает данных")),
-            )
-            .map((problem, index) => (
-              <Text key={`${problem.position}-${index}`} role="alert" aria-live="polite" className={styles.error}>
-                {`${voice.draftMissing}: ${problem.problem}`}
-              </Text>
-            ))}
-          <div className={styles.bar}>
-            <Button
-              appearance="primary"
-              disabled={
-                running ||
-                draft.gates.some(
-                  (gate) => gate.decision === "confirm" && !approved.includes(gate.position),
-                ) ||
-                draft.questions.some(
-                  (question) =>
-                    (answers[`${question.position}:${question.name}`] ?? "").trim().length === 0,
-                ) ||
-                draft.problems.some(
-                  (problem) =>
-                    !(draft.questions.length > 0 && problem.problem.includes("не хватает данных")),
-                )
-              }
-              onClick={() => {
-                // Шаг 121: точка отсчёта — здесь, на нажатии. Замер, начатый в
-                // одном пути и не начатый в другом, даёт отрезки только у одного.
-                if (markRef.current.start === 0) markRef.current.start = Date.now();
-                execute();
-              }}
-            >
-              {running
-                ? voice.draftRunning
-                : draft.questions.length > 0
-                  ? voice.askRun
-                  : voice.draftRun}
-            </Button>
-            {report ? (
-              <Text
-                className={report.stopped ? styles.error : styles.localReady}
-                role={report.stopped ? "alert" : "status"}
-              >
-                {report.stopped ? report.stopped : voice.draftDone}
-              </Text>
-            ) : null}
-            {report?.stopped ? <Text className={styles.note}>{voice.draftReviewWarning}</Text> : null}
-            {report?.sight ? (
-              <>
-                <Text className={styles.title}>{voice.sightTitle}</Text>
-                <Text className={report.sight.changed ? styles.localReady : styles.note}>
-                  {voice.sightNote(report.sight.note)}
-                </Text>
-                {report.sight.text ? (
-                  <pre className={styles.prompt}>{report.sight.text}</pre>
-                ) : null}
-              </>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
-
-      {learning ? (
-        <section className={styles.draft}>
-          <Text weight="semibold">{voice.learnTitle}</Text>
-          <Text className={styles.note}>
-            {`${voice.learnNothing}: «${learning.example}» · ${voice.learnTimes(learning.times)}`}
-          </Text>
-          {learning.implementation.length > 0 ? (
-            <>
-              <Text className={styles.note}>{voice.learnHow}</Text>
-              <ul className={styles.problems}>
-                {learning.implementation.map((how) => (
-                  <li key={how}>{how}</li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-          <Text className={styles.note}>{voice.learnSteps}</Text>
-          <ul className={styles.problems}>
-            {learning.steps.map((step) => (
-              <li key={step.title}>
-                {step.done ? "✓" : "—"} {step.title}
-              </li>
-            ))}
-          </ul>
-          <Text className={styles.note}>{voice.learnRisk(learning.risk)}</Text>
-
-          <Button
-            size="small"
-            appearance="subtle"
-            disabled={handBusy}
-            onClick={() => {
-              setHandBusy(true);
-              setHandError(null);
-              draftHand(learning.registry)
-                .then((draft) => {
-                  setHandDraft(draft);
-                  speak(voice.thinkHandDraft(draft.goal));
-                })
-                .catch((reason: unknown) =>
-                  setHandError(reason instanceof Error ? reason.message : String(reason)),
-                )
-                .finally(() => setHandBusy(false));
-            }}
-          >
-            {voice.handTitle}
-          </Button>
-
-          {handError ? (
-            <Text className={styles.error} role="alert" aria-live="polite">{voice.handFilter(handError)}</Text>
-          ) : null}
-
-          {handDraft ? (
-            <>
-              <Text weight="semibold">{`${voice.handTitle}: ${handDraft.goal}`}</Text>
-              <Text className={styles.note}>{voice.handNever}</Text>
-              <pre className={styles.prompt}>{handDraft.code}</pre>
-              {handDraft.why.length > 0 ? (
-                <Text className={styles.note}>{handDraft.why}</Text>
-              ) : null}
-              {/*
-                Шаг 165: проверка и пределы — **до** нажатия, а не после. Ядро и
-                раньше не запускало запрещённое, но человек узнавал правило только
-                по факту отказа; а «снимается через 20 с» после запуска — это факт,
-                до запуска — обещание, по которому решают, пробовать ли.
-              */}
-              {(() => {
-                const verdict = scriptAnswer(handDraft.code);
-                return (
-                  <>
-                    <Text className={styles.note}>{scriptLimitsLine(scriptLimits("cell"))}</Text>
-                    {verdict.ok ? null : (
-                      <Text className={styles.error} role="alert" aria-live="polite">
-                        {verdict.said}
-                      </Text>
-                    )}
-                  </>
-                );
-              })()}
-
-              <Button
-                size="small"
-                appearance="subtle"
-                disabled={trialBusy}
-                onClick={() => {
-                  setTrialBusy(true);
-                  setTrial(null);
-                  trialHand(handDraft.key)
-                    .then((report) => {
-                      setTrial(report);
-                      speak(report.note);
-                    })
-                    .catch((reason: unknown) => {
-                      const message = reason instanceof Error ? reason.message : String(reason);
-                      setTrial(null);
-                      setHandError(message);
-                    })
-                    .finally(() => setTrialBusy(false));
-                }}
-              >
-                {trialBusy ? voice.trialRunning : voice.trialRun}
-              </Button>
-
-              {trial ? (
-                <>
-                  <Text weight="semibold">{trial.note}</Text>
-                  <Text className={styles.note}>{voice.trialCell(trial.cell)}</Text>
-                  <Text className={styles.note}>{voice.trialNotHand}</Text>
-                  {trial.ran && trial.stdout.length > 0 ? (
-                    <pre className={styles.prompt}>{trial.stdout}</pre>
-                  ) : null}
-                  {trial.ran && trial.stderr.length > 0 ? (
-                    <pre className={styles.prompt}>{trial.stderr}</pre>
-                  ) : null}
-                  {!trial.ran ? (
-                    <Text className={styles.error} role="alert" aria-live="polite">{voice.trialNotRan(trial.note)}</Text>
-                  ) : null}
-
-                  {/* Рукой черновик становится только по слову человека и только после пробы. */}
-                  {trial.ok ? (
-                    <Button
-                      size="small"
-                      appearance="subtle"
-                      onClick={() =>
-                        adoptHand(handDraft.key, handDraft.goal)
-                          .then((hand) => {
-                            setAdopted(hand);
-                            speak(voice.adoptDone(hand.title));
-                          })
-                          .catch((reason: unknown) =>
-                            setHandError(reason instanceof Error ? reason.message : String(reason)),
-                          )
-                      }
-                    >
-                      {voice.adoptShow}
-                    </Button>
-                  ) : null}
-
-                  {adopted ? <Text className={styles.note}>{voice.adoptDone(adopted.title)}</Text> : null}
-                </>
-              ) : null}
-            </>
-          ) : null}
-        </section>
-      ) : null}
-
-      {onOpen ? (
-        <div className={styles.hood}>
-          <Text className={styles.note}>{voice.underHood}</Text>
-          <Button appearance="subtle" size="small" onClick={() => onOpen("catalog")}>
-            {voice.openCatalog}
-          </Button>
-          <Button appearance="subtle" size="small" onClick={() => onOpen("hands")}>
-            {voice.openHands}
-          </Button>
-          <Button appearance="subtle" size="small" onClick={() => onOpen("flows")}>
-            {voice.openFlows}
-          </Button>
-          <Button appearance="subtle" size="small" onClick={() => onOpen("journal")}>
-            {voice.openJournal}
-          </Button>
-        </div>
-      ) : null}
-
-      {/*
-        Шаг 114: микрофон показывает, что он слышит, — числом и словами.
-        Без этого «не слышит» и «слишком тихо» неотличимы, и человек
-        крутит настройки вместо того, чтобы отодвинуться от микрофона.
-        Шумовой порог — второй половины: без него тихая комната даёт порог
-        ноль и ловит дыхание, а шумная — уводит порог так высоко, что
-        человека не слышно. Оба числа берутся из правил, а не из вёрстки.
-      */}
       {(() => {
         const samples = [0.02, 0.03, 0.01, 0.02, 0.04];
         const floor = noiseFloor(samples);
@@ -7368,12 +7029,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         );
       })()}
 
-      {/*
-        Шаг 135: когда человек говорит, а когда просто шумит комната. Без этого
-        «слушаю всегда» пишет часы тишины, а «конец фразы по паузе» рвёт её на
-        куски: приложение слышит «сделай» и «это» отдельно. Три правила показаны
-        прогоном на сигнале, а не обещанием: хлопок, фраза и тишина.
-      */}
       {(() => {
         const frameMs = DEFAULT_VAD.frameMs;
         // Прогон: сигнал складывается из кусков, и событие ловится по ходу.
@@ -7417,13 +7072,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         );
       })()}
 
-      {/*
-        Шаг 120: доказательство, а не обещание. Журнал фраз вычищает секреты
-        (`previewHeard`) — но путей записи пять, и достаточно одного без
-        вычистки, чтобы пароль оказался в файле. Поэтому здесь прогон: фразы с
-        настоящими секретами проходят через все пять путей, и значение ищется
-        в получившемся. Пусто — граница держит; иначе назван путь, а не факт.
-      */}
       {(() => {
         const samples = secretSamples();
         const found = secretCheck(samples);
@@ -7453,13 +7101,6 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         );
       })()}
 
-      {/*
-        Шаг 146: словарь реестра подсказывает распознавателю имена программ.
-        Человек произносит единственное важное слово фразы — имя программы, — и
-        именно его слышат неправильно: «эксель» → «и к сердцу», «блокнот» → «блок
-        нот». Но подсказка — не приказ: она небольшая и не засоряет фразу частыми
-        словами, иначе начнёт перетягивать на себя чужую речь.
-      */}
       <div className={styles.section}>
         <Text className={styles.title}>Подсказка распознавателю: имена программ, а не все слова</Text>
         {(() => {
@@ -7491,7 +7132,9 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           );
         })()}
       </div>
-    </div>
+        </div>
+      </details>
+</div>
   );
 }
 

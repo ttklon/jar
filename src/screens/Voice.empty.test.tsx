@@ -101,10 +101,18 @@ describe("пустой экран голоса (шаг 86)", () => {
     expect(checks(firstScreen())).toEqual([]);
   });
 
+  it("примеры видны сразу и подстановка не запускает поиск", () => {
+    render(<Voice />);
+    const first = examples()[0]!;
+    fireEvent.click(screen.getByRole("button", { name: `подставить: ${first.said}` }));
+    expect((screen.getByLabelText("Услышал") as HTMLInputElement).value).toBe(first.said);
+    expect(ipc.planFor).not.toHaveBeenCalled();
+  });
+
   it("фраза, которой программа не знает, не оставляет человека в пустоте", async () => {
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "сделай что-нибудь" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     // «Такого я пока не умею» остаётся — это честный ответ.
     expect(await screen.findByText(/такого я пока не умею/, {}, { timeout: 4000 })).toBeTruthy();
@@ -120,7 +128,7 @@ describe("пустой экран голоса (шаг 86)", () => {
   it("пример подставляет фразу, но не отправляет за человека", async () => {
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "сделай что-нибудь" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await screen.findByText(/такого я пока не умею/, {}, { timeout: 4000 });
 
     const first = examples()[0]!;

@@ -36,7 +36,7 @@ describe("голосовой экран", () => {
     fireEvent.change(screen.getByLabelText("Услышал"), {
       target: { value: "создай папку" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     await waitFor(() => {
       expect(screen.getByText("files|создать|папку")).toBeTruthy();
@@ -62,7 +62,7 @@ describe("голосовой экран", () => {
   it("пустая фраза не превращается в «ничего не нашлось»", () => {
     render(<Voice />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     expect(screen.queryByText(/такого я пока не умею/)).toBeNull();
     expect(screen.getByText(/Пока ничего не сказано/)).toBeTruthy();
@@ -112,7 +112,7 @@ describe("голосовой экран", () => {
     fireEvent.change(screen.getByLabelText("Услышал"), {
       target: { value: "проверь свободное место" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     await waitFor(() => {
       expect(screen.getByText("Что могу сделать")).toBeTruthy();
@@ -131,7 +131,7 @@ describe("голосовой экран", () => {
     fireEvent.change(screen.getByLabelText("Услышал"), {
       target: { value: "создай папку" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     // Вопрос появляется сам: путь, без которого шаг не состоится.
     const path = await screen.findByLabelText("Путь");
@@ -149,26 +149,14 @@ describe("голосовой экран", () => {
     await waitFor(() => expect(run.disabled).toBe(false));
   });
 
-  it("чего не умею — becomes задача на обучение, а не тупик", async () => {
+  it("ошибка модели не выдаётся за задачу на обучение", async () => {
     render(<Voice />);
-
-    // Такого приложение не умеет: строка в реестре есть, руки нет.
-    // Фраза обновлена шагом 100: «переименуй фото по дате съёмки» — это ровно
-    // `files-005`, и у него рука **есть**; после исправления глагольных форм
-    // планировщик нашёл её (и это правильно: фраза стала исполняться, а не
-    // уходить в обучение). Взято действие без руки: `files-009`.
     fireEvent.change(screen.getByLabelText("Услышал"), {
       target: { value: "разложи рабочий стол по папкам" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
-
-    await waitFor(() => {
-      expect(screen.getByText("Чему нужно научиться")).toBeTruthy();
-    });
-    // Чек-лист честный: рука не написана, пример для проверки назван.
-    expect(screen.getByText(/Написать руку и подключить её к реестру/)).toBeTruthy();
-    expect(screen.getByText(/Проверить на живом примере/)).toBeTruthy();
-    expect(screen.getByText(/первая просьба/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
+    await waitFor(() => expect(screen.getByText(/модель.*браузер/i)).toBeTruthy());
+    expect(screen.queryByText("Чему нужно научиться")).toBeNull();
   });
 
   it("под капотом — вход в доказательство, а не второй рабочий стол", () => {
@@ -212,7 +200,7 @@ describe("шаг 116: что команда, что шум, а что прось
   it("«кхм» — не просьба: сказано коротко, а не ушло в поиск", async () => {
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "кхм" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     expect(await screen.findByText(/это не похоже на просьбу — повторите словами/)).toBeTruthy();
   });
@@ -220,7 +208,7 @@ describe("шаг 116: что команда, что шум, а что прось
   it("«стоп, где мой файл» — просьба, и её не съедают как команду", async () => {
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "стоп, где мой файл" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     // Фраза пошла обычным путём: экран не ответил «прекращаю».
     await waitFor(() => expect(screen.queryByText("«стоп» — прекращает всё и ничего не спрашивает")).toBeNull());
@@ -229,7 +217,7 @@ describe("шаг 116: что команда, что шум, а что прось
   it("чистое «стоп» прекращает сразу — и это названо по-разному, смотря что шло", async () => {
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "стоп" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     // Ответ отмены называет, что именно прекратили: «не начиналось» и
     // «было в работе и остановлено» — разные факты, и оба не «ок».

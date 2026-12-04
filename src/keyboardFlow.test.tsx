@@ -5,24 +5,7 @@ import { App } from "./app";
 import { WELCOME_KEY } from "./lib/firstRun";
 import { sizes } from "./lib/touch";
 
-/**
- * Главный сценарий проходит без мыши (шаг 190).
- *
- * Зачем отдельный тест, когда есть сторож 183. Тот проверяет **разметку**: нет
- * кликов на не-кнопках. Это необходимо, но не достаточно: фокуса может не быть
- * ни у чего, порядок Tab может уходить в пустоту, а поле может быть за
- * `pointer-events: none`. Ни одного из этого в разметке не видно.
- *
- * Поэтому здесь ведётся **настоящий** путь клавишами: Tab по элементам, пока не
- * дойдём до единого входа, слово, Enter — и проверка, что слово доехало до поля
- * разговора. Мышь не участвует ни разу: `fireEvent.click` в этом файле нет
- * намеренно — он проходил бы и там, где Tab не работает.
- *
- * Почему именно «до поля разговора», а не «отправилось». Отправка — это второе
- * действие и, возможно, вопрос про модель. Главный сценарий человека без мыши —
- * сказать фразу и увидеть её в поле; дальше он жмёт Enter ещё раз, и это уже
- * проверено на экране «Голос» отдельно.
- */
+/** Проверка фокуса и отправки основного поля; реальный Tab проверяет Playwright. */
 
 vi.mock("./ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./ipc")>();
@@ -59,7 +42,7 @@ describe("главный сценарий без мыши", () => {
     // Приложение открывается голосом: это и есть «загрузилось».
     await screen.findByRole("button", { name: /Держать и говорить|Всегда слушаю/ }, { timeout: 8000 });
 
-    const entry = screen.getByRole("textbox", { name: /скажи или напиши/ });
+    const entry = screen.getByRole("textbox", { name: "Услышал" });
 
     // 1. Вход **фокусируем**. Это то, что проверяемо в jsdom: он не двигает
     //    фокус по Tab сам, поэтому «дошёл ли Tab» здесь не проверить. А вот
@@ -109,12 +92,12 @@ describe("главный сценарий без мыши", () => {
     render(<App />);
     await screen.findByRole("button", { name: /Держать и говорить|Всегда слушаю/ }, { timeout: 8000 });
 
-    const entry = screen.getByRole("textbox", { name: /скажи или напиши/ });
+    const entry = screen.getByRole("textbox", { name: "Услышал" });
     fireEvent.submit(entry.closest("form")!);
 
-    // Ничего не произошло: поле пустое, ошибок нет.
+    // Пустой запрос не покидает экран, подсказка объясняет следующий шаг.
     expect((entry as HTMLInputElement).value).toBe("");
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(/Пока ничего не сказано/)).toBeTruthy();
   });
 
 });
@@ -166,7 +149,7 @@ describe("планшет с клавиатурой: тот же сценарий
     render(<App />);
     await screen.findByRole("button", { name: /Держать и говорить|Всегда слушаю/ }, { timeout: 8000 });
 
-    const entry = screen.getByRole("textbox", { name: /скажи или напиши/ });
+    const entry = screen.getByRole("textbox", { name: "Услышал" });
     entry.focus();
     expect(document.activeElement).toBe(entry);
     fireEvent.change(entry, { target: { value: "первое дело" } });

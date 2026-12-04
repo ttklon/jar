@@ -9,14 +9,13 @@ import { undo } from "../i18n/ru";
  *
  * Правила, по которым она сделана:
  *
- *  * **сначала показать, потом сделать.** Список того, что вернётся, виден до нажатия:
- *    откат без списка — это лотерея с файлами;
+ *  * **сначала показать, потом сделать.** Видны записи снимка, но ядро перечитает
+ *    журнал при применении, поэтому список не привязан атомарно к откату;
  *  * **второй щелчок, а не диалог.** Кнопка сначала «взводится» и говорит «Точно
  *    откатить?»: случайное нажатие ничего не делает, и лишнее окно не нужно;
  *  * **отчёт без слова «успешно».** Итог — числа: сколько вернулось, сколько нет и
  *    почему; причины приходят из ядра, а не придумываются здесь;
- *  * **оговорка рядом.** «Запись, копия, сжатие, скачивание и корзина не откатываются» —
- *    стоит под кнопкой, а не в документации.
+ *  * **оговорка рядом.** Ограничения ядра и охват всей сессии видны до запуска.
  */
 
 const KIND_LABEL: Record<string, string> = {
@@ -50,6 +49,7 @@ export function UndoCard() {
   const styles = useStyles();
   const [preview, setPreview] = useState<UndoPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorDuringApply, setErrorDuringApply] = useState(false);
   const [armed, setArmed] = useState(false);
   const [running, setRunning] = useState(false);
   const [report, setReport] = useState<UndoReport | null>(null);
@@ -59,9 +59,13 @@ export function UndoCard() {
       .then((data) => {
         setPreview(data);
         setError(null);
+        setErrorDuringApply(false);
       })
       .catch((reason: unknown) => {
         setError(reason instanceof Error ? reason.message : String(reason));
+        setErrorDuringApply(false);
+        setPreview(null);
+        setArmed(false);
       });
   }, []);
 
@@ -77,6 +81,8 @@ export function UndoCard() {
       })
       .catch((reason: unknown) => {
         setError(reason instanceof Error ? reason.message : String(reason));
+        setErrorDuringApply(true);
+        setArmed(false);
       })
       .finally(() => setRunning(false));
   }, [load]);
@@ -90,11 +96,14 @@ export function UndoCard() {
         <Text className={styles.lead} block>
           {undo.lead}
         </Text>
+        <Text className={styles.muted} block>Откат касается записей всей текущей сессии, не отдельной задачи. Если журнал изменится до запуска, откат может затронуть записи, которых нет в этом списке. Результат будет показан после выполнения.</Text>
       </div>
 
       {error ? (
         <Text className={styles.refusal} block>
-          {undo.error(error)}
+          {errorDuringApply
+            ? `откат не подтвердился: ${error}. Изменения могли произойти; проверьте результат и журнал перед повтором.`
+            : undo.error(error)}
         </Text>
       ) : preview === null ? (
         <Text className={styles.muted} block>
@@ -123,7 +132,7 @@ export function UndoCard() {
         </ul>
       )}
 
-      {possible > 0 ? (
+      {!error && possible > 0 ? (
         <div className={styles.actions}>
           {running ? (
             // Отмена идёт — и это длинная операция, о которой человеку надо

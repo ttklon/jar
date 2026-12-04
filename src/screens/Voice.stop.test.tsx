@@ -140,7 +140,7 @@ describe("стоп не блокируется размышлением", () => 
     fireEvent.change(screen.getByLabelText("Услышал"), {
       target: { value: "убери рабочий стол" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     const stop = screen.getByRole("button", { name: "Стоп" });
     await waitFor(() => expect((stop as HTMLButtonElement).disabled).toBe(false), {

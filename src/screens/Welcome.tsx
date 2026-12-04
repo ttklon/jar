@@ -20,7 +20,11 @@ import { limits } from "../lib/whatItDoesnt";
  */
 
 const useStyles = makeStyles({
-  root: { display: "flex", flexDirection: "column", gap: "20px", maxWidth: "760px" },
+  root: { display: "flex", flexDirection: "column", gap: "24px", maxWidth: "820px", margin: "0 auto", paddingTop: "32px" },
+  hero: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "16px", padding: "36px", borderRadius: "24px", backgroundColor: tokens.colorNeutralBackground2, border: `1px solid ${tokens.colorNeutralStroke2}` },
+  eyebrow: { color: tokens.colorBrandForeground1, fontWeight: tokens.fontWeightSemibold, fontSize: tokens.fontSizeBase200 },
+  more: { padding: "18px 20px", borderRadius: "16px", border: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground2 },
+  moreContent: { display: "flex", flexDirection: "column", gap: "20px", paddingTop: "20px" },
   // Фраза — главное на первом экране: человек должен увидеть, что можно просто
   // сказать, а не изучать карточки. Поэтому она стоит выше правил.
   firstPhrase: {
@@ -99,15 +103,19 @@ export function Welcome({
 
   return (
     <div className={styles.root}>
-      <div>
-        <Text as="h1" size={700} weight="semibold">
-          {welcome.title}
-        </Text>
+      <div className={styles.hero}>
+        <Text className={styles.eyebrow}>ZSHELPER · ПРЕДВАРИТЕЛЬНАЯ ВЕРСИЯ</Text>
+        <Text as="h1" size={800} weight="semibold">Знакомство</Text>
         <Text className={styles.lead} block>
-          {welcome.lead}
+          Напишите или скажите, что вам нужно. Помощник покажет, что может предложить, и попросит подтверждение перед важными изменениями.
         </Text>
+        <Text className={styles.note} block>Это проверочная версия: не все запросы и действия поддерживаются.</Text>
+        <Button appearance="primary" size="large" onClick={onStart}>{welcome.start}</Button>
       </div>
-
+      <ReadinessCard onToVoice={onStart} onToModels={() => onOpen("models")} />
+      <details className={styles.more}>
+        <summary>Подробнее о возможностях и настройке</summary>
+        <div className={styles.moreContent}>
       <div className={styles.firstPhrase}>
         <Text weight="semibold">{welcome.firstPhraseTitle}</Text>
         {/* Пример фразы, а не вторая кнопка «начать»: два входа в одно действие
@@ -185,24 +193,7 @@ export function Welcome({
         <Button size="small" onClick={refreshFirstRun}>Обновить отметки</Button>
       </div>
 
-      <ReadinessCard
-        onToVoice={onStart}
-        onToModels={() => onOpen("models")}
-      />
-
-      {/*
-        Один путь, а не меню (шаги 21/29). До правки здесь было пять кнопок, и три
-        из них делали одно и то же — вели в разговор. Человек, впервые открывший
-        приложение, видел выбор, которого не просил, и должен был решать, чем
-        «К разговору» отличается от «Спросить словами» и «Сказать первое дело».
-        Разница была только в словах: действия одинаковые. Осталось одно действие
-        и три тихих ссылки вбок — не потому, что они не нужны, а потому, что они
-        не первый шаг.
-      */}
       <div className={styles.actions}>
-        <Button appearance="primary" size="large" onClick={onStart}>
-          {welcome.start}
-        </Button>
         <Text className={styles.note}>{welcome.sideways}</Text>
         <div className={styles.sideways}>
           <Button appearance="transparent" size="small" onClick={() => onOpen("models")}>
@@ -240,6 +231,8 @@ export function Welcome({
           ))}
         </ul>
       </section>
+        </div>
+      </details>
     </div>
   );
 }

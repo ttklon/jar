@@ -20,6 +20,7 @@ import {
   trialHand,
   runPlan,
   undoReport,
+  undoApply,
   transcribeLocal,
   uiDump,
   machineState,
@@ -193,6 +194,52 @@ const FOUND = {
 };
 
 describe("локальное распознавание на экране", () => {
+  it.each([
+    "не открывай папку",
+    "проверь место на диске завтра",
+    "проверяй место каждый день в 9 утра",
+    "перемести файлы без копии",
+  ])("ограничение не проходит к планировщику и автозапуску: %s", async (phrase) => {
+    vi.mocked(draftPlan).mockResolvedValue({
+      plan: { goal: "проверить место", steps: [{ registry: "storage|read|disk", params: {} }] },
+      problems: [], questions: [],
+      gates: [{ position: 1, registry: "storage|read|disk", decision: "allow", risk: "read", wants_approval: false }],
+    } as never);
+    render(<Voice />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: phrase } });
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
+    expect(await screen.findByText(/Не запускаю/)).toBeTruthy();
+    expect(planFor).not.toHaveBeenCalled();
+    expect(draftPlan).not.toHaveBeenCalled();
+    expect(think).not.toHaveBeenCalled();
+    expect(runPlan).not.toHaveBeenCalled();
+  });
+
+  it("ручной запрос модели тоже не обходит ограничение", async () => {
+    render(<Voice />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "не открывай папку" } });
+    fireEvent.click(screen.getByText("Дополнительные действия с запросом"));
+    fireEvent.click(screen.getByRole("button", { name: "Спросить модель" }));
+    expect(await screen.findByText(/не могу надёжно учесть отрицание/)).toBeTruthy();
+    expect(think).not.toHaveBeenCalled();
+    expect(runPlan).not.toHaveBeenCalled();
+  });
+
+  it("правка текста без отправки отменяет поздний результат старого поиска", async () => {
+    let resolveOld!: (value: never[]) => void;
+    vi.mocked(planFor).mockReturnValueOnce(new Promise<never[]>((resolve) => { resolveOld = resolve; }));
+    render(<Voice />);
+    const field = screen.getByLabelText("Услышал");
+    fireEvent.change(field, { target: { value: "открой файл" } });
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
+    expect(planFor).toHaveBeenCalledTimes(1);
+    fireEvent.change(field, { target: { value: "не открывай файл" } });
+    await act(async () => resolveOld([]));
+    expect(draftPlan).not.toHaveBeenCalled();
+    expect(runPlan).not.toHaveBeenCalled();
+    expect((field as HTMLInputElement).value).toBe("не открывай файл");
+  });
+
   it("поздний результат старого поиска не запускает старый черновик плана", async () => {
     let resolveOld!: (value: never[]) => void;
     let resolveNew!: (value: never[]) => void;
@@ -272,7 +319,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "сделай потише" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Запустить движок и разобрать эту фразу" })).toBeTruthy();
@@ -459,14 +506,14 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "сделай потише" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await waitFor(() => expect(vi.mocked(smokeCheck).mock.calls.length).toBeGreaterThan(0));
 
     // «Ещё» без прошлой фразы рядом не просит: продолжение несёт прошлую задачу.
     vi.mocked(think).mockClear();
     vi.mocked(think).mockRejectedValueOnce(new Error("движок не запущен: файлы уже на диске"));
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "ещё" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     await waitFor(() => expect(vi.mocked(think)).toHaveBeenCalled());
     const sent = String(vi.mocked(think).mock.calls[0]?.[0] ?? "");
@@ -492,7 +539,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "сделай потише" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     await waitFor(() => expect(vi.mocked(think)).toHaveBeenCalledTimes(2));
     expect(vi.mocked(smokeCheck).mock.calls.length).toBeGreaterThan(0);
@@ -506,7 +553,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "сделай потише" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     await waitFor(() => expect(screen.getByText(/Само ничего не скачиваю/)).toBeTruthy());
     expect(vi.mocked(smokeCheck)).not.toHaveBeenCalled();
@@ -531,7 +578,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "сделай потише" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     await waitFor(() => expect(screen.getByText(/Фразу повторно не отправляю/)).toBeTruthy());
     expect(vi.mocked(smokeCheck).mock.calls.length).toBeGreaterThan(0);
@@ -582,7 +629,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "сколько места" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     await waitFor(() => expect(vi.mocked(runPlan)).toHaveBeenCalledOnce());
     expect(screen.queryByText(/предложение модели ничего не выполняет/)).toBeNull();
@@ -627,13 +674,13 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "удали a.txt" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     await waitFor(() => expect(screen.getByText(/предложение модели ничего не выполняет/)).toBeTruthy());
     expect(vi.mocked(runPlan)).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "да" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await waitFor(() => expect(vi.mocked(runPlan)).toHaveBeenCalledOnce());
     expect(vi.mocked(runPlan).mock.calls[0]?.[1]).toEqual([1]);
   });
@@ -670,13 +717,50 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "удали a.txt" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await waitFor(() => expect(screen.getByText(/предложение модели ничего не выполняет/)).toBeTruthy());
 
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "да, и удали ещё" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await waitFor(() => expect(vi.mocked(draftPlan)).toHaveBeenCalledWith("да, и удали ещё"));
     expect(vi.mocked(runPlan)).not.toHaveBeenCalled();
+  });
+
+  it("запрет во время уточнения не становится ответом и отменяет старый план", async () => {
+    vi.mocked(draftPlan).mockResolvedValueOnce({
+      plan: { goal: "открой файл", steps: [{ registry: "files|открыть|файл", params: {} }] },
+      problems: [], questions: [{ position: 1, name: "path", label: "Путь", hint: "" }],
+      gates: [{ position: 1, registry: "files|открыть|файл", decision: "allow", risk: "read", wants_approval: false }],
+    } as never);
+    render(<Voice />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "открой файл" } });
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
+    await screen.findByLabelText("Путь");
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "не открывай файл" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ответить" }));
+    expect(await screen.findByText(/не могу надёжно учесть отрицание/)).toBeTruthy();
+    expect(screen.queryByLabelText("Путь")).toBeNull();
+    expect(fillPlan).not.toHaveBeenCalled();
+    expect(runPlan).not.toHaveBeenCalled();
+  });
+
+  it("ручной запрос модели с отказом не оставляет старый план", async () => {
+    vi.mocked(draftPlan).mockResolvedValueOnce({
+      plan: { goal: "открой файл", steps: [{ registry: "files|открыть|файл", params: {} }] },
+      problems: [], questions: [{ position: 1, name: "path", label: "Путь", hint: "" }],
+      gates: [{ position: 1, registry: "files|открыть|файл", decision: "allow", risk: "read", wants_approval: false }],
+    } as never);
+    render(<Voice />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "открой файл" } });
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
+    await screen.findByLabelText("Путь");
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "не открывай файл" } });
+    fireEvent.click(screen.getByText("Дополнительные действия с запросом"));
+    fireEvent.click(screen.getByRole("button", { name: "Спросить модель" }));
+    expect(await screen.findByText(/не могу надёжно учесть отрицание/)).toBeTruthy();
+    expect(screen.queryByLabelText("Путь")).toBeNull();
+    expect(think).not.toHaveBeenCalled();
+    expect(runPlan).not.toHaveBeenCalled();
   });
 
   it("«да» не закрывает вопрос и не стирает план", async () => {
@@ -700,7 +784,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "удали файл" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await screen.findByLabelText("Путь");
 
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "да" } });
@@ -732,11 +816,11 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "удали a.txt" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await screen.findByRole("button", { name: "Выполнить" });
 
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "Стоп." } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     expect(await screen.findByText(/Новое не начну/)).toBeTruthy();
     expect(vi.mocked(cancelTool)).toHaveBeenCalled();
@@ -774,7 +858,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "удали файл" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await screen.findByRole("button", { name: "Ответить" });
 
     vi.mocked(draftPlan).mockClear();
@@ -797,7 +881,7 @@ describe("локальное распознавание на экране", () =
       sight: null,
     });
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "да" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await waitFor(() => expect(vi.mocked(runPlan)).toHaveBeenCalledOnce());
     expect(vi.mocked(runPlan).mock.calls[0]?.[1]).toEqual([1]);
   });
@@ -820,7 +904,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "создай папку" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     fireEvent.change(await screen.findByLabelText("Путь"), { target: { value: "C:\\tmp\\a" } });
     fireEvent.change(screen.getByLabelText("Имя"), { target: { value: "отчёты" } });
@@ -829,7 +913,7 @@ describe("локальное распознавание на экране", () =
     expect(screen.queryByRole("button", { name: "Ответить" })).toBeNull();
     vi.mocked(draftPlan).mockClear();
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "сколько места на диске" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     // Ответить некуда: все поля заполнены, значит это новая задача.
     await waitFor(() =>
@@ -861,7 +945,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "удали файл" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     const path = await screen.findByLabelText("Путь");
 
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "повтори" } });
@@ -923,7 +1007,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "сколько места" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await screen.findByRole("button", { name: "Ответить" });
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "C:\\tmp" } });
     fireEvent.click(screen.getByRole("button", { name: "Ответить" }));
@@ -955,7 +1039,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "удали файл" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await screen.findByLabelText("Путь");
 
     vi.mocked(draftPlan).mockClear();
@@ -974,17 +1058,17 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "ещё" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await waitFor(() => expect(vi.mocked(draftPlan)).toHaveBeenCalledWith("ещё"));
 
     vi.mocked(draftPlan).mockClear();
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "сколько места" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await waitFor(() => expect(vi.mocked(draftPlan)).toHaveBeenCalledWith("сколько места"));
 
     vi.mocked(draftPlan).mockClear();
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "ещё" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await waitFor(() => expect(vi.mocked(draftPlan)).toHaveBeenCalledWith("сколько места. ещё"));
     expect((screen.getByLabelText("Услышал") as HTMLInputElement).value).toBe("сколько места. ещё");
   });
@@ -1010,13 +1094,13 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "удали a.txt" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await screen.findByRole("button", { name: "Выполнить" });
 
     vi.mocked(draftPlan).mockClear();
     vi.mocked(runPlan).mockClear();
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "повтори" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     await waitFor(() => expect(vi.mocked(draftPlan)).toHaveBeenCalledWith("удали a.txt"));
     expect(vi.mocked(runPlan)).not.toHaveBeenCalled();
   });
@@ -1066,7 +1150,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "сколько места" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     const stop = await screen.findByRole("button", { name: "Стоп" });
     expect((stop as HTMLButtonElement).disabled).toBe(false);
@@ -1081,7 +1165,9 @@ describe("локальное распознавание на экране", () =
       run_id: 1,
       sight: null,
     });
-    await waitFor(() => expect(screen.queryByText(/сделал, шагов/)).toBeNull());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.queryByText(/ядро сообщило об успехе шагов/)).toBeNull();
+    expect(screen.getByText(/начатое может ещё выполняться/)).toBeTruthy();
   });
 
   it("ручное «Выполнить» тоже не принимает поздний успех после «Стоп»", async () => {
@@ -1111,7 +1197,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "удали a.txt" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     fireEvent.click(await screen.findByLabelText("разрешить шаг 1"));
     fireEvent.click(await screen.findByRole("button", { name: "Выполнить" }));
     await waitFor(() => expect(vi.mocked(runPlan)).toHaveBeenCalledOnce());
@@ -1186,7 +1272,7 @@ describe("локальное распознавание на экране", () =
     fireEvent.change(screen.getByLabelText("Услышал"), {
       target: { value: "включи субтитры" },
     });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
 
     // Порядок: браузерная строка выше музыкальной, хотя счёт у неё меньше.
     await waitFor(() => {
@@ -1213,7 +1299,7 @@ describe("локальное распознавание на экране", () =
     vi.mocked(rememberFact).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("личная ошибка"));
     render(<Voice onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "собери отчёт" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
     fireEvent.change(await screen.findByLabelText("Путь"), { target: { value: "D:\\Архив" } });
     fireEvent.change(screen.getByLabelText("Название"), { target: { value: "личный отчёт" } });
     fireEvent.click(screen.getByRole("button", { name: "Ответить и выполнить" }));
@@ -1242,7 +1328,7 @@ describe("локальное распознавание на экране", () =
     vi.mocked(rememberFact).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
     render(<Voice onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "собери отчёт" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
     fireEvent.change(await screen.findByLabelText("Первый путь"), { target: { value: "D:\\Первое" } });
     fireEvent.change(screen.getByLabelText("Второй путь"), { target: { value: "D:\\Второе" } });
     fireEvent.click(screen.getByRole("button", { name: "Ответить и выполнить" }));
@@ -1270,14 +1356,14 @@ describe("локальное распознавание на экране", () =
     vi.mocked(rememberFact).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
     render(<Voice onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "собери отчёт" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
     const first = await screen.findByLabelText("Путь") as HTMLInputElement;
     await waitFor(() => expect(first.value).toBe("D:\\Старое"));
     fireEvent.change(first, { target: { value: "D:\\Новое" } });
     fireEvent.click(screen.getByRole("button", { name: "Ответить и выполнить" }));
     await waitFor(() => expect(runPlan).toHaveBeenCalledOnce());
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "собери второй отчёт" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
     await waitFor(() => expect(draftPlan).toHaveBeenCalledTimes(2));
     const second = await screen.findByLabelText("Путь") as HTMLInputElement;
     expect(second.value).toBe("");
@@ -1297,7 +1383,7 @@ describe("локальное распознавание на экране", () =
     render(<Voice onOpen={() => {}} />);
     expect(await screen.findByText(/Не удалось прочитать память: раньше сказанные ответы сейчас не подставляются/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "собери отчёт" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
     const field = await screen.findByLabelText("Куда сохранить") as HTMLInputElement;
     expect(field.value).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "Прочитать память снова" }));
@@ -1316,7 +1402,7 @@ describe("локальное распознавание на экране", () =
     render(<Voice onOpen={() => {}} />);
     await screen.findByText(/Не удалось прочитать память/);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "собери отчёт" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
     const field = await screen.findByLabelText("Куда сохранить") as HTMLInputElement;
     fireEvent.change(field, { target: { value: "E:\\Новое" } });
     fireEvent.click(screen.getByRole("button", { name: "Прочитать память снова" }));
@@ -1339,7 +1425,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "собери отчёт" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
 
     // Значение подставлено из памяти, и экран это говорит.
     await waitFor(() => {
@@ -1379,7 +1465,7 @@ describe("локальное распознавание на экране", () =
     await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
 
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "сделай потише" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
 
     // Модель спросили сама, с окном перед человеком: без него «это» не имеет адресата.
     await waitFor(() => expect(vi.mocked(think)).toHaveBeenCalled());
@@ -1451,7 +1537,7 @@ describe("локальное распознавание на экране", () =
     await waitFor(() => expect(vi.mocked(uiDump)).toHaveBeenCalled());
 
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "нажми эту кнопку" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
 
     // У «этой кнопки» появляется адресат: имя, вид и то, нажимается ли она.
     await waitFor(() =>
@@ -1485,7 +1571,7 @@ describe("локальное распознавание на экране", () =
     await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
     // Кнопки живут рядом с поиском: сначала фраза, потом «что с машиной».
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "что с машиной" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
     fireEvent.click(screen.getByText("Что с машиной"));
 
     await waitFor(() => expect(screen.getByText("Машина")).toBeTruthy());
@@ -1515,7 +1601,7 @@ describe("локальное распознавание на экране", () =
     render(<Voice onOpen={() => {}} />);
     await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "что с машиной" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
     fireEvent.click(screen.getByText("Что с машиной"));
 
     await waitFor(() => expect(screen.getByText("Машина")).toBeTruthy());
@@ -1542,7 +1628,7 @@ describe("локальное распознавание на экране", () =
     await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
     // Кнопки живут рядом с поиском: сначала фраза, потом «что с машиной».
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "что с машиной" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
     fireEvent.click(screen.getByText("Что с машиной"));
 
     await waitFor(() => expect(screen.getByText(/новое не начинаю: памяти на исходе/)).toBeTruthy());
@@ -1758,14 +1844,25 @@ describe("локальное распознавание на экране", () =
     await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
 
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "нажми эту кнопку" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
 
     await waitFor(() => expect(vi.mocked(think)).toHaveBeenCalled());
     expect(vi.mocked(uiDump)).not.toHaveBeenCalled();
     expect(vi.mocked(think).mock.calls[0]?.[1]).toMatchObject({ screen: null });
   });
 
-  it("модель не ответила — фраза всё равно не пропадает: записываем в обучение", async () => {
+  it("не заявляет о результате до завершения поиска", async () => {
+    let resolveSearch!: (value: Awaited<ReturnType<typeof planFor>>) => void;
+    vi.mocked(planFor).mockReturnValueOnce(new Promise((resolve) => { resolveSearch = resolve; }));
+    render(<Voice onOpen={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "найди большие файлы" } });
+    fireEvent.click(screen.getByText("Отправить"));
+    expect(planFor).toHaveBeenCalled();
+    expect(screen.queryByText(/не нашлось ни одного/i)).toBeNull();
+    await act(async () => { resolveSearch([]); });
+  });
+
+  it("ошибка модели не записывает случайную задачу на обучение", async () => {
     vi.mocked(planFor).mockResolvedValueOnce([]);
     vi.mocked(draftPlan).mockResolvedValueOnce(null);
     vi.mocked(think).mockRejectedValueOnce(new Error("модель не ответила"));
@@ -1784,10 +1881,11 @@ describe("локальное распознавание на экране", () =
     render(<Voice onOpen={() => {}} />);
 
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "включи субтитры" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
 
-    await waitFor(() => expect(screen.getByText("Чему нужно научиться")).toBeTruthy());
-    expect(screen.queryByRole("button", { name: "Запустить движок и разобрать эту фразу" })).toBeNull();
+    await waitFor(() => expect(screen.getByText(/модель не ответила/)).toBeTruthy());
+    expect(requestLearning).not.toHaveBeenCalled();
+    expect(screen.queryByText("Чему нужно научиться")).toBeNull();
   });
 
   /** D-038, шаг 154: ошибка контекста не превращается в «не умею». */
@@ -1796,11 +1894,11 @@ describe("локальное распознавание на экране", () =
     vi.mocked(think).mockRejectedValueOnce(failure).mockResolvedValueOnce(null as never);
     render(<Voice onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "необычная задача" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
     await waitFor(() => expect(screen.getByText(new RegExp(failure))).toBeTruthy());
     expect(requestLearning).not.toHaveBeenCalled();
     expect(runPlan).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
     await waitFor(() => expect(think).toHaveBeenCalledTimes(2));
   });
 
@@ -1859,7 +1957,7 @@ describe("локальное распознавание на экране", () =
     });
 
     render(<Voice onOpen={() => {}} />);
-    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "разбуди меня в семь" } });
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "поставь будильник" } });
     fireEvent.click(screen.getByText("Спросить модель"));
 
     await waitFor(() => {
@@ -1944,7 +2042,7 @@ describe("локальное распознавание на экране", () =
     await waitFor(() => expect(screen.getByText(/Сейчас перед вами/)).toBeTruthy());
 
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "отправь форму" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
 
     await waitFor(() => expect(screen.getByText("Выполнить")).toBeTruthy());
     fireEvent.click(screen.getByText("Выполнить"));
@@ -2026,7 +2124,7 @@ describe("локальное распознавание на экране", () =
     render(<Voice onOpen={() => {}} />);
     const field = screen.getByLabelText("Услышал");
     fireEvent.change(field, { target: { value: "опасное старое дело" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
     await screen.findByLabelText("разрешить шаг 1");
     fireEvent.click(screen.getByLabelText("разрешить шаг 1"));
 
@@ -2398,7 +2496,7 @@ describe("локальное распознавание на экране", () =
     localStorage.removeItem("jar.folders");
   });
 
-  it("удаление по умолчанию идёт в корзину, и журнал называет, сколько вернёт (шаг 163)", async () => {
+  it("не обещает восстановление удаления из журнала и не запускает откат", async () => {
     // Дефект: план мог позвать удаление мимо корзины, а фраза «удали» не уточняла,
     // что значит «удали». Человек узнавал разницу после.
     vi.mocked(think).mockResolvedValueOnce({
@@ -2434,40 +2532,16 @@ describe("локальное распознавание на экране", () =
     fireEvent.click(screen.getByText("Спросить модель"));
     await waitFor(() => expect(screen.getByText("Цена ошибки")).toBeTruthy());
 
-    // Куда уйдёт — до нажатия, и это умолчание, а не догадка.
-    expect(screen.getByText(/удаление в корзину · вернуть можно: запись в журнале есть/)).toBeTruthy();
-
-    // Журнал: число, а не «вернуть можно». Один шаг вернётся, второй — нет.
-    vi.mocked(undoReport).mockResolvedValueOnce({
-      session: "тест",
-      steps: [
-        {
-          entry: { at: 1, session: "тест", kind: "move", from: "C:\\Старое\\a.txt", to: "" },
-          refusal: null,
-        },
-        {
-          entry: { at: 2, session: "тест", kind: "move", from: "C:\\Старое\\b.txt", to: "" },
-          refusal: "файла уже нет",
-        },
-      ],
-      note: "журнал этой сессии",
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Что вернёт журнал" }));
-    await waitFor(() =>
-      expect(screen.getByText(/вернётся 1 из 1: всё на месте · журнал этой сессии/)).toBeTruthy(),
-    );
-    // Кнопка возврата — только когда вернуть правда есть что.
-    expect(screen.getByRole("button", { name: "Вернуть" })).toBeTruthy();
-
-    // Шаг 175: что именно вернётся — предметами, а не номерами шагов.
-    // Частичный откат назван числом, и предметы перечислены: не «шаг 2», а файл.
-    expect(screen.getByText(/что вернётся: вернётся 1 из 2: остальные вернуть нельзя/)).toBeTruthy();
-    // И про тот, что не вернётся, сказано до нажатия, а не после.
-    expect(screen.getByText(/b\.txt: вернуть нельзя — файла C:\\Старое\\b\.txt уже нет/)).toBeTruthy();
-    expect(screen.getByText(/a\.txt: C:\\Старое\\a\.txt · перемещение/)).toBeTruthy();
+    expect(screen.getByText(/Возможность отката этого плана не определена/)).toBeTruthy();
+    expect(screen.queryByText(/запись в журнале есть/)).toBeNull();
+    expect(screen.getByText(/Удалённое в корзину через него не восстанавливается/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Что вернёт журнал" })).toBeNull();
+    expect(vi.mocked(undoApply)).not.toHaveBeenCalled();
+    expect(vi.mocked(undoReport)).not.toHaveBeenCalled();
   });
 
-  it("сухой прогон: что станет, и «неизвестно» вместо нуля (шаг 180)", async () => {
+  it("не выдаёт предположения о риске за настоящий сухой прогон", async () => {
     // Дефект: предпросмотр отвечал «что будет делаться», а не «что станет», и
     // неизвестный объём выглядел как обычный шаг.
     vi.mocked(think).mockResolvedValueOnce({
@@ -2503,12 +2577,9 @@ describe("локальное распознавание на экране", () =
     fireEvent.click(screen.getByText("Спросить модель"));
     await waitFor(() => expect(screen.getByText("Цена ошибки")).toBeTruthy());
 
-    // Отчёт читается сам, без сверки с планом.
-    expect(screen.getByText(/сухой прогон, ничего не выполнено:/)).toBeTruthy();
-    // И «неизвестно» не выдаётся за ноль.
-    expect(screen.getByText(/не «0»: неизвестное не считалось/)).toBeTruthy();
-    // Необратимое — сначала сухо, и сказано почему.
-    expect(screen.getByText(/сначала сухо: 1 шаг необратим/)).toBeTruthy();
+    expect(screen.getByText(/Возможность отката этого плана не определена/)).toBeTruthy();
+    expect(screen.queryByText(/сухой прогон, ничего не выполнено:/)).toBeNull();
+    expect(screen.queryByText(/сначала сухо: 1 шаг необратим/)).toBeNull();
   });
 
   it("«что мне разрешено» — один свод из четырёх исходов, а не пять мест (шаг 179)", async () => {
@@ -2592,7 +2663,7 @@ describe("локальное распознавание на экране", () =
     expect(screen.getAllByText(/доведу до оплаты и покажу сумму — платить будете вы/).length).toBe(4);
   });
 
-  it("повтор спрашивает только про необратимое, и причина названа (шаг 144)", async () => {
+  it("не выдаёт противоречивый отчёт за успешное выполнение", async () => {
     // Дефект: повтор шёл по факту «не получилось», а не по риску. «Прочитать не
     // вышло» повторяется само, «удалить не вышло» — только со слова, и вопрос
     // называет причину: двойное удаление хуже отказа.
@@ -2666,17 +2737,11 @@ describe("локальное распознавание на экране", () =
     for (const box of screen.queryAllByLabelText(/^разрешить шаг \d+$/)) fireEvent.click(box);
     fireEvent.click(screen.getByRole("button", { name: "Выполнить" }));
     await waitFor(() => expect(vi.mocked(runPlan)).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByText("Что сделано")).toBeTruthy());
-
-    // Безопасное чтение: вопроса нет — повтор не требует слова.
-    expect(screen.queryByText(/1\. повтор требует слова/)).toBeNull();
-    // Необратимое удаление: слово нужно, и причина названа словами про второй объект.
-    await waitFor(() =>
-      expect(screen.getByText(/2\. повтор требует слова: шаг необратим/)).toBeTruthy(),
-    );
-    expect(screen.getByText(/может удалить второй объект, а не этот \(файл занят\)/)).toBeTruthy();
-    // Причина названа, а не спрятана: вопрос без «потому что» — формальность.
-    expect(screen.getByText(/шаг необратим: повтор может удалить второй объект/)).toBeTruthy();
+    expect(await screen.findByText(/Отчёт неполный или противоречивый/)).toBeTruthy();
+    expect(screen.getByText(/Шаг 1:.*ошибка · таймаут/)).toBeTruthy();
+    expect(screen.getByText(/Шаг 2:.*ошибка · файл занят/)).toBeTruthy();
+    expect(screen.getByText(/Действие могло изменить данные/)).toBeTruthy();
+    expect(screen.queryByText(/ядро сообщило об успехе шагов/)).toBeNull();
   });
 
   it("в отчёте у каждого дела свой замер, и он хранится рядом (шаг 135)", async () => {
@@ -2922,7 +2987,7 @@ describe("локальное распознавание на экране", () =
           duration_ms: 30,
         },
       ],
-      stopped: null,
+      stopped: "шаг 2 завершился с ошибкой",
       run_id: 1,
       sight: null,
     });
@@ -2973,7 +3038,8 @@ describe("локальное распознавание на экране", () =
       problem: null,
     });
 
-    render(<Voice onOpen={() => {}} />);
+    const onOpen = vi.fn();
+    render(<Voice onOpen={onOpen} />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "что с диском" } });
     fireEvent.click(screen.getByText("Спросить модель"));
 
@@ -2991,13 +3057,8 @@ describe("локальное распознавание на экране", () =
     expect(screen.getByText(/apiKey: \[скрыто\]/)).toBeTruthy();
     expect(screen.queryByText(/must-not-render/)).toBeNull();
     expect(screen.getAllByText(/нужно ваше разрешение/)).toHaveLength(2);
-    // Шаг 104: отмена названа словами до того, как на неё нажали: человек знает,
-    // что «сделано» не откатится, и что следующий шаг не начнётся.
-    expect(screen.getByText("Отмена")).toBeTruthy();
-    expect(screen.getByText("сделано 0 из 2")).toBeTruthy();
-    fireEvent.click(screen.getByText("Отменить выполнение"));
-    await waitFor(() => expect(screen.getByText(/отменено — не начинал/)).toBeTruthy());
-    expect(screen.getByText(/не начнётся — проверка читается перед каждым шагом/)).toBeTruthy();
+    // У декоративной кнопки отмены не было связи с ядром.
+    expect(screen.queryByRole("button", { name: "Отменить выполнение" })).toBeNull();
     const approveFirst = screen.getByLabelText("разрешить шаг 1") as HTMLInputElement;
     const approveSecond = screen.getByLabelText("разрешить шаг 2") as HTMLInputElement;
     const runButton = screen.getByRole("button", { name: "Выполнить" }) as HTMLButtonElement;
@@ -3018,35 +3079,17 @@ describe("локальное распознавание на экране", () =
     await waitFor(() => expect(vi.mocked(runPlan)).toHaveBeenCalledTimes(1));
     expect(vi.mocked(runPlan).mock.calls[0]?.[1]).toEqual([1, 2]);
 
-    // Шаг 105: отчёт руки — три поля. Второй шаг необратим, и это **видно**:
-    // человек узнаёт, что «отменить» не вернёт, до нажатия, а не после.
-    await waitFor(() => expect(screen.getByText("Что сделано")).toBeTruthy());
-    expect(screen.getByText(/сделанное не отменяется — «отменить» вернёт только то/)).toBeTruthy();
-    expect(screen.getByText(/рука ответила полностью: /)).toBeTruthy();
-    // Шаг 106: один итог, а не три правды. «Сделано N из M» — числом.
-    expect(screen.getByText("сделано 1 из 2, без доказательства 1")).toBeTruthy();
-    // Шаг 118: три слова. Второй шаг провален, но доказательство есть — честный
-    // ответ «неизвестно», а не наугад «не сделано».
-    // Второй шаг провален **без** доказательства — это факт «не сделано», а не
-    // «неизвестно»: догадку модуль не выдаёт ни в одну сторону.
-    await waitFor(() =>
-      expect(screen.getByText("из 2: сделано 1, не сделано 1, неизвестно 0")).toBeTruthy(),
-    );
-
-    // Шаг 119: сбой не скрывает сделанного до него. Первая строка — что вышло,
-    // потом провал и что делать дальше.
-    await waitFor(() => expect(screen.getByText(/^сбой — /)).toBeTruthy());
-    expect(screen.getByText(/^сделано до сбоя: 1 — /)).toBeTruthy();
-    expect(screen.getByText(/не сделано: шаг 2 «storage-backup\|проверить\|резервную копию» — нет резервной копии/)).toBeTruthy();
-    expect(screen.getByText(/продолжить с шага 2: сделанное до него останется/)).toBeTruthy();
-
-    // Шаг 120: откат связан с отчётом. Первый шаг вернуть можно, второй —
-    // необратимый (`destructive`), и причина названа, а не спрятана.
-    await waitFor(() => expect(screen.getByText(/^откат: вернуть можно 1 из 2/)).toBeTruthy());
-    expect(screen.getByText(/1\. storage-backup\|проверить\|свободное место — можно вернуть/)).toBeTruthy();
-    expect(screen.getByText(/2\. storage-backup\|проверить\|резервную копию — нельзя вернуть: риск destructive/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Вернуть сделанное" })).toBeTruthy();
-
+    // На основном экране — ответы ядра, а не обещание отката по уровню риска.
+    await waitFor(() => expect(screen.getByText(/Шаг 1:.*ядро сообщило об успехе/)).toBeTruthy());
+    expect(screen.getByText(/Шаг 2:.*ошибка · нет резервной копии/)).toBeTruthy();
+    expect(screen.getByText(/достижение цели отдельно не проверено/)).toBeTruthy();
+    expect(screen.getByText(/Действие могло изменить данные/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Вернуть сделанное" })).toBeNull();
+    expect(screen.queryByText(/^откат: вернуть можно/)).toBeNull();
+    expect(vi.mocked(undoApply)).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Открыть журнал отката за сессию" }));
+    expect(onOpen).toHaveBeenCalledWith("settings");
+    expect(vi.mocked(undoApply)).not.toHaveBeenCalled();
     // Шаг 121: задержка замерена по отрезкам на настоящем пути, и самый долгий
     // назван — это ответ на «что чинить».
     await waitFor(() => expect(screen.getByText("Задержка по отрезкам")).toBeTruthy());
@@ -3070,10 +3113,8 @@ describe("локальное распознавание на экране", () =
 
 
 
-    // Шаг 107: повтор показывает разницу **до** вопроса и спрашивает один раз.
-    expect(screen.getByText(/шагов плана: сравнивать не с чем — прошлого дела нет/)).toBeTruthy();
-    expect(screen.getByText(/уже сделано 1 из 2 — повтор их не тронет/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "повторить?" })).toBeTruthy();
+    // Никакая декоративная кнопка повтора не утверждает разрешение шагов.
+    expect(screen.queryByRole("button", { name: "повторить?" })).toBeNull();
 
     // Шаг 108: связка рук собрана из фразы, а не из конфига. Порядок и опасность
     // названы до запуска; опасный шаг в связке — отдельное согласие.
@@ -3085,10 +3126,8 @@ describe("локальное распознавание на экране", () =
     expect(screen.getByText("Бюджет дела")).toBeTruthy();
     expect(screen.getByText(/шагов 0 из 10, секунд 0 из 60, память 64 МБ — в пределах/)).toBeTruthy();
 
-    // Шаг 111: у каждого шага своя проверка, названная до запуска. «Готово»
-    // говорит проверка, а не удобство.
-    expect(screen.getByText("Как проверю результат")).toBeTruthy();
-    expect(screen.getByText(/проверок по предмету: \d из 2/)).toBeTruthy();
+    // Предположение о проверке по имени инструмента не выдаётся за факт.
+    expect(screen.queryByText("Как проверю результат")).toBeNull();
 
     // Шаг 112: порядок — из зависимостей, и причина названа. Перестановки ради
     // красоты нет: независимые шаги остаются как записаны.
@@ -3098,19 +3137,11 @@ describe("локальное распознавание на экране", () =
     // Шаг 113: необратимый шаг помечен до запуска и спрашивает сильнее. Второй шаг
     // плана — `destructive` с ценой «12 файлов», значит вопрос со словом.
     expect(screen.getByText("Цена ошибки")).toBeTruthy();
-    expect(screen.getByText(/необратимых 1 из 2/)).toBeTruthy();
-    expect(screen.getByText(/НЕ ОТМЕНИТЬ: /)).toBeTruthy();
+    expect(screen.getByText(/Возможность отката этого плана не определена/)).toBeTruthy();
+    expect(screen.queryByText(/НЕ ОТМЕНИТЬ: /)).toBeNull();
 
-    // Шаг 114: повтор видит, что уже сделано. Сейчас — ничего, и это сказано
-    // числом, а не молчанием.
-    expect(screen.getByText("Что уже сделано")).toBeTruthy();
-    expect(screen.getByText("сделано раньше: 0 из 2, выполню всё")).toBeTruthy();
-
-    // А после «Запомнить сделанное» шаг, который отчитался `ok`, пропускается:
-    // повтор не делает дважды.
-    fireEvent.click(screen.getByText("Запомнить сделанное"));
-    await waitFor(() => expect(screen.getByText(/сделано раньше: 1 из 2, остальные 1 выполню/)).toBeTruthy());
-    expect(screen.getByText(/1\. пропущу — уже сделано в прошлый раз/)).toBeTruthy();
+    // Локальный список не был подключён к выполнению и не должен обещать пропуск.
+    expect(screen.queryByRole("button", { name: "Запомнить сделанное" })).toBeNull();
 
     // Шаг 115: план собирается целиком — ворота есть у обоих шагов, и это сказано
     // до запуска, а не после половины.
@@ -3168,7 +3199,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "создай папку" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
 
     const path = await screen.findByLabelText("Путь");
     fireEvent.change(path, { target: { value: "C:\\first" } });
@@ -3215,7 +3246,7 @@ describe("локальное распознавание на экране", () =
 
     render(<Voice onOpen={() => {}} />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "удали выбранный файл" } });
-    fireEvent.click(screen.getByText("Найти"));
+    fireEvent.click(screen.getByText("Отправить"));
 
     const path = await screen.findByLabelText("Путь");
     fireEvent.change(path, { target: { value: "C:\\tmp\\target.txt" } });
@@ -3783,11 +3814,11 @@ describe("стык: два дела и отрицание на экране", ()
     vi.mocked(think).mockResolvedValue(null as never);
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "не удаляй отчёты" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     // Сказано словами, что это запрет, и почему ничего не произошло.
-    await waitFor(() => expect(screen.getByText(/не буду: во фразе запрет/)).toBeTruthy());
-    expect(screen.getByText(/действие не выполнено/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/не могу надёжно учесть отрицание/)).toBeTruthy());
+    expect(runPlan).not.toHaveBeenCalled();
   });
 
   it("фраза из двух дел показывает оба и их порядок", async () => {
@@ -3795,7 +3826,7 @@ describe("стык: два дела и отрицание на экране", ()
     vi.mocked(think).mockResolvedValue(null as never);
     render(<Voice />);
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "открой папку и запусти программу" } });
-    fireEvent.click(screen.getByRole("button", { name: "Найти" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
 
     await waitFor(() => expect(screen.getByLabelText("Услышал")).toBeTruthy());
     // eslint-disable-next-line no-console

@@ -213,7 +213,7 @@ describe("голосовой вход", () => {
     fireEvent.click(screen.getByRole("button", { name: /выполнить план/i }));
 
     await waitFor(() => {
-      expect(speak).toHaveBeenCalledWith("план выполнен, шагов: 1");
+      expect(speak).toHaveBeenCalledWith("ядро сообщило об успехе шагов: 1; достижение цели отдельно не проверено");
     });
   });
 
