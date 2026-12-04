@@ -97,7 +97,9 @@ mockIPC((command) => {
         },
       };
     case "app_status":
-      return { version: "test", started_ms: 0, window_ready_ms: 0, engine: null };
+      return { version: "test", started_ms: 0, window_ready_ms: 0, engine: null,
+        memory_note: new URLSearchParams(location.search).has("memoryFailure")
+          ? "Тест: основная база недоступна, данные временной базы не сохраняются" : null };
     case "registry_snapshot":
       return { stats: { actions: 1, domains: 1 }, actions, generated: "test", source: "test" };
     case "autostart_status":

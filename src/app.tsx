@@ -43,6 +43,7 @@ import type { RegistrySnapshot } from "./ipc";
 import { Voice } from "./screens/Voice";
 import { Welcome } from "./screens/Welcome";
 import { PauseSwitch } from "./components/PauseSwitch";
+import { MemoryNote } from "./components/MemoryNote";
 import { useRunningHistory } from "./lib/useRunningHistory";
 import { RunningStrip } from "./components/RunningStrip";
 import { RecentHistory } from "./components/RecentHistory";
@@ -720,6 +721,8 @@ export function App() {
         </form>
 
         <main className={styles.main} style={layout.narrow ? { padding: "16px 14px 40px" } : undefined}>
+          {/* D-112: предупреждение о памяти видно на любом экране, а не только в настройках. */}
+          <MemoryNote />
           {/* Записи истории не являются живым статусом выполнения или ожидания. */}
           {readState === "ready" ? <RunningStrip unfinished={unfinished} inconsistent={inconsistent} atLimit={atLimit} /> : (
             <div role="status" aria-live="polite">

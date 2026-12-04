@@ -118,6 +118,11 @@ pub fn init() -> PathBuf {
 
 /// Создать папку для данных приложения (позже здесь база памяти и модели).
 pub fn ensure_app_dir() -> Option<PathBuf> {
+    // На Windows отсутствие LOCALAPPDATA не должно превращать общий TEMP в постоянную память.
+    #[cfg(windows)]
+    if std::env::var_os("LOCALAPPDATA").is_none_or(|value| value.is_empty()) {
+        return None;
+    }
     let dir = log_dir().parent()?.to_path_buf();
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)

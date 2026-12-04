@@ -17,17 +17,17 @@
 опасны: чтение статуса нужно, иначе экран пустой. Опасным было бы **писать**
 или **ходить в сеть** из такого эффекта — и вот этого здесь быть не должно.
 
-* `src/app.tsx:294` — useEffect(() => {
-* `src/app.tsx:310` — useEffect(() => {
-* `src/app.tsx:332` — useEffect(() => {
-* `src/app.tsx:348` — useEffect(() => {
-* `src/app.tsx:374` — useEffect(() => {
-* `src/app.tsx:471` — useEffect(() => {
-* `src/app.tsx:491` — useEffect(() => {
-* `src/app.tsx:512` — useEffect(() => {
-* `src/app.tsx:538` — useEffect(() => {
-* `src/app.tsx:545` — useEffect(() => {
-* `src/app.tsx:552` — useEffect(() => {
+* `src/app.tsx:295` — useEffect(() => {
+* `src/app.tsx:311` — useEffect(() => {
+* `src/app.tsx:333` — useEffect(() => {
+* `src/app.tsx:349` — useEffect(() => {
+* `src/app.tsx:375` — useEffect(() => {
+* `src/app.tsx:472` — useEffect(() => {
+* `src/app.tsx:492` — useEffect(() => {
+* `src/app.tsx:513` — useEffect(() => {
+* `src/app.tsx:539` — useEffect(() => {
+* `src/app.tsx:546` — useEffect(() => {
+* `src/app.tsx:553` — useEffect(() => {
 * `src/screens/Apps.tsx:25` — useEffect(() => {
 * `src/screens/Ask.tsx:168` — useEffect(() => {
 * `src/screens/DataPlaces.tsx:53` — useEffect(() => {
@@ -40,7 +40,7 @@
 * `src/screens/Models.tsx:221` — useEffect(load, [load]);
 * `src/screens/People.tsx:55` — useEffect(() => {
 * `src/screens/Schedule.tsx:242` — useEffect(() => {
-* `src/screens/Settings.tsx:92` — useEffect(() => {
+* `src/screens/Settings.tsx:91` — useEffect(() => {
 * `src/screens/StateRoute.tsx:37` — useEffect(() => {
 * `src/screens/StateRoute.tsx:78` — useEffect(() => {
 * `src/screens/Undo.tsx:68` — useEffect(load, [load]);
@@ -78,7 +78,7 @@
 * `src/components/HotkeyCard.tsx:89` — useEffect(() => {
 * `src/components/MemoryBackups.tsx:57` — useEffect(() => {
 * `src/components/MemoryFacts.tsx:149` — useEffect(load, [load]);
-* `src/components/MemoryNote.tsx:42` — useEffect(() => {
+* `src/components/MemoryNote.tsx:44` — useEffect(() => {
 * `src/components/MicrophoneCheck.tsx:32` — useEffect(() => {
 * `src/components/NetworkCard.tsx:78` — useEffect(() => {
 * `src/components/PlanReviewPanel.tsx:29` — useEffect(() => () => { request.current++; }, []);

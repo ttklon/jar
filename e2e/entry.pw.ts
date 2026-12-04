@@ -172,3 +172,16 @@ test("страница не перезагружается и не перери�
       `адрес ${changes.url}; заголовок ${changes.title}; события: ${errors.join("; ")}`,
   ).toBe(1);
 });
+
+// D-112, шаг 199: тест полного интерфейса с искусственным отказом IPC, не реальной базой.
+test("предупреждение о временной памяти остаётся при переходе на другой экран", async ({ page }) => {
+  await warmup(page);
+  await page.goto("/e2e/entry.html?memoryFailure=1");
+  const warning = page.getByText("Тест: основная база недоступна, данные временной базы не сохраняются");
+  await expect(warning).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "История", exact: true }).click();
+  await expect(warning).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "Настройки", exact: true }).click();
+  await expect(warning).toBeVisible();
+  await expect(warning).toHaveCount(1);
+});

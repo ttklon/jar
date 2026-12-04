@@ -11,7 +11,6 @@ import { ResourceReportCard } from "../components/ResourceReport";
 import { DataPlaces } from "./DataPlaces";
 import { SelfCheckCard } from "./SelfCheck";
 import { RecentFailures } from "../components/RecentFailures";
-import { MemoryNote } from "../components/MemoryNote";
 import { MemoryBackups } from "../components/MemoryBackups";
 import { MemoryFacts } from "../components/MemoryFacts";
 import { TextSizeCard } from "../components/TextSizeCard";
@@ -330,9 +329,6 @@ export function Settings({
 
       {section(t.settingsSectionData)}
 
-      {/* Выравнивание исправлено: две карточки стояли с разным отступом, и одна
-          из них выглядела подпунктом другой. */}
-      <MemoryNote />
       {/* Список «что я о вас помню» — до резервных копий: сначала человек видит,
           что запомнено, и только потом — как это восстанавливают. */}
       <MemoryFacts />

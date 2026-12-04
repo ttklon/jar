@@ -61,6 +61,8 @@ pub struct Inner {
     pub models_dir: std::path::PathBuf,
     /// Рядом с этим каталогом лежат данные приложения, логи и `sidecars/`.
     pub base_dir: std::path::PathBuf,
+    /// При отказе папки данных не искать резервные копии в общем TEMP.
+    pub app_dir_available: bool,
     /// Запущенный движок. Один: две модели на одной видеокарте — это не «параллельно»,
     /// это «обе тормозят».
     pub engine: std::sync::Mutex<Option<Server>>,
@@ -1404,6 +1406,11 @@ fn diagnostics_pack_now(
 /// восстановление, которое не сработает.
 #[tauri::command]
 pub fn memory_backups(state: State<'_, AppState>) -> Result<Vec<backup::Listed>, String> {
+    if !state.inner.app_dir_available {
+        return Err(
+            "папка данных приложения недоступна: список резервных копий не прочитан".to_string(),
+        );
+    }
     backup::listed(&backup::dir(&state.inner.base_dir))
 }
 
@@ -2681,6 +2688,14 @@ pub fn last_plan(state: State<'_, AppState>) -> Option<Plan> {
     plan::last(&state.inner.memory)
 }
 
+/// D-112: временная память не является основной историей или долговременным хранилищем.
+fn require_available_memory(unavailable: bool) -> Result<(), String> {
+    if unavailable {
+        return Err("основная база памяти недоступна: история и сохранение фактов недоступны. Сохраните файлы базы и обратитесь к резервным копиям".to_string());
+    }
+    Ok(())
+}
+
 /// Последние запуски из памяти (SQLite), новые сверху. В отличие от журнала это
 /// структура: запуск, шаг, итог — то, что нужно планировщику и экрану истории.
 #[tauri::command]
@@ -2688,6 +2703,7 @@ pub async fn memory_runs(
     state: State<'_, AppState>,
     limit: usize,
 ) -> Result<Vec<RunRecord>, String> {
+    require_available_memory(state.inner.memory_note.is_some())?;
     // Чтение базы — это диск и разбор строк, а экран истории спрашивает часто.
     // На потоке окна это задерживало бы ввод в поиске (шаг 394).
     let inner = state.inner.clone();
@@ -2711,6 +2727,7 @@ pub async fn search_episodes(
     query: String,
     limit: Option<usize>,
 ) -> Result<Vec<Episode>, String> {
+    require_available_memory(state.inner.memory_note.is_some())?;
     // Поиск идёт по сотням дел и сравнивает слова в каждом: это работа, а не
     // «взять строку». Поиск запускается на каждое нажатие клавиши, и на потоке
     // окна он задерживал бы сам ввод — то есть мешал бы человеку печатать в
@@ -2787,6 +2804,7 @@ pub struct Fact {
 /// Что приложение уже знает. Пустая память — пустой список, ошибка чтения — отказ.
 #[tauri::command]
 pub fn facts(state: State<'_, AppState>) -> Result<Vec<Fact>, String> {
+    require_available_memory(state.inner.memory_note.is_some())?;
     let facts = state
         .inner
         .memory
@@ -2801,6 +2819,7 @@ pub fn facts(state: State<'_, AppState>) -> Result<Vec<Fact>, String> {
 /// Запомнить сказанное, чтобы не спрашивать второй раз.
 #[tauri::command]
 pub fn remember_fact(state: State<'_, AppState>, key: String, value: String) -> Result<(), String> {
+    require_available_memory(state.inner.memory_note.is_some())?;
     let key = key.trim();
     let value = value.trim();
     if key.is_empty() || value.is_empty() {
@@ -2817,6 +2836,7 @@ pub fn remember_fact(state: State<'_, AppState>, key: String, value: String) -> 
 /// Забыть факт: человек имеет право на «я этого больше не говорил».
 #[tauri::command]
 pub fn forget_fact(state: State<'_, AppState>, key: String) -> Result<(), String> {
+    require_available_memory(state.inner.memory_note.is_some())?;
     state
         .inner
         .memory
@@ -3805,5 +3825,17 @@ mod pause_disabled_tests {
             assert!(error.contains("недоступна"));
             assert!(error.contains("микрофон"));
         }
+    }
+}
+
+#[cfg(test)]
+mod fallback_memory_access_tests {
+    /// D-112, шаг 199: факт нельзя выдать за сохранённый во временной базе.
+    #[test]
+    fn unavailable_main_memory_is_not_treated_as_saved_or_empty() {
+        assert!(super::require_available_memory(false).is_ok());
+        let message = super::require_available_memory(true).unwrap_err();
+        assert!(message.contains("основная база памяти недоступна"));
+        assert!(message.contains("сохранение фактов недоступны"));
     }
 }

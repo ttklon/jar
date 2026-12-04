@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryNote } from "./MemoryNote";
 import { t } from "../i18n/ru";
 
@@ -19,6 +19,9 @@ const mocks = vi.hoisted(() => ({
   repair: null as (() => Promise<string>) | null,
   repairs: 0,
   repairAllowed: true as boolean | undefined,
+  failStatus: false,
+  missingStatus: false,
+  hangStatus: false,
 }));
 
 vi.mock("../ipc", () => ({
@@ -32,7 +35,10 @@ vi.mock("../ipc/tauri", () => ({
     if (mocks.repair) return mocks.repair();
     return "";
   },
-  appStatus: async () => ({
+  appStatus: async () => {
+    if (mocks.failStatus) throw new Error("unavailable");
+    if (mocks.hangStatus) return new Promise(() => {});
+    return {
     version: "0.1.0",
     actions: 1,
     domains: 1,
@@ -42,9 +48,10 @@ vi.mock("../ipc/tauri", () => ({
     tools: 0,
     flows: 0,
     profiles: 0,
-    memory_note: mocks.note,
+    memory_note: mocks.missingStatus ? undefined : mocks.note,
     memory_repair_allowed: mocks.repairAllowed,
-  }),
+  };
+  },
 }));
 
 afterEach(() => {
@@ -54,6 +61,10 @@ afterEach(() => {
   mocks.repair = null;
   mocks.repairs = 0;
   mocks.repairAllowed = true;
+  mocks.failStatus = false;
+  mocks.missingStatus = false;
+  mocks.hangStatus = false;
+  vi.useRealTimers();
 });
 
 describe("карточка «база памяти не открылась»", () => {
@@ -80,6 +91,28 @@ describe("карточка «база памяти не открылась»", (
     render(<MemoryNote />);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(screen.queryByText("База памяти не открылась")).toBeNull();
+  });
+
+  // D-112, шаг 199: отказ или неполный ответ не скрывает неопределённость.
+  it.each(["failure", "missing"])("показывает неизвестное состояние и позволяет повтор: %s", async (mode) => {
+    mocks.failStatus = mode === "failure";
+    mocks.missingStatus = mode === "missing";
+    render(<MemoryNote />);
+    expect(await screen.findByText("Состояние памяти неизвестно")).toBeTruthy();
+    expect(screen.getByText(/Сохранность данных и доступность истории не подтверждены/)).toBeTruthy();
+    mocks.failStatus = false;
+    mocks.missingStatus = false;
+    fireEvent.click(screen.getByRole("button", { name: "Проверить состояние памяти снова" }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(screen.queryByText("Состояние памяти неизвестно")).toBeNull();
+  });
+
+  it("предупреждает, если ответ о состоянии памяти не приходит", async () => {
+    mocks.hangStatus = true;
+    vi.useFakeTimers();
+    render(<MemoryNote />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(screen.getByText("Состояние памяти неизвестно")).toBeTruthy();
   });
 
   // D-102, шаг 192: даже устаревший ответ IPC не включает опасную кнопку.

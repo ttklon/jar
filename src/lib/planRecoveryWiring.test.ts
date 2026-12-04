@@ -27,6 +27,21 @@ describe("plan recovery wiring", () => {
       expect(readFileSync(new URL("../../src-tauri/src/lib.rs", import.meta.url), "utf8")).toContain(`ipc::${name},`);
     }
   });
+  // D-111/D-112, шаг 199: статическая проверка соединения путей, не запуск IPC.
+  it("routes fallback to isolated memory and rejects history and fact IPC", () => {
+    const lib = readFileSync(new URL("../../src-tauri/src/lib.rs", import.meta.url), "utf8");
+    expect(lib).toContain("Memory::open_ephemeral()");
+    expect(lib).not.toContain('join("zshelper-memory.db")');
+    expect(lib).toContain("if !app_dir_available");
+    for (const name of ["memory_runs", "search_episodes", "facts", "remember_fact", "forget_fact"]) {
+      const begin = source.indexOf(`fn ${name}(`);
+      const end = source.indexOf("\n}", begin);
+      expect(begin).toBeGreaterThan(-1);
+      expect(source.slice(begin, end)).toContain("require_available_memory(state.inner.memory_note.is_some())?");
+    }
+    const backups = source.slice(source.indexOf("pub fn memory_backups("), source.indexOf("/// D-102: замена"));
+    expect(backups).toContain("if !state.inner.app_dir_available");
+  });
   // D-102, шаг 192: все три IPC-пути отказывают до замены файла.
   it("does not restore or rebuild a database through the live IPC", () => {
     const restore = source.slice(source.indexOf("pub async fn memory_restore("), source.indexOf("/// Сказать человеку словами"));

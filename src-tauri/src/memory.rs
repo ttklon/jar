@@ -147,6 +147,19 @@ impl Memory {
         })
     }
 
+    /// D-111: отдельная SQLite-память процесса вместо общего файла в TEMP.
+    /// Её записи не сохраняются после закрытия соединения; ОС может использовать swap.
+    pub fn open_ephemeral() -> Result<Self, MemoryError> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;")?;
+        migrate(&conn)?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+            path: PathBuf::from(":memory:"),
+        })
+    }
+
+    /// `:memory:` обозначает временное соединение, это не путь к файлу.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -1810,6 +1823,31 @@ mod tests {
         assert!(memory.recent_runs(10).is_err());
         drop(memory);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-111, шаг 199: каждый резервный сеанс изолирован, данные исчезают при закрытии.
+    #[test]
+    fn ephemeral_fallback_is_isolated_and_has_no_sqlite_database_file() {
+        let first = Memory::open_ephemeral().unwrap();
+        assert_eq!(first.schema_version(), SCHEMA_VERSION);
+        first.remember("private", "first session").unwrap();
+        assert_eq!(first.fact("private").as_deref(), Some("first session"));
+        {
+            let conn = first.lock();
+            let filename: String = conn
+                .query_row("PRAGMA database_list", [], |row| row.get(2))
+                .unwrap();
+            assert!(
+                filename.is_empty(),
+                "temporary SQLite database must not have a file: {filename}"
+            );
+        }
+        let second = Memory::open_ephemeral().unwrap();
+        assert!(second.fact("private").is_none());
+        drop(first);
+        drop(second);
+        let after_restart = Memory::open_ephemeral().unwrap();
+        assert!(after_restart.fact("private").is_none());
     }
 
     /// D-101, шаг 191: несовместимую базу не открываем для работы и миграции.
