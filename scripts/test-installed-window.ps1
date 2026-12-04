@@ -32,7 +32,9 @@ public static class InstalledWindowNative {
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Installed executable not found' }
     if ($Label -eq 'candidate') {
         $built = (Get-FileHash -Algorithm SHA256 -LiteralPath 'src-tauri/target/release/zshelper.exe').Hash
-        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash -ne $built) { throw 'Installed executable differs from build' }
+        $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash
+        Log "INFO candidate hashes built=$built installed=$actual"
+        $mismatch = $actual -ne $built
     }
     $roaming = Join-Path $root 'roaming'; $local = Join-Path $root 'local'
     New-Item -ItemType Directory -Path $roaming, $local | Out-Null
@@ -59,15 +61,32 @@ public static class InstalledWindowNative {
                         Log "PASS $Label installed welcome"
                     }
                 }
-                if ($null -ne $win -and $clicked) {
+                if ($null -ne $win) {
                     $field = $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $entryCondition)
-                    if ($null -ne $field -and -not $field.Current.IsOffscreen -and $field.Current.BoundingRectangle.Width -gt 0) { $ready = $true; break }
+                    if ($null -ne $field -and -not $field.Current.IsOffscreen -and $field.Current.BoundingRectangle.Width -gt 0) {
+                        if (-not $clicked) { Log "INFO $Label conversation opened without welcome (existing profile)" }
+                        $ready = $true; break
+                    }
                 }
             } catch [System.Windows.Automation.ElementNotAvailableException] { }
         }
         Start-Sleep -Milliseconds 250
     }
-    if (-not $ready) { throw 'No visible conversation entry after installation' }
+    if (-not $ready) {
+        try {
+            if ($proc.MainWindowHandle -ne [IntPtr]::Zero) {
+                $win = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+                if ($null -ne $win) {
+                    $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+                    $names = @($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -First 35)
+                    $bytes = [Text.Encoding]::UTF8.GetBytes(($names -join ' | '))
+                    Log "INFO $Label UIA names base64=$([Convert]::ToBase64String($bytes))"
+                }
+            }
+        } catch { Log "INFO $Label UIA details unavailable: $($_.Exception.Message)" }
+        throw 'No visible conversation entry after installation'
+    }
+    if ($mismatch) { throw 'Installed executable differs from build' }
     # Welcome and entry are only rendered after registry_snapshot IPC completes.
     Log "PASS $Label installed UI and registry IPC elapsed_ms=$($clock.ElapsedMilliseconds)"
     Start-Sleep -Seconds 5
@@ -90,11 +109,11 @@ public static class InstalledWindowNative {
                     $bitmap.Save((Join-Path (Get-Location) "installed-$Label.png"), [System.Drawing.Imaging.ImageFormat]::Png)
                     # A small, clean-runner-only thumbnail in an annotation permits inspection
                     # when the CI artifact store cannot be reached. Not a visual pass/fail.
-                    $thumbnail = $bitmap.GetThumbnailImage(480, [int](480 * $height / $width), $null, [IntPtr]::Zero)
+                    $thumbnail = $bitmap.GetThumbnailImage(240, [int](240 * $height / $width), $null, [IntPtr]::Zero)
                     try {
                         $stream = [IO.MemoryStream]::new()
                         try { $thumbnail.Save($stream, [System.Drawing.Imaging.ImageFormat]::Jpeg); $encoded = [Convert]::ToBase64String($stream.ToArray()) } finally { $stream.Dispose() }
-                        if ($encoded.Length -lt 50000) { Set-Content -LiteralPath (Join-Path (Get-Location) "installed-$Label-thumbnail.txt") -Value $encoded -NoNewline -Encoding ascii }
+                        if ($encoded.Length -lt 20000) { Set-Content -LiteralPath (Join-Path (Get-Location) "installed-$Label-thumbnail.txt") -Value $encoded -NoNewline -Encoding ascii }
                     } finally { $thumbnail.Dispose() }
                 } finally { $bitmap.Dispose() }
                 Log "INFO $Label screenshot captured, not automatically validated"

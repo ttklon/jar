@@ -91,13 +91,16 @@ test("масштаб 200%: вход в разговор виден, не обр�
   // видит поле и может в него попасть.
   await page.setViewportSize({ width: 720, height: 450 });
   await loaded(page);
+  const field = page.getByRole("textbox", { name: "Услышал", exact: true });
+  await expect(field).toBeVisible({ timeout: 20_000 });
+  await field.focus();
+  await expect(field).toBeFocused();
 
   const state = await page.evaluate(() => {
     const field = document.querySelector<HTMLInputElement>(
       'input[aria-label="Услышал"]',
     );
     if (!field) return { found: false } as const;
-    field.focus();
     const box = field.getBoundingClientRect();
     const style = getComputedStyle(field);
     return {
