@@ -37,6 +37,12 @@ describe("portable UI Automation в Windows CI", () => {
     expect(bundle).toContain("id: portable_ui");
     expect(bundle).toContain("steps.portable_ui.outcome != 'success'");
     expect(bundle).toContain("name: portable-window-evidence");
-    expect(bundle.indexOf("- name: Portable window automation gate")).toBeLessThan(bundle.indexOf("- name: Publish GitHub pre-release"));
+    const publish = workflow.slice(workflow.indexOf("\n  publish-preview:"));
+    expect(publish).toContain("needs: [web, rust, voice-simulation, bundle, sbom, report]");
+    expect(publish).toContain("actions/download-artifact@v4");
+    expect(publish.indexOf("--verify release-files/zshelper-release.json")).toBeLessThan(publish.indexOf("- name: Publish GitHub pre-release"));
+    expect(publish).toContain('m.commit !== process.env.GITHUB_SHA');
+    expect(publish).toContain('--prerelease');
+    expect(publish).toContain('${expected}-preview.${GITHUB_SHA:0:12}');
   });
 });
