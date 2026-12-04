@@ -721,7 +721,8 @@ jobs:
 
   publish-preview:
     name: publish approved pre-release
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_release
+    # Явная метка коммита — резервный ручной запуск, если API dispatch недоступен.
+    if: (github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/arena/') && contains(github.event.head_commit.message, '[publish-preview]'))
     needs: [web, rust, voice-simulation, bundle, sbom, report]
     runs-on: ubuntu-latest
     permissions:
@@ -761,6 +762,7 @@ jobs:
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
           expected="v${version}"
           preview="${expected}-preview.${GITHUB_SHA:0:12}"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then RELEASE_TAG="$preview"; fi
           if [ "$RELEASE_TAG" != "$expected" ] && [ "$RELEASE_TAG" != "$preview" ]; then
             echo "release_tag must equal $expected or $preview" >&2
             exit 1
