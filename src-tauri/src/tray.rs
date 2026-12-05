@@ -87,13 +87,14 @@ pub fn set_state_icon(app: &AppHandle, state: &str) {
 }
 
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "Открыть ZShelper", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "Открыть диалог", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Настройка", true, None::<&str>)?;
     let stop_voice =
         MenuItem::with_id(app, "stop-voice", "Остановить микрофон", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
 
-    let menu = Menu::with_items(app, &[&show, &stop_voice, &separator, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &settings, &stop_voice, &separator, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("жду вашу фразу")
@@ -116,7 +117,10 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
                 tracing::info!("трей: выход");
                 app.exit(0);
             }
-            "show" => show_main_window(app),
+            "show" => {
+                if let Err(error) = crate::hotkey::reveal_widget(app) { tracing::warn!(%error, "панель не открылась"); }
+            }
+            "settings" => show_main_window(app),
             "stop-voice" => {
                 // Не ставим ready здесь: emit лишь отправляет запрос, а не доказывает,
                 // что UI получил его и действительно закрыл микрофон.
@@ -133,7 +137,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                show_main_window(tray.app_handle());
+                if let Err(error) = crate::hotkey::reveal_widget(tray.app_handle()) { tracing::warn!(%error, "панель не открылась"); }
             }
         });
 

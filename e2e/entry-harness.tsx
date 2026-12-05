@@ -143,4 +143,4 @@ mockIPC((command, args) => {
   }
 }, { shouldMockEvents: true });
 
-ReactDOM.createRoot(document.getElementById("root")!).render(<App />);
+ReactDOM.createRoot(document.getElementById("root")!).render(<App separatePanel={false} />);

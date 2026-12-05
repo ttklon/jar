@@ -563,6 +563,7 @@ export interface VoiceScreenProps {
   /** Основной режим: меньше отвлекающих элементов, голос сначала становится черновиком. */
   simple?: boolean;
   active?: boolean;
+  widget?: boolean;
   /** Переход к доказательству: реестр, руки, сценарии, история. */
   onOpen?: (screen: string) => void;
   /**
@@ -580,7 +581,7 @@ type EngineStart =
   | { kind: "failed"; note: string }
   | { kind: "unknown" };
 
-export function Voice({ onOpen, active = true, handed = null, simple = false }: VoiceScreenProps) {
+export function Voice({ onOpen, active = true, handed = null, simple = false, widget = false }: VoiceScreenProps) {
   const styles = useStyles();
   // Шаг 26: то, что человек набрал или сказал, но не отправил, переживает
   // закрытие окна. Восстанавливаем при открытии экрана — один раз, лениво, чтобы
@@ -783,6 +784,13 @@ export function Voice({ onOpen, active = true, handed = null, simple = false }: 
   const [screenBusy, setScreenBusy] = useState(false);
   /** Что модель предложила. Предложение, а не действие: выполнять его пока нечем. */
   const [thought, setThought] = useState<Thought | null>(null);
+  // История панели живёт только в памяти окна и не меняет контекст модели.
+  const [panelMessages, setPanelMessages] = useState<{ role: string; text: string }[]>([]);
+  useEffect(() => {
+    if (widget && thought && !thought.plan && !thought.proposal && thought.answer) {
+      setPanelMessages((messages) => [...messages, { role: "Помощник", text: thought.answer }].slice(-30));
+    }
+  }, [widget, thought]);
   // Шаг 127: ответ из реестра и его источник. Отдельно от `thought`: реестр — не
   // модель, и смешивать их значит прятать, откуда пришёл ответ.
   const [registrySaid, setRegistrySaid] = useState<{ said: string; source: string } | null>(null);
@@ -2851,6 +2859,7 @@ export function Voice({ onOpen, active = true, handed = null, simple = false }: 
 
     subscribeGlobalTalk({
       down: () => {
+        if (!micExplained()) { setMicIntro(true); return; }
         const state = globalTalkState.current;
         if (state.always && state.listening) state.stop();
         else state.start();
@@ -3548,10 +3557,16 @@ export function Voice({ onOpen, active = true, handed = null, simple = false }: 
         </Text>
       </div>
 
+      {widget && panelMessages.length > 0 ? (
+        <section aria-label="История диалога в этом окне" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {panelMessages.map((message, index) => <div key={index} style={{ overflowWrap: "anywhere" }}><strong>{message.role}: </strong>{message.text}</div>)}
+        </section>
+      ) : null}
       <form
         className={styles.composer}
         onSubmit={(event) => {
           event.preventDefault();
+          if (widget && text.trim()) setPanelMessages((messages) => [...messages, { role: "Вы", text: text.trim() }].slice(-30));
           search(text);
         }}
       >
@@ -3623,7 +3638,7 @@ export function Voice({ onOpen, active = true, handed = null, simple = false }: 
         </Button>
       </form>
       {simple ? <Text className={styles.note}>Удерживайте Ctrl+Пробел для диктовки; текст можно исправить перед отправкой. По умолчанию Ctrl+Alt+Пробел открывает окно, а закрытие убирает его в трей. Занятые сочетания могут не работать.</Text> : null}
-      {simple ? <ReadinessCard compact active={active} onRefresh={reloadSpeech} onToModels={onOpen ? () => onOpen("models") : undefined} /> : null}
+      {simple && !widget ? <ReadinessCard compact active={active} onRefresh={reloadSpeech} onToModels={onOpen ? () => onOpen("models") : undefined} /> : null}
 
       {mic.listening && !always ? (
         <Text className={styles.note}>{voice.pauseSend}</Text>

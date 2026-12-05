@@ -21,6 +21,20 @@
         "center": true,
         "resizable": true,
         "theme": "Dark"
+      },
+      {
+        "label": "widget",
+        "title": "ZShelper — диалог",
+        "url": "index.html?widget=1",
+        "width": 440,
+        "height": 560,
+        "minWidth": 330,
+        "minHeight": 280,
+        "visible": false,
+        "resizable": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "theme": "Dark"
       }
     ],
     "security": {

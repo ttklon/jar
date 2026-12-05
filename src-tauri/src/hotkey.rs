@@ -304,6 +304,26 @@ pub fn reveal_main(app: &AppHandle) {
     let _ = window.set_always_on_top(false);
 }
 
+/// Показывает отдельную панель; само открытие не запускает запись или действия.
+pub fn reveal_widget(app: &AppHandle) -> Result<(), String> {
+    let window = app.get_webview_window("widget").ok_or("окно разговора не найдено")?;
+    window.show().map_err(|error| error.to_string())?;
+    let _ = window.unminimize();
+    window.set_focus().map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+pub fn toggle_widget(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("widget") {
+        if window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false) {
+            if let Err(error) = app.emit("voice://stop", ()) { tracing::warn!(%error, "микрофон не остановлен"); }
+            if let Err(error) = window.hide() { tracing::warn!(%error, "панель не скрылась"); }
+            return;
+        }
+    }
+    if let Err(error) = reveal_widget(app) { tracing::warn!(%error, "панель не открылась"); }
+}
+
 /// Отправить интерфейсу «нажал» / «отпустил».
 fn emit_talk(app: &AppHandle, state: &str) {
     if let Err(error) = app.emit(TALK_EVENT, state) {
@@ -374,7 +394,7 @@ pub fn install(app: &mut tauri::App) {
             }
 
             if pressed == &active && main_hold.pressed(down, now) {
-                toggle_main(&handle);
+                toggle_widget(&handle);
             }
 
             if pressed == &talk_shortcut() {
@@ -389,6 +409,9 @@ pub fn install(app: &mut tauri::App) {
                 // Спрашиваем у карантина, а не у Windows: удержание — это один
                 // нажим, а не поток нажатий.
                 if talk_hold.pressed(down, now) {
+                    if let Err(error) = reveal_widget(&handle) {
+                        tracing::warn!(%error, "панель не открылась для диктовки");
+                    }
                     talk_active.store(true, std::sync::atomic::Ordering::SeqCst);
                     crate::tray::set_voice_hold(&handle, true);
                     emit_talk(&handle, "down");
@@ -398,7 +421,9 @@ pub fn install(app: &mut tauri::App) {
                     emit_talk(&handle, "up");
                     // Не показывать окно на отпускании, если нажим был заблокирован.
                     if talk_active.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                        reveal_main(&handle);
+                        if let Err(error) = reveal_widget(&handle) {
+                            tracing::warn!(%error, "панель не открылась после диктовки");
+                        }
                     }
                 }
             }

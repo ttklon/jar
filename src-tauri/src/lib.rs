@@ -105,7 +105,7 @@ pub mod window_place;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 use audit::Audit;
 use ipc::{AppState, Inner};
@@ -224,6 +224,22 @@ fn record_backup_attempt(warnings: &mut Vec<String>, result: Result<backup::Made
 /// сохраняло вчерашнее дело поверх сегодняшнего.
 pub fn unfinished_of(state: &Unfinished) -> Option<session::Need> {
     state.0.lock().ok().and_then(|guard| guard.clone())
+}
+
+#[tauri::command]
+fn open_widget(app: tauri::AppHandle, hide_setup: bool) -> Result<(), String> {
+    hotkey::reveal_widget(&app)?;
+    if hide_setup {
+        if let Some(window) = app.get_webview_window("main") {
+            window.hide().map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn open_setup(app: tauri::AppHandle) {
+    hotkey::reveal_main(&app);
 }
 
 pub fn run() {
@@ -408,7 +424,11 @@ pub fn run() {
         // Без этого трей и горячая клавиша удваиваются, а журнал пишется из двух мест.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             tracing::info!("повторный запуск — показываю открытое окно");
-            hotkey::reveal_main(app);
+            if app.get_webview_window("main").and_then(|window| window.is_visible().ok()).unwrap_or(false) {
+                hotkey::reveal_main(app);
+            } else if let Err(error) = hotkey::reveal_widget(app) {
+                tracing::warn!(%error, "панель не открылась при повторном запуске");
+            }
         }))
         .manage(state)
         // Незавершённое дело: обновляется командами, читается при выходе. Без
@@ -418,6 +438,8 @@ pub fn run() {
             pause::Pause::default(),
         ))))
         .invoke_handler(tauri::generate_handler![
+            open_widget,
+            open_setup,
             ipc::registry_snapshot,
             ipc::app_status,
             ipc::list_tools,
@@ -550,6 +572,17 @@ pub fn run() {
                     let _ = window.hide();
                 }
             }
+            // Начальное положение у правого нижнего края; системный заголовок
+            // позволяет переместить панель. При скрытии окно не уничтожается.
+            if let Some(widget) = app.get_webview_window("widget") {
+                if let (Ok(Some(monitor)), Ok(size)) = (widget.primary_monitor(), widget.outer_size()) {
+                    let origin = monitor.position();
+                    let area = monitor.size();
+                    let x = origin.x + area.width.saturating_sub(size.width + 24) as i32;
+                    let y = origin.y + area.height.saturating_sub(size.height + 80) as i32;
+                    let _ = widget.set_position(tauri::PhysicalPosition::new(x, y));
+                }
+            }
             hotkey::install(app);
             if let Err(error) = tray::install(app.handle()) {
                 // Без трея приложение работает — окно открыто, логи есть.
@@ -595,6 +628,14 @@ pub fn run() {
             }
         })
         .on_window_event(|window, event| {
+            if window.label() == "widget" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    if let Err(error) = window.app_handle().emit("voice://stop", ()) { tracing::warn!(%error, "микрофон не остановлен"); }
+                    if let Err(error) = window.hide() { tracing::warn!(%error, "панель не скрылась"); }
+                }
+                return;
+            }
             if window.label() != "main" {
                 return;
             }
@@ -624,6 +665,8 @@ pub fn run() {
                 api.prevent_close();
                 if let Err(error) = window.hide() {
                     tracing::warn!(%error, "окно не удалось скрыть при закрытии");
+                } else if let Err(error) = hotkey::reveal_widget(window.app_handle()) {
+                    tracing::warn!(%error, "панель не открылась при закрытии настройки");
                 }
             }
         })

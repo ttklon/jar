@@ -107,7 +107,7 @@ describe("работа переживает смену экрана", () => {
       ]),
     );
 
-    render(<App />);
+    render(<App separatePanel={false} />);
     await screen.findByText(/почисти корзину/);
 
     fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "и это" } });

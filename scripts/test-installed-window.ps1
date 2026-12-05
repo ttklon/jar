@@ -109,15 +109,22 @@ public static class InstalledWindowNative {
                         Log "PASS $Label installed welcome"
                     }
                 }
-                if ($null -ne $win) {
-                    $field = $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $entryCondition)
-                    if ($null -ne $field -and -not $field.Current.IsOffscreen -and $field.Current.BoundingRectangle.Width -gt 0) {
-                        if (-not $clicked) { Log "INFO $Label conversation opened without welcome (existing profile)" }
-                        $ready = $true; break
-                    }
-                }
             } catch [System.Windows.Automation.ElementNotAvailableException] { }
         }
+        try {
+            $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+                [System.Windows.Automation.TreeScope]::Children,
+                [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $proc.Id))
+            foreach ($candidate in $windows) {
+                if ($candidate.Current.IsOffscreen) { continue }
+                $field = $candidate.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $entryCondition)
+                if ($null -ne $field -and -not $field.Current.IsOffscreen -and $field.Current.BoundingRectangle.Width -gt 0) {
+                    if (-not $clicked) { Log "INFO $Label conversation opened without welcome (existing profile)" }
+                    $ready = $true; break
+                }
+            }
+        } catch [System.Windows.Automation.ElementNotAvailableException] { }
+        if ($ready) { break }
         Start-Sleep -Milliseconds 250
     }
     if (-not $ready) {

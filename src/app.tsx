@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { safeRead, safeStorage } from "./lib/safeStorage";
 
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -273,7 +274,7 @@ const NAV: { id: Screen; label: string; icon: React.ReactElement; keywords: read
  */
 export const NAV_COMMANDS: Command[] = NAV.map(({ id, label, keywords }) => ({ id, label, keywords }));
 
-export function App() {
+export function App({ separatePanel = isTauri() }: { separatePanel?: boolean } = {}) {
   const styles = useStyles();
   // Где человек работал — там и открываем (шаг 191). Не «последний экран вообще»:
   // знакомство не запоминается, и чужое имя не становится местом (см. `lastScreen`).
@@ -287,6 +288,19 @@ export function App() {
   // Знакомство показывается один раз. Решение — в `firstRun`, чтобы его проверяли тесты,
   // а не глаза: «один раз» слишком легко превращается в «каждый раз».
   const [welcome, setWelcome] = useState(() => shouldShowWelcome());
+  const [panelError, setPanelError] = useState<string | null>(null);
+  const openPanel = () => {
+    if (!isTauri()) { window.open("/?widget=1", "zshelper-dialog", "width=440,height=560"); return; }
+    void invoke("open_widget", { hideSetup: true }).catch((reason: unknown) => setPanelError(String(reason)));
+  };
+  const initialPanelOpened = useRef(false);
+  useEffect(() => {
+    if (!welcome && separatePanel && isTauri() && !initialPanelOpened.current) {
+      initialPanelOpened.current = true;
+      openPanel();
+    }
+  }, []);
+
   // История опрашивается только в видимой вкладке; ошибка не означает пустоту.
   const { unfinished, inconsistent, atLimit, readState, history } = useRunningHistory();
   // Опрос идёт только пока есть загрузка; без неё таймера нет (шаг 384).
@@ -733,7 +747,7 @@ export function App() {
         */}
         <form
           className={styles.entry}
-          style={screen === "voice" || welcome ? { display: "none" } : undefined}
+          style={separatePanel || screen === "voice" || welcome ? { display: "none" } : undefined}
           onSubmit={(event) => {
             event.preventDefault();
             const outcome = readEntry(NAV_COMMANDS, entry);
@@ -771,7 +785,11 @@ export function App() {
           )}
           {/* Показываем записи из выборки; отсутствие человека и факт прочтения неизвестны. */}
           {readState === "ready" ? <RecentHistory runs={history} /> : null}
-          {!error && snapshot && !welcome ? (
+          {panelError ? <div role="alert">Не удалось открыть панель: {panelError}</div> : null}
+          {!error && snapshot && !welcome && separatePanel && screen === "voice" ? (
+            <div><h1>Диалог находится в отдельном окне</h1><p>Панель можно перемещать за заголовок и открывать через значок в трее или Ctrl+Alt+Пробел.</p><button type="button" onClick={openPanel}>Открыть диалог</button></div>
+          ) : null}
+          {!error && snapshot && !welcome && !separatePanel ? (
             <div
               style={{ display: screen === "voice" ? "contents" : "none" }}
               aria-hidden={screen !== "voice"}
@@ -807,6 +825,7 @@ export function App() {
                 markWelcomeSeen();
                 setWelcome(false);
                 setScreen("voice");
+                if (separatePanel) openPanel();
               }}
               onOpen={(target) => {
                 markWelcomeSeen();

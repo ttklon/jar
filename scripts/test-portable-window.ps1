@@ -54,15 +54,19 @@ public static class PortableWindowNative {
         return ($handle -ne [IntPtr]::Zero -and [PortableWindowNative]::IsWindowVisible($handle))
     }
     function VisibleEntry {
-        if (-not (VisibleWindow)) { return $false }
+        $proc.Refresh()
+        if ($proc.HasExited) { throw "Portable process exited early with code $($proc.ExitCode)." }
         try {
-            $window = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
-            if ($null -eq $window) { return $false }
-            $entry = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
-            if ($null -eq $entry) { return $false }
-            $rect = $entry.Current.BoundingRectangle
-            return (-not $entry.Current.IsOffscreen -and $rect.Width -gt 0 -and $rect.Height -gt 0)
-        } catch [System.Windows.Automation.ElementNotAvailableException] { return $false }
+            $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+                [System.Windows.Automation.TreeScope]::Children,
+                [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $proc.Id))
+            foreach ($window in $windows) {
+                if ($window.Current.IsOffscreen) { continue }
+                $entry = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
+                if ($null -ne $entry -and -not $entry.Current.IsOffscreen -and $entry.Current.BoundingRectangle.Width -gt 0) { return $true }
+            }
+        } catch [System.Windows.Automation.ElementNotAvailableException] { }
+        return $false
     }
     # Fresh profile: move from the welcome screen into the actual conversation.
     # Do not write localStorage or accept a hidden input as evidence of a working UI.
@@ -92,7 +96,7 @@ public static class PortableWindowNative {
     $until = $clock.Elapsed.TotalSeconds + 30
     while ($clock.Elapsed.TotalSeconds -lt $until) {
         Start-Sleep -Milliseconds 500
-        if (-not (VisibleWindow)) { throw 'Portable process or visible window disappeared during the 30-second observation.' }
+        if (-not (VisibleEntry)) { throw 'Portable process or conversation panel disappeared during the 30-second observation.' }
     }
     if (-not (VisibleEntry)) { throw 'Accessible entry was not visible at the end of the 30-second observation.' }
     Log "PASS portable-ui-survived observation_seconds=30 elapsed_ms=$($clock.ElapsedMilliseconds)"
