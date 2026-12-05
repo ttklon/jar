@@ -1,17 +1,5 @@
 import { safeRead, safeStorage } from "./lib/safeStorage";
 
-function listenMedia(mql: MediaQueryList, listener: (event: MediaQueryListEvent) => void): () => void {
-  if (typeof mql.addEventListener === "function") {
-    mql.addEventListener("change", listener);
-    return () => mql.removeEventListener("change", listener);
-  }
-  if (typeof mql.addListener === "function") {
-    mql.addListener(listener);
-    return () => mql.removeListener(listener);
-  }
-  return () => {};
-}
-
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Dialog,
@@ -948,4 +936,17 @@ export function App() {
       </Dialog>
     </FluentProvider>
   );
+}
+
+
+function listenMedia(mql: MediaQueryList, listener: (event: MediaQueryListEvent) => void): () => void {
+  if (typeof mql.addEventListener === "function") {
+    mql.addEventListener("change", listener);
+    return () => mql.removeEventListener("change", listener);
+  }
+  if (typeof mql.addListener === "function") {
+    mql.addListener(listener);
+    return () => mql.removeListener(listener);
+  }
+  return () => {};
 }

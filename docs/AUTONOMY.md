@@ -17,17 +17,17 @@
 опасны: чтение статуса нужно, иначе экран пустой. Опасным было бы **писать**
 или **ходить в сеть** из такого эффекта — и вот этого здесь быть не должно.
 
-* `src/app.tsx:316` — useEffect(() => {
-* `src/app.tsx:331` — useEffect(() => {
-* `src/app.tsx:351` — useEffect(() => {
-* `src/app.tsx:367` — useEffect(() => {
-* `src/app.tsx:393` — useEffect(() => {
-* `src/app.tsx:490` — useEffect(() => {
-* `src/app.tsx:510` — useEffect(() => {
-* `src/app.tsx:531` — useEffect(() => {
-* `src/app.tsx:557` — useEffect(() => {
-* `src/app.tsx:564` — useEffect(() => {
-* `src/app.tsx:571` — useEffect(() => {
+* `src/app.tsx:304` — useEffect(() => {
+* `src/app.tsx:319` — useEffect(() => {
+* `src/app.tsx:339` — useEffect(() => {
+* `src/app.tsx:355` — useEffect(() => {
+* `src/app.tsx:381` — useEffect(() => {
+* `src/app.tsx:478` — useEffect(() => {
+* `src/app.tsx:498` — useEffect(() => {
+* `src/app.tsx:519` — useEffect(() => {
+* `src/app.tsx:545` — useEffect(() => {
+* `src/app.tsx:552` — useEffect(() => {
+* `src/app.tsx:559` — useEffect(() => {
 * `src/screens/Apps.tsx:25` — useEffect(() => {
 * `src/screens/Ask.tsx:168` — useEffect(() => {
 * `src/screens/DataPlaces.tsx:53` — useEffect(() => {
