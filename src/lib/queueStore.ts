@@ -96,6 +96,25 @@ export function load(store: Store): { items: QueueItem[]; interrupted: number } 
   return { items, interrupted };
 }
 
+/** Не перезаписывать очередь, которую не удалось целиком прочитать. */
+export function loadForSession(store: Store | undefined): { items: QueueItem[]; interrupted: number; writable: boolean } {
+  if (!store) return { items: [], interrupted: 0, writable: false };
+  try {
+    const raw = store.getItem(KEY);
+    if (raw !== null) {
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed) || parsed.some((entry) => sanitize(entry) === null)) {
+        return { items: [], interrupted: 0, writable: false };
+      }
+    }
+    // Используем уже прочитанное значение, чтобы второй getItem не изменил решение.
+    const loaded = load({ getItem: () => raw, setItem: () => {} });
+    return { ...loaded, writable: true };
+  } catch {
+    return { items: [], interrupted: 0, writable: false };
+  }
+}
+
 /** Один элемент: либо нормальное дело, либо `null`. Чужое не тащим в очередь. */
 function sanitize(entry: unknown): QueueItem | null {
   if (typeof entry !== "object" || entry === null) return null;

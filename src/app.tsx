@@ -1,3 +1,17 @@
+import { safeRead, safeStorage } from "./lib/safeStorage";
+
+function listenMedia(mql: MediaQueryList, listener: (event: MediaQueryListEvent) => void): () => void {
+  if (typeof mql.addEventListener === "function") {
+    mql.addEventListener("change", listener);
+    return () => mql.removeEventListener("change", listener);
+  }
+  if (typeof mql.addListener === "function") {
+    mql.addListener(listener);
+    return () => mql.removeListener(listener);
+  }
+  return () => {};
+}
+
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Dialog,
@@ -276,7 +290,7 @@ export function App() {
   // Где человек работал — там и открываем (шаг 191). Не «последний экран вообще»:
   // знакомство не запоминается, и чужое имя не становится местом (см. `lastScreen`).
   const [screen, setScreen] = useState<Screen>(
-    () => readScreen(globalThis.localStorage, NAV_COMMANDS.map((item) => item.id)) as Screen,
+    () => readScreen(safeStorage(), NAV_COMMANDS.map((item) => item.id)) as Screen,
   );
   // Единый вход (шаг 181): что набрано в поле «скажи или напиши» и что из него
   // передано на экран разговора.
@@ -292,7 +306,7 @@ export function App() {
   // Тема — не украшение: раньше она была зашита тёмной и системная настройка
   // Windows не значила ничего. «Как в системе» — третий выбор рядом с двумя явными.
   const [choice, setChoice] = useState<ThemeChoice>(() => {
-    const stored = parseChoice(globalThis.localStorage?.getItem(THEME_KEY));
+    const stored = parseChoice(safeRead(THEME_KEY));
     return stored ?? DEFAULT_CHOICE;
   });
   const [systemDark, setSystemDark] = useState(() => {
@@ -303,8 +317,7 @@ export function App() {
     const mql = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
     if (!mql) return;
     const onChange = (event: MediaQueryListEvent) => setSystemDark(event.matches);
-    mql.addEventListener("change", onChange);
-    return () => mql.removeEventListener("change", onChange);
+    return listenMedia(mql, onChange);
   }, []);
   /**
    * Шаг 186: система рассказывает не только про тему. Высокий контраст и
@@ -326,10 +339,8 @@ export function App() {
     if (lists.length === 0) return;
     const onChange = () =>
       setPrefs(askSystem((q) => globalThis.matchMedia?.(q).matches ?? false, systemDark));
-    for (const mql of lists) mql.addEventListener("change", onChange);
-    return () => {
-      for (const mql of lists) mql.removeEventListener("change", onChange);
-    };
+    const unsubscribe = lists.map((mql) => listenMedia(mql, onChange));
+    return () => { for (const off of unsubscribe) off(); };
   }, [systemDark]);
   const prefsPlan = systemPlan(prefs);
   /**
@@ -484,7 +495,7 @@ export function App() {
   const onThemeChange = (next: ThemeChoice) => {
     setChoice(next);
     try {
-      globalThis.localStorage?.setItem(THEME_KEY, next);
+      safeStorage()?.setItem(THEME_KEY, next);
     } catch {
       // Запомнить негде — тема всё равно применилась; это не повод падать.
     }
@@ -544,14 +555,14 @@ export function App() {
    * что и настройка, — двух разных «что было выбрано» быть не должно.
    */
   useEffect(() => {
-    applyScale(readScale(globalThis.localStorage), globalThis.document?.documentElement ?? null);
+    applyScale(readScale(safeStorage()), globalThis.document?.documentElement ?? null);
   }, []);
 
   // Место запоминается одним эффектом, а не `setItem` в каждой кнопке: переходов
   // пять (лента, палитра, единый вход, «Знакомство», кнопки экранов), и забыть
   // один из них — вопрос времени.
   useEffect(() => {
-    saveScreen(globalThis.localStorage, screen);
+    saveScreen(safeStorage(), screen);
   }, [screen]);
 
   const [snapshot, setSnapshot] = useState<RegistrySnapshot | null>(null);

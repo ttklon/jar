@@ -1,3 +1,4 @@
+import { safeStorage } from "../lib/safeStorage";
 import { useState } from "react";
 import { Button, makeStyles, Text, tokens } from "@fluentui/react-components";
 import { SCALES, describe, metrics, parse, type Scale } from "../lib/textScale";
@@ -37,8 +38,12 @@ const useStyles = makeStyles({
 
 /** Что было выбрано в прошлый раз. Необещанный масштаб приводится к обещанному. */
 export function readScale(store: Pick<Storage, "getItem"> | undefined): Scale {
-  const raw = Number(store?.getItem(TEXT_SCALE_KEY) ?? "");
-  return parse(Number.isFinite(raw) ? raw : null);
+  try {
+    const raw = Number(store?.getItem(TEXT_SCALE_KEY) ?? "");
+    return parse(Number.isFinite(raw) ? raw : null);
+  } catch {
+    return parse(null);
+  }
 }
 
 /** Применить масштаб к окну: корневой размер строки, от которого считаются все. */
@@ -49,12 +54,12 @@ export function applyScale(scale: Scale, root: HTMLElement | null): void {
 
 export function TextSizeCard({ onChange }: { onChange?: (scale: Scale) => void } = {}) {
   const styles = useStyles();
-  const [scale, setScale] = useState<Scale>(() => readScale(globalThis.localStorage));
+  const [scale, setScale] = useState<Scale>(() => readScale(safeStorage()));
   const [said, setSaid] = useState<string | null>(null);
 
   const choose = (next: Scale) => {
     setScale(next);
-    globalThis.localStorage?.setItem(TEXT_SCALE_KEY, String(next));
+    try { safeStorage()?.setItem(TEXT_SCALE_KEY, String(next)); } catch { /* В этом сеансе масштаб действует без сохранения. */ }
     applyScale(next, globalThis.document?.documentElement ?? null);
     // Словами правила: масштаб и что стало со строкой. «Готово» не говорит глазу ничего.
     setSaid(describe(next));

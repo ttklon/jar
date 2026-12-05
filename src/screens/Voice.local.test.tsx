@@ -194,6 +194,13 @@ const FOUND = {
 };
 
 describe("локальное распознавание на экране", () => {
+  it.each(["null", "{}", "[null]", "not-json"])("повреждённый кэш %s не ломает голосовой экран", async (stored) => {
+    localStorage.setItem("jar.instant", stored);
+    render(<Voice />);
+    expect(await screen.findByLabelText("Услышал")).toBeTruthy();
+    expect(localStorage.getItem("jar.instant")).toBe(stored);
+  });
+
   it.each([
     "не открывай папку",
     "проверь место на диске завтра",

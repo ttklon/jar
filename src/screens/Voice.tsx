@@ -1,3 +1,4 @@
+import { safeRead, safeStorage } from "../lib/safeStorage";
 import { completePlanReport } from "../lib/planReport";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, makeStyles, Switch, Text, Textarea, tokens } from "@fluentui/react-components";
@@ -72,7 +73,7 @@ import { isModelMemoryError } from "../lib/modelMemoryError";
 import { isSpokenStop } from "../lib/spoken";
 import { createSpeechQueue } from "../lib/speechQueue";
 import { createAudioMachine } from "../lib/audio";
-import { createWriter, load as loadQueue } from "../lib/queueStore";
+import { createWriter, loadForSession } from "../lib/queueStore";
 import { speak, stopSpeaking } from "../lib/voice";
 import { advice as micAdvice, CLIP_AT, GOOD_BELOW, LEVEL_WORD, level as micLevel } from "../lib/micLevel";
 import { behaviourFor, sayFor, command as stopCommand } from "../lib/stopWords";
@@ -723,9 +724,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   // Одно чтение на два состояния: хранилище читает диск, и дважды подряд
   // читать его ради одного и того же — работа без пользы.
   const [restored] = useState(() => {
-    const store = globalThis.localStorage;
-    if (!store) return { items: [] as QueueItem[], interrupted: 0 };
-    return loadQueue(store);
+    return loadForSession(safeStorage());
   });
   const [interrupted, setInterrupted] = useState(restored.interrupted);
   const [queue, setQueue] = useState<QueueItem[]>(restored.items);
@@ -799,8 +798,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
    * задавали вопросы на ровном месте. Порог живёт в хранилище и двигает **общий**
    * вопрос «ждать?», не трогая сроки дел (134).
    */
-  const [longSetting, setLongSetting] = useState(() => longLoad(globalThis.localStorage?.getItem("jar.longMs") ?? null));
-  const [longField, setLongField] = useState(() => String(longLoad(globalThis.localStorage?.getItem("jar.longMs") ?? null).setting.seconds));
+  const [longSetting, setLongSetting] = useState(() => longLoad(safeRead("jar.longMs")));
+  const [longField, setLongField] = useState(() => String(longLoad(safeRead("jar.longMs")).setting.seconds));
   const [longEditSaid, setLongEditSaid] = useState("");
   /** Шаг 138: что остановлено и как — видно, а не «просто пропало». */
   const [instantStop, setInstantStop] = useState<{ said: string; report: string; order: string } | null>(null);
@@ -817,14 +816,24 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   const [ack, setAck] = useState<{ said: string; at: number; outcome: string } | null>(null);
   // Шаг 136: у каждого замера есть род — холодный или тёплый. Смешивать их значит
   // складывать две разные причины в одно непонятное число.
-  const [startTimings, setStartTimings] = useState<StartTimed[]>(() => {
+  const [startHistory] = useState(() => {
     try {
-      const saved = globalThis.localStorage?.getItem("jar.startKinds");
-      return saved === undefined || saved === null ? [] : (JSON.parse(saved) as StartTimed[]);
+      const saved = safeStorage()?.getItem("jar.startKinds");
+      const parsed: unknown = saved == null ? [] : JSON.parse(saved);
+      const valid = (row: unknown): row is StartTimed => {
+        if (row === null || typeof row !== "object") return false;
+        const item = row as Record<string, unknown>;
+        return typeof item.what === "string" && typeof item.ms === "number" &&
+          Number.isFinite(item.ms) && (item.kind === "cold" || item.kind === "warm");
+      };
+      return Array.isArray(parsed) && parsed.every(valid)
+        ? { rows: parsed, writable: true }
+        : { rows: [] as StartTimed[], writable: false };
     } catch {
-      return [];
+      return { rows: [] as StartTimed[], writable: false };
     }
   });
+  const [startTimings, setStartTimings] = useState<StartTimed[]>(startHistory.rows);
   const [startNote, setStartNote] = useState("");
   /** Сколько стартов ядра было, когда началась эта работа (шаг 136). */
   const startsAtRequestRef = useRef(0);
@@ -839,11 +848,23 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   longWaitRef.current = longWait;
   // Шаг 132: ответы «что умеешь / где данные / как дела» готовы **до** вопроса — в том
   // числе из прошлого запуска. Реестр их не держит: он только уточняет числа.
-  const [instant] = useState(() => {
-    const saved = globalThis.localStorage?.getItem("jar.instant");
-    const past = saved === undefined || saved === null ? [] : (JSON.parse(saved) as InstantReady[]);
-    return instantStore(past);
+  const [instantState] = useState(() => {
+    try {
+      const saved = safeStorage()?.getItem("jar.instant");
+      const parsed: unknown = saved == null ? [] : JSON.parse(saved);
+      if (!Array.isArray(parsed) || !parsed.every((row): row is InstantReady =>
+        row !== null && typeof row === "object" &&
+        (row.ask === "skills" || row.ask === "data" || row.ask === "health") &&
+        typeof row.said === "string" && typeof row.version === "string" &&
+        (row.numbers === "fresh" || row.numbers === "past" || row.numbers === "none"))) {
+        return { value: instantStore(), writable: false };
+      }
+      return { value: instantStore(parsed), writable: true };
+    } catch {
+      return { value: instantStore(), writable: false };
+    }
   });
+  const instant = instantState.value;
   const instantRef = useRef(instant);
   instantRef.current = instant;
   const registryCacheRef = useRef<RegistryCache>(registryCache(""));
@@ -939,8 +960,9 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   // Пишем на диск с паузой: на каждое изменение — десятки записей в секунду.
   // `flush` вызывается при уходе с экрана, чтобы последняя правка не потерялась.
   const queueWriterRef = useRef<ReturnType<typeof createWriter> | null>(null);
-  if (queueWriterRef.current === null && globalThis.localStorage) {
-    queueWriterRef.current = createWriter(globalThis.localStorage);
+  const queueStorage = safeStorage();
+  if (queueWriterRef.current === null && restored.writable && queueStorage) {
+    queueWriterRef.current = createWriter(queueStorage);
   }
 
   useEffect(() => {
@@ -1038,7 +1060,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
               instantRefresh(instantRef.current, ask, numbers, false);
             }
             try {
-              globalThis.localStorage?.setItem("jar.instant", JSON.stringify(instantSave(instantRef.current)));
+              if (instantState.writable) safeStorage()?.setItem("jar.instant", JSON.stringify(instantSave(instantRef.current)));
             } catch {
               // Хранилище недоступно — ответ всё равно есть, он просто не переживёт
               // перезапуск.
@@ -2420,22 +2442,29 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
   };
   keepSpeedRef.current = keepSpeed;
   useEffect(() => {
-    const stored = typeof window === "undefined" ? null : window.localStorage.getItem("zshelper.speed");
+    const stored = safeRead("zshelper.speed");
     if (stored === null) return;
     try {
       const parsed = JSON.parse(stored) as SpeedMeasured;
-      if (!speedStale(parsed, Date.now())) setSpeed(parsed);
+      if (parsed && [parsed.firstTokenMs, parsed.perSecond, parsed.tokens, parsed.at].every((value) => typeof value === "number" && Number.isFinite(value)) && !speedStale(parsed, Date.now())) setSpeed(parsed);
     } catch {
       // Замер испорчен — просто перемерим позже.
     }
   }, []);
   useEffect(() => {
     const fresh = { at: Date.now() };
-    const stored = typeof window === "undefined" ? null : window.localStorage.getItem("zshelper.machine");
-    if (stored !== null) {
+    let stored: string | null | undefined;
+    try { stored = safeStorage()?.getItem("zshelper.machine"); } catch { stored = undefined; }
+    if (stored != null) {
       try {
         const parsed = JSON.parse(stored) as MachineProfile;
-        if (!machineStale(parsed, fresh.at)) {
+        if (parsed && typeof parsed === "object" &&
+            [parsed.cores, parsed.ramMb, parsed.at].every((value) => typeof value === "number" && Number.isFinite(value)) &&
+            parsed.gpu && typeof parsed.gpu.found === "boolean" &&
+            typeof parsed.gpu.vramMb === "number" && Number.isFinite(parsed.gpu.vramMb) &&
+            (parsed.gpu.name === null || typeof parsed.gpu.name === "string") &&
+            (parsed.disk === "ssd" || parsed.disk === "hdd" || parsed.disk === "unknown") &&
+            !machineStale(parsed, fresh.at)) {
           setHw(parsed);
           return;
         }
@@ -2446,17 +2475,18 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
     const measured = readMachine(fresh.at);
     setHw(measured);
     try {
-      window.localStorage.setItem("zshelper.machine", JSON.stringify(measured));
+      // Не заменять уже существующие данные, если профиль не удалось восстановить.
+      if (stored === null) window.localStorage.setItem("zshelper.machine", JSON.stringify(measured));
     } catch {
       // Не сохранилось — не беда: профиль дешёвый.
     }
   }, []);
   useEffect(() => {
-    setWords(loadWords(typeof window === "undefined" ? null : window.localStorage));
+    setWords(loadWords(safeStorage() ?? null));
   }, []);
   const keepWords = (next: string[]) => {
     setWords(next);
-    saveWords(typeof window === "undefined" ? null : window.localStorage, next);
+    saveWords(safeStorage() ?? null, next);
   };
 
   // Шаг 59: ответ голосом выключается одной кнопкой, а не в настройках. И
@@ -2896,7 +2926,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       const next = [...was, timed].slice(-40);
       setStartNote(kindCompared(kind, [timed], was));
       try {
-        globalThis.localStorage?.setItem("jar.startKinds", JSON.stringify(kindStored(next)));
+        if (startHistory.writable) safeStorage()?.setItem("jar.startKinds", JSON.stringify(kindStored(next)));
       } catch {
         // Хранилище недоступно — журнал этого запуска всё равно виден.
       }
@@ -3478,6 +3508,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
 
   return (
     <div className={styles.root}>
+      {!restored.writable ? <div role="status">Не удалось безопасно восстановить очередь. Сохранённые данные не изменяются; новые дела в этом окне не сохраняются между запусками.</div> : null}
       <div>
         <Text as="h1" size={700}>
           {voice.title}

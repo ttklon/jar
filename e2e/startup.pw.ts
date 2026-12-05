@@ -40,3 +40,27 @@ test("старая meta-политика действительно блокир
   });
   expect(result).toBe("blocked");
 });
+
+test("повреждённый профиль не прячет интерфейс и не перезаписывается при старте", async ({ page }) => {
+  const machine = JSON.stringify({ at: Date.now() });
+  await page.addInitScript((profile) => {
+    localStorage.setItem("zshelper.welcome.seen", "1");
+    localStorage.setItem("jar.instant", "[null]");
+    localStorage.setItem("jar.startKinds", "{}");
+    localStorage.setItem("zshelper.machine", profile);
+    localStorage.setItem("zshelper.queue.v1", "bad json");
+  }, machine);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Держать и говорить" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/Не удалось безопасно восстановить очередь/)).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => [localStorage.getItem("jar.instant"), localStorage.getItem("jar.startKinds"), localStorage.getItem("zshelper.machine"), localStorage.getItem("zshelper.queue.v1")])).toEqual(["[null]", "{}", machine, "bad json"]);
+});
+
+test("запуск при недоступном localStorage", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new DOMException("Blocked", "SecurityError"); } });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Держать и говорить" })).toBeVisible({ timeout: 20_000 });
+});

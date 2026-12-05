@@ -54,6 +54,36 @@ beforeEach(() => {
 });
 
 describe("App", () => {
+  it.each(["getter", "getItem"])("открывается при недоступном хранилище: %s", async (mode) => {
+    const descriptor = Object.getOwnPropertyDescriptor(window, "localStorage")!;
+    const spy = mode === "getItem" ? vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); }) : null;
+    try {
+      if (mode === "getter") Object.defineProperty(window, "localStorage", { configurable: true, get: () => { throw new Error("blocked"); } });
+      render(<App />);
+      expect(await screen.findByRole("button", { name: "Держать и говорить" }, { timeout: 5000 })).toBeTruthy();
+    } finally {
+      cleanup();
+      Object.defineProperty(window, "localStorage", descriptor);
+      spy?.mockRestore();
+    }
+  });
+
+  it("открывается с повреждённым профилем и сохраняет исходные данные", async () => {
+    localStorage.setItem("jar.instant", "[null]");
+    localStorage.setItem("jar.startKinds", "{}");
+    const machine = JSON.stringify({ at: Date.now() });
+    localStorage.setItem("zshelper.machine", machine);
+    localStorage.setItem("zshelper.queue.v1", "bad json");
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Держать и говорить" }, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByText(/Не удалось безопасно восстановить очередь/)).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(localStorage.getItem("jar.instant")).toBe("[null]");
+    expect(localStorage.getItem("jar.startKinds")).toBe("{}");
+    expect(localStorage.getItem("zshelper.machine")).toBe(machine);
+    expect(localStorage.getItem("zshelper.queue.v1")).toBe("bad json");
+  });
+
   /**
    * Кнопки навигации ищутся внутри меню: на самом голосовом экране есть ссылки
    * «Руки», «История» и «Что умею», и они ведут туда же. Это не дубли, а два входа
