@@ -44,7 +44,7 @@ describe("portable UI Automation в Windows CI", () => {
   });
   it("ищет реальную подпись главного поля, а не только процесс или рамку окна", () => {
     const matches = [...script.matchAll(/FromBase64String\('([^']+)'\)/g)];
-    expect(matches.map((match) => Buffer.from(match[1]!, "base64").toString("utf8"))).toEqual([voice.heard, welcome.start]);
+    expect(matches.map((match) => Buffer.from(match[1]!, "base64").toString("utf8"))).toEqual([voice.heard, welcome.start, config.app.windows.find((window: { label: string }) => window.label === "widget").title]);
     expect(app).toContain("<Welcome");
     expect(script).toContain("$pattern.Invoke()");
     expect(script).toContain("$welcomeStarted -and (VisibleEntry)");
