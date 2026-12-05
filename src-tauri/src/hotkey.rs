@@ -306,7 +306,9 @@ pub fn reveal_main(app: &AppHandle) {
 
 /// Показывает отдельную панель; само открытие не запускает запись или действия.
 pub fn reveal_widget(app: &AppHandle) -> Result<(), String> {
-    let window = app.get_webview_window("widget").ok_or("окно разговора не найдено")?;
+    let window = app
+        .get_webview_window("widget")
+        .ok_or("окно разговора не найдено")?;
     window.show().map_err(|error| error.to_string())?;
     let _ = window.unminimize();
     window.set_focus().map_err(|error| error.to_string())?;
@@ -316,12 +318,18 @@ pub fn reveal_widget(app: &AppHandle) -> Result<(), String> {
 pub fn toggle_widget(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("widget") {
         if window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false) {
-            if let Err(error) = app.emit("voice://stop", ()) { tracing::warn!(%error, "микрофон не остановлен"); }
-            if let Err(error) = window.hide() { tracing::warn!(%error, "панель не скрылась"); }
+            if let Err(error) = app.emit("voice://stop", ()) {
+                tracing::warn!(%error, "микрофон не остановлен");
+            }
+            if let Err(error) = window.hide() {
+                tracing::warn!(%error, "панель не скрылась");
+            }
             return;
         }
     }
-    if let Err(error) = reveal_widget(app) { tracing::warn!(%error, "панель не открылась"); }
+    if let Err(error) = reveal_widget(app) {
+        tracing::warn!(%error, "панель не открылась");
+    }
 }
 
 /// Отправить интерфейсу «нажал» / «отпустил».

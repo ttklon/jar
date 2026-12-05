@@ -118,7 +118,9 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
                 app.exit(0);
             }
             "show" => {
-                if let Err(error) = crate::hotkey::reveal_widget(app) { tracing::warn!(%error, "панель не открылась"); }
+                if let Err(error) = crate::hotkey::reveal_widget(app) {
+                    tracing::warn!(%error, "панель не открылась");
+                }
             }
             "settings" => show_main_window(app),
             "stop-voice" => {
@@ -137,7 +139,9 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                if let Err(error) = crate::hotkey::reveal_widget(tray.app_handle()) { tracing::warn!(%error, "панель не открылась"); }
+                if let Err(error) = crate::hotkey::reveal_widget(tray.app_handle()) {
+                    tracing::warn!(%error, "панель не открылась");
+                }
             }
         });
 

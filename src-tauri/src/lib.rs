@@ -424,7 +424,11 @@ pub fn run() {
         // Без этого трей и горячая клавиша удваиваются, а журнал пишется из двух мест.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             tracing::info!("повторный запуск — показываю открытое окно");
-            if app.get_webview_window("main").and_then(|window| window.is_visible().ok()).unwrap_or(false) {
+            if app
+                .get_webview_window("main")
+                .and_then(|window| window.is_visible().ok())
+                .unwrap_or(false)
+            {
                 hotkey::reveal_main(app);
             } else if let Err(error) = hotkey::reveal_widget(app) {
                 tracing::warn!(%error, "панель не открылась при повторном запуске");
@@ -575,7 +579,9 @@ pub fn run() {
             // Начальное положение у правого нижнего края; системный заголовок
             // позволяет переместить панель. При скрытии окно не уничтожается.
             if let Some(widget) = app.get_webview_window("widget") {
-                if let (Ok(Some(monitor)), Ok(size)) = (widget.primary_monitor(), widget.outer_size()) {
+                if let (Ok(Some(monitor)), Ok(size)) =
+                    (widget.primary_monitor(), widget.outer_size())
+                {
                     let origin = monitor.position();
                     let area = monitor.size();
                     let x = origin.x + area.width.saturating_sub(size.width + 24) as i32;
@@ -631,8 +637,12 @@ pub fn run() {
             if window.label() == "widget" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
-                    if let Err(error) = window.app_handle().emit("voice://stop", ()) { tracing::warn!(%error, "микрофон не остановлен"); }
-                    if let Err(error) = window.hide() { tracing::warn!(%error, "панель не скрылась"); }
+                    if let Err(error) = window.app_handle().emit("voice://stop", ()) {
+                        tracing::warn!(%error, "микрофон не остановлен");
+                    }
+                    if let Err(error) = window.hide() {
+                        tracing::warn!(%error, "панель не скрылась");
+                    }
                 }
                 return;
             }
