@@ -323,7 +323,7 @@ describe("App", () => {
     render(<App />);
 
     await loaded();
-    expect(screen.getByText(/Скажите задачу/)).toBeTruthy();
+    expect(screen.getByText(/Напишите или продиктуйте запрос/)).toBeTruthy();
     expect(screen.getByText(/Пока ничего не сказано/)).toBeTruthy();
   });
 
@@ -334,7 +334,7 @@ describe("App", () => {
     nav().getByRole("button", { name: "Руки" }).click();
     await screen.findByText(/\d+ инструментов/, {}, { timeout: 5000 });
 
-    const voicePrompt = screen.getByText(/Скажите задачу/);
+    const voicePrompt = screen.getByText(/Напишите или продиктуйте запрос/);
     expect(voicePrompt.closest('[aria-hidden="true"]')).toBeTruthy();
   });
 
