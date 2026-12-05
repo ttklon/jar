@@ -117,6 +117,8 @@ public static class InstalledWindowNative {
                 [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $proc.Id))
             foreach ($candidate in $windows) {
                 if ($candidate.Current.IsOffscreen) { continue }
+                # Released baseline may use the old main window; candidate must use the new panel.
+                if ($Label -eq 'candidate' -and $candidate.Current.Name -ne ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('WlNoZWxwZXIg4oCUINC00LjQsNC70L7Qsw==')))) { continue }
                 $field = $candidate.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $entryCondition)
                 if ($null -ne $field -and -not $field.Current.IsOffscreen -and $field.Current.BoundingRectangle.Width -gt 0) {
                     if (-not $clicked) { Log "INFO $Label conversation opened without welcome (existing profile)" }

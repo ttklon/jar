@@ -54,6 +54,17 @@ beforeEach(() => {
 });
 
 describe("App", () => {
+  it("не создаёт поле и голосовой обработчик в окне настройки при отдельной панели", async () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    try {
+      render(<App separatePanel />);
+      const button = await screen.findByRole("button", { name: "Открыть диалог" }, { timeout: 5000 });
+      expect(screen.queryByRole("textbox", { name: "Услышал" })).toBeNull();
+      fireEvent.click(button);
+      expect(open).toHaveBeenCalledWith("/?widget=1", "zshelper-dialog", "width=440,height=560");
+    } finally { open.mockRestore(); }
+  });
+
   it.each(["getter", "getItem"])("открывается при недоступном хранилище: %s", async (mode) => {
     const descriptor = Object.getOwnPropertyDescriptor(window, "localStorage")!;
     const spy = mode === "getItem" ? vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); }) : null;

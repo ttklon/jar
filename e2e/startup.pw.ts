@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 // Browser checks for visible startup failure, not Windows/WebView2 GPU acceptance.
 test("при недоступном модуле видна подсказка, а данные не стираются", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("startup-test", "keep"));
-  await page.route("**/src/main.tsx", (route) => route.abort());
+  await page.route("**/src/main.tsx*", (route) => route.abort());
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Запускается ZShelper" })).toBeVisible();
   await expect(page.getByText(/интерфейс не загрузился/)).toBeVisible();
@@ -51,8 +51,13 @@ test("повреждённый профиль не прячет интерфей
     localStorage.setItem("zshelper.queue.v1", "bad json");
   }, machine);
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Держать и говорить" })).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText(/Не удалось безопасно восстановить очередь/)).toBeVisible();
+  const button = page.getByRole("button", { name: "Открыть диалог" });
+  await expect(button).toBeVisible({ timeout: 20_000 });
+  const popup = page.waitForEvent("popup");
+  await button.click();
+  const panel = await popup;
+  await expect(panel.getByRole("button", { name: "Держать и говорить" })).toBeVisible({ timeout: 20_000 });
+  await expect(panel.getByText(/Не удалось безопасно восстановить очередь/)).toBeVisible();
   await page.waitForTimeout(600);
   expect(await page.evaluate(() => [localStorage.getItem("jar.instant"), localStorage.getItem("jar.startKinds"), localStorage.getItem("zshelper.machine"), localStorage.getItem("zshelper.queue.v1")])).toEqual(["[null]", "{}", machine, "bad json"]);
 });
@@ -62,5 +67,10 @@ test("запуск при недоступном localStorage", async ({ page })
     Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new DOMException("Blocked", "SecurityError"); } });
   });
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Держать и говорить" })).toBeVisible({ timeout: 20_000 });
+  const button = page.getByRole("button", { name: "Открыть диалог" });
+  await expect(button).toBeVisible({ timeout: 20_000 });
+  const popup = page.waitForEvent("popup");
+  await button.click();
+  const panel = await popup;
+  await expect(panel.getByRole("button", { name: "Держать и говорить" })).toBeVisible({ timeout: 20_000 });
 });

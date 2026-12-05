@@ -3558,7 +3558,7 @@ export function Voice({ onOpen, active = true, handed = null, simple = false, wi
       </div>
 
       {widget && panelMessages.length > 0 ? (
-        <section aria-label="История диалога в этом окне" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <section aria-label="История диалога в этом окне" style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 160, overflowY: "auto" }}>
           {panelMessages.map((message, index) => <div key={index} style={{ overflowWrap: "anywhere" }}><strong>{message.role}: </strong>{message.text}</div>)}
         </section>
       ) : null}

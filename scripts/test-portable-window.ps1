@@ -62,6 +62,8 @@ public static class PortableWindowNative {
                 [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $proc.Id))
             foreach ($window in $windows) {
                 if ($window.Current.IsOffscreen) { continue }
+                # The candidate must be a separate native dialog window, not setup.
+                if ($window.Current.Name -ne ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('WlNoZWxwZXIg4oCUINC00LjQsNC70L7Qsw==')))) { continue }
                 $entry = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
                 if ($null -ne $entry -and -not $entry.Current.IsOffscreen -and $entry.Current.BoundingRectangle.Width -gt 0) { return $true }
             }
