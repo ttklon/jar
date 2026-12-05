@@ -598,7 +598,7 @@ describe("ошибки восстановления не подменяются 
     expect(screen.queryByText("скачивание отменено, недокачанный файл убран")).toBeNull();
   });
 
-  it("одна кнопка качает по порядку и запускает проверку только после скачивания", async () => {
+  it.each([false, true])("одна кнопка качает по порядку и запускает проверку только после скачивания (compact=%s)", async (compact) => {
     mocks.desktop = true;
     const order: string[] = [];
     mocks.runtime.mockImplementation(async (kind: string) => {
@@ -614,7 +614,7 @@ describe("ошибки восстановления не подменяются 
       return { ok: true, answer: "да", note: "текст", model: null, port: 1 };
     });
     const onToVoice = vi.fn();
-    render(<ReadinessCard status={status()} error={null} onToVoice={onToVoice} />);
+    render(<ReadinessCard compact={compact} status={status()} error={null} onToVoice={onToVoice} />);
 
     expect(mocks.runtime).not.toHaveBeenCalled();
     expect(mocks.smoke).not.toHaveBeenCalled();

@@ -112,7 +112,7 @@ export function Welcome({
         <Text className={styles.note} block>Это проверочная версия: не все запросы и действия поддерживаются.</Text>
         <Button appearance="primary" size="large" onClick={onStart}>{welcome.start}</Button>
       </div>
-      <ReadinessCard onToVoice={onStart} onToModels={() => onOpen("models")} />
+      <ReadinessCard compact onToVoice={onStart} onToModels={() => onOpen("models")} />
       <details className={styles.more}>
         <summary>Подробнее о возможностях и настройке</summary>
         <div className={styles.moreContent}>

@@ -617,10 +617,10 @@ export function ReadinessCard({
         {busy === "smoke" ? <Button onClick={() => { stopPrepare.current = true; void stop(); }}>{text.stop}</Button> : null}
         {sequence ? <Text role="status">{sequence}</Text> : null}
         {downloading ? <Text className={styles.progress}>{text.progressLine(status.download_name ?? downloadingName, progress === null ? null : formatSize(progress), downloadingTotal)}</Text> : null}
-        {plan.block === "no-room" ? <ErrorLine className={styles.error} text={text.prepareNoRoom} /> : null}
-        {plan.block === "runtime-unsupported" ? <ErrorLine className={styles.error} text={text.prepareUnsupported} /> : null}
-        {plan.block === "runtime-owned" ? <ErrorLine className={styles.error} text={text.prepareOwned} /> : null}
-        {plan.speechSkipped ? <Text className={styles.note}>{text.prepareSpeechSkipped(plan.speechSkipped === "no-room" ? text.prepareSpeechSkipRoom : plan.speechSkipped === "owned" ? text.prepareSpeechSkipOwned : text.prepareSpeechSkipUnsupported)}</Text> : null}
+        {!browser && plan.block === "no-room" ? <ErrorLine className={styles.error} text={text.prepareNoRoom} /> : null}
+        {!browser && plan.block === "runtime-unsupported" ? <ErrorLine className={styles.error} text={text.prepareUnsupported} /> : null}
+        {!browser && plan.block === "runtime-owned" ? <ErrorLine className={styles.error} text={text.prepareOwned} /> : null}
+        {!browser && plan.speechSkipped ? <Text className={styles.note}>{text.prepareSpeechSkipped(plan.speechSkipped === "no-room" ? text.prepareSpeechSkipRoom : plan.speechSkipped === "owned" ? text.prepareSpeechSkipOwned : text.prepareSpeechSkipUnsupported)}</Text> : null}
         {error ? <ErrorLine className={styles.error} text={text.loadError(error)} /> : null}
         {actionError ? <ErrorLine className={styles.error} text={actionError} /> : null}
         {done ? <Text className={styles.ok}>{done}</Text> : null}
