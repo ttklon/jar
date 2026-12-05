@@ -556,7 +556,7 @@ describe("App", () => {
     const items = Array.from(
       screen.getByRole("navigation").querySelectorAll<HTMLButtonElement>("button:not(details:not([open]) button)"),
     );
-    expect(items.length).toBeGreaterThan(2);
+    expect(items.length).toBeGreaterThanOrEqual(2);
     items[0]!.focus();
 
     // Вниз — следующий пункт, и фокус именно на нём, а не «где-нибудь».

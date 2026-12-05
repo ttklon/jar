@@ -44,32 +44,32 @@
 * `src/screens/StateRoute.tsx:37` — useEffect(() => {
 * `src/screens/StateRoute.tsx:78` — useEffect(() => {
 * `src/screens/Undo.tsx:72` — useEffect(load, [load]);
-* `src/screens/Voice.tsx:600` — useEffect(() => {
-* `src/screens/Voice.tsx:887` — useEffect(() => {
-* `src/screens/Voice.tsx:968` — useEffect(() => {
-* `src/screens/Voice.tsx:972` — useEffect(
-* `src/screens/Voice.tsx:1036` — useEffect(() => {
-* `src/screens/Voice.tsx:1079` — useEffect(() => {
-* `src/screens/Voice.tsx:1770` — useEffect(() => {
-* `src/screens/Voice.tsx:1786` — useEffect(() => {
-* `src/screens/Voice.tsx:2389` — useEffect(() => {
-* `src/screens/Voice.tsx:2444` — useEffect(() => {
-* `src/screens/Voice.tsx:2454` — useEffect(() => {
-* `src/screens/Voice.tsx:2484` — useEffect(() => {
-* `src/screens/Voice.tsx:2675` — useEffect(() => {
-* `src/screens/Voice.tsx:2701` — useEffect(() => {
-* `src/screens/Voice.tsx:2737` — useEffect(() => {
-* `src/screens/Voice.tsx:2745` — useEffect(() => {
-* `src/screens/Voice.tsx:2752` — useEffect(() => {
-* `src/screens/Voice.tsx:2777` — useEffect(() => {
-* `src/screens/Voice.tsx:2792` — useEffect(() => {
-* `src/screens/Voice.tsx:2818` — useEffect(() => {
-* `src/screens/Voice.tsx:2886` — useEffect(() => {
-* `src/screens/Voice.tsx:2892` — useEffect(() => {
-* `src/screens/Voice.tsx:2906` — useEffect(() => {
-* `src/screens/Voice.tsx:3176` — useEffect(() => {
-* `src/screens/Voice.tsx:3211` — useEffect(
-* `src/screens/Voice.tsx:3313` — useEffect(() => {
+* `src/screens/Voice.tsx:602` — useEffect(() => {
+* `src/screens/Voice.tsx:889` — useEffect(() => {
+* `src/screens/Voice.tsx:970` — useEffect(() => {
+* `src/screens/Voice.tsx:974` — useEffect(
+* `src/screens/Voice.tsx:1038` — useEffect(() => {
+* `src/screens/Voice.tsx:1081` — useEffect(() => {
+* `src/screens/Voice.tsx:1772` — useEffect(() => {
+* `src/screens/Voice.tsx:1788` — useEffect(() => {
+* `src/screens/Voice.tsx:2391` — useEffect(() => {
+* `src/screens/Voice.tsx:2446` — useEffect(() => {
+* `src/screens/Voice.tsx:2456` — useEffect(() => {
+* `src/screens/Voice.tsx:2486` — useEffect(() => {
+* `src/screens/Voice.tsx:2705` — useEffect(() => {
+* `src/screens/Voice.tsx:2731` — useEffect(() => {
+* `src/screens/Voice.tsx:2767` — useEffect(() => {
+* `src/screens/Voice.tsx:2775` — useEffect(() => {
+* `src/screens/Voice.tsx:2782` — useEffect(() => {
+* `src/screens/Voice.tsx:2807` — useEffect(() => {
+* `src/screens/Voice.tsx:2822` — useEffect(() => {
+* `src/screens/Voice.tsx:2848` — useEffect(() => {
+* `src/screens/Voice.tsx:2916` — useEffect(() => {
+* `src/screens/Voice.tsx:2922` — useEffect(() => {
+* `src/screens/Voice.tsx:2936` — useEffect(() => {
+* `src/screens/Voice.tsx:3206` — useEffect(() => {
+* `src/screens/Voice.tsx:3241` — useEffect(
+* `src/screens/Voice.tsx:3343` — useEffect(() => {
 * `src/components/DownloadBar.tsx:73` — useEffect(() => {
 * `src/components/DownloadBar.tsx:80` — useEffect(() => {
 * `src/components/EveryDayCard.tsx:53` — useEffect(() => {
@@ -81,14 +81,14 @@
 * `src/components/MicrophoneCheck.tsx:32` — useEffect(() => {
 * `src/components/NetworkCard.tsx:78` — useEffect(() => {
 * `src/components/PlanReviewPanel.tsx:29` — useEffect(() => () => { request.current++; }, []);
-* `src/components/ReadinessCard.tsx:116` — useEffect(() => {
-* `src/components/ReadinessCard.tsx:167` — useEffect(() => {
-* `src/components/ReadinessCard.tsx:188` — useEffect(() => {
-* `src/components/ReadinessCard.tsx:193` — useEffect(() => {
-* `src/components/ReadinessCard.tsx:200` — useEffect(() => {
-* `src/components/ReadinessCard.tsx:228` — useEffect(() => {
-* `src/components/ReadinessCard.tsx:422` — useEffect(() => { if (!status?.engine_running) setSmoke(null); }, [status?.engine_running]);
-* `src/components/ReadinessCard.tsx:423` — useEffect(() => { setSmoke(null); }, [status?.engine_program, status?.model_name]);
+* `src/components/ReadinessCard.tsx:119` — useEffect(() => {
+* `src/components/ReadinessCard.tsx:170` — useEffect(() => {
+* `src/components/ReadinessCard.tsx:191` — useEffect(() => {
+* `src/components/ReadinessCard.tsx:196` — useEffect(() => {
+* `src/components/ReadinessCard.tsx:203` — useEffect(() => {
+* `src/components/ReadinessCard.tsx:231` — useEffect(() => {
+* `src/components/ReadinessCard.tsx:425` — useEffect(() => { if (!status?.engine_running) setSmoke(null); }, [status?.engine_running]);
+* `src/components/ReadinessCard.tsx:426` — useEffect(() => { setSmoke(null); }, [status?.engine_program, status?.model_name]);
 * `src/components/RecentFailures.tsx:58` — useEffect(() => {
 * `src/components/ResourceReport.tsx:58` — useEffect(load, []);
 * `src/components/SleepCard.tsx:44` — useEffect(() => {
@@ -105,10 +105,10 @@
 
 | Где | Строка | Как вызывается |
 | --- | --- | --- |
-| `src/components/ReadinessCard.tsx` | 701 | по нажатию |
-| `src/components/ReadinessCard.tsx` | 728 | по нажатию |
-| `src/components/ReadinessCard.tsx` | 762 | по нажатию |
-| `src/components/ReadinessCard.tsx` | 793 | по нажатию |
+| `src/components/ReadinessCard.tsx` | 743 | по нажатию |
+| `src/components/ReadinessCard.tsx` | 770 | по нажатию |
+| `src/components/ReadinessCard.tsx` | 804 | по нажатию |
+| `src/components/ReadinessCard.tsx` | 835 | по нажатию |
 
 ## Что это значит
 

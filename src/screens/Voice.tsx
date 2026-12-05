@@ -560,6 +560,8 @@ const useStyles = makeStyles({
 });
 
 export interface VoiceScreenProps {
+  /** Основной режим: меньше отвлекающих элементов, голос сначала становится черновиком. */
+  simple?: boolean;
   active?: boolean;
   /** Переход к доказательству: реестр, руки, сценарии, история. */
   onOpen?: (screen: string) => void;
@@ -578,7 +580,7 @@ type EngineStart =
   | { kind: "failed"; note: string }
   | { kind: "unknown" };
 
-export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps) {
+export function Voice({ onOpen, active = true, handed = null, simple = false }: VoiceScreenProps) {
   const styles = useStyles();
   // Шаг 26: то, что человек набрал или сказал, но не отправил, переживает
   // закрытие окна. Восстанавливаем при открытии экрана — один раз, лениво, чтобы
@@ -2512,6 +2514,34 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         return;
       }
       const target = answerTargetRef.current;
+      if (simple && !target) {
+        // Фраза остаётся черновиком: человек может исправить её до отправки.
+        searchRequestRef.current += 1;
+        thoughtRequestRef.current += 1;
+        promptRequestRef.current += 1;
+        executeRequestRef.current += 1;
+        setBusy(false);
+        setThinking(false);
+        setDraft(null);
+        setAnswers({});
+        setApproved([]);
+        setReport(null);
+        setItems(null);
+        setSpoken(null);
+        setThinkError(null);
+        setEnginePrompt(null);
+        setEngineGap(null);
+        setNegation(null);
+        setWhenPlan(null);
+        setLostSay(null);
+        setRemembered([]);
+        setTaskBlocked(null);
+        setText(heard);
+        saveDraft(heard);
+        if (!active) onOpen?.("voice");
+        window.setTimeout(() => heardField.current?.focus(), 0);
+        return;
+      }
 
       // «Да» и «ещё» — не значение поля, даже если микрофон зажали у самого вопроса:
       // разрешение и продолжение разбираются там же, где всегда, а не становятся путём.
@@ -3511,10 +3541,10 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       {!restored.writable ? <div role="status">Не удалось безопасно восстановить очередь. Сохранённые данные не изменяются; новые дела в этом окне не сохраняются между запусками.</div> : null}
       <div>
         <Text as="h1" size={700}>
-          {voice.title}
+          {simple ? "Что нужно сделать?" : voice.title}
         </Text>
         <Text className={styles.lead} block>
-          {voice.lead}
+          {simple ? "Напишите или продиктуйте запрос." : voice.lead}
         </Text>
       </div>
 
@@ -3592,6 +3622,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
           {draftWaitingAnswer ? voice.answerSubmit : voice.find}
         </Button>
       </form>
+      {simple ? <Text className={styles.note}>Удерживайте Ctrl+Пробел для диктовки; текст можно исправить перед отправкой. По умолчанию Ctrl+Alt+Пробел открывает окно, а закрытие убирает его в трей. Занятые сочетания могут не работать.</Text> : null}
+      {simple ? <ReadinessCard compact active={active} onRefresh={reloadSpeech} onToModels={onOpen ? () => onOpen("models") : undefined} /> : null}
 
       {mic.listening && !always ? (
         <Text className={styles.note}>{voice.pauseSend}</Text>
@@ -4433,7 +4465,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
               жанров, первым — самое безопасное, и сказано, что будет по
               каждому. Пустое поле без примеров человек читает как «надо знать
               словарь». */}
-          <div className={styles.section} aria-label="с чего начать">
+          {!simple ? <div className={styles.section} aria-label="с чего начать">
             <Text className={styles.title}>{emptyScreen.hint}</Text>
             {emptyScreen.examples.map((example) => (
               <div key={example.said} className={styles.exampleRow}>
@@ -4455,7 +4487,7 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
                 </Button>
               </div>
             ))}
-          </div>
+          </div> : null}
         </>
       ) : (
         <details className={styles.advanced}>
@@ -4579,14 +4611,16 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         </div>
       ) : null}
 
-      <ReadinessCard
+      {!simple ? <ReadinessCard
         active={active}
         onRefresh={reloadSpeech}
         onToModels={onOpen ? () => onOpen("models") : undefined}
-      />
+      /> : null}
 
 
 
+      <details className={styles.advanced} open={!simple}>
+        <summary>Подробности работы</summary>
       {/* «Что сейчас» — прямо над полем, где говорят: человек, который не понял,
           шевелится приложение или нет, спрашивает именно здесь. Правило
           `rightNow` показывает и не управляет: «остановить всё» рядом с идущим
@@ -5024,6 +5058,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       ) : null}
       {/* Шаг 134: у ожидания есть срок, и он назван; спиннер без срока назван
           бесконечным. По истечении — выбор, а не вечный круг. */}
+      </details>
+
       {thinking ? (
         <Text className={styles.note} role="status" aria-live="polite">
           {timeoutSpinning(true, true).said === "ждём со сроком"
@@ -5120,6 +5156,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
       ) : null}
       {/* Шаг 128: первое слово и его задержка — числом. Молчание, которого не было,
           не превращается в «0 мс»: если слова не сказали, так и сказано. */}
+      <details className={styles.advanced} open={!simple}>
+        <summary>Дополнительные настройки и сведения</summary>
       {firstWord !== null ? (
         <div className={styles.section}>
           <Text className={styles.title}>Первое слово</Text>
@@ -5564,6 +5602,8 @@ export function Voice({ onOpen, active = true, handed = null }: VoiceScreenProps
         словами, иначе начнёт перетягивать на себя чужую речь.
       */}
 
+
+      </details>
 
       <details className={styles.advanced}><summary>Дополнительные сведения и инструменты</summary>
         <div className={styles.advancedContent}>

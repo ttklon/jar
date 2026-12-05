@@ -63,6 +63,8 @@ const useStyles = makeStyles({
 });
 
 interface ReadinessCardProps {
+  /** Короткая подготовка в основном разговоре. */
+  compact?: boolean;
   active?: boolean;
   /** Переход к разговору. */
   onToVoice?: () => void;
@@ -91,6 +93,7 @@ interface ReadinessCardProps {
  * кнопки скрыты, а оговорка стоит на карточке, а не в документации.
  */
 export function ReadinessCard({
+  compact = false,
   active = true,
   onToVoice,
   onToModels,
@@ -593,6 +596,45 @@ export function ReadinessCard({
   const speechNeeded =
     status.speech_model_spec.bytes + status.speech_runtime_spec.bytes;
   const speechRoom = hasRoom(status.free_bytes, speechNeeded);
+  // Не отвлекаем уже настроенного пользователя и не скрываем ошибки/прогресс.
+  if (compact && assessment.ready && assessment.speechLocal && !busy && !sequence && !actionError && !error && !status.download_name) return null;
+
+  if (compact) {
+    return (
+      <section className={styles.card} aria-label="Подготовка помощника">
+        <Text className={styles.title}>Подготовка помощника</Text>
+        <Text className={styles.note}>Для текстовых запросов нужны модель и движок. Для голоса дополнительно рекомендуются локальные модель и движок распознавания.</Text>
+        {browser ? <Text className={styles.note}>Подготовка доступна в установленном приложении, не в браузере.</Text> : null}
+        {!browser && showPrepare ? <>
+          {speechOptional ? <label><input type="checkbox" checked={includeSpeech} disabled={busy !== null} onChange={(event) => setIncludeSpeech(event.target.checked)} /> {text.prepareSpeech}</label> : null}
+          <Text className={styles.note}>Будет загружено примерно {formatSize(plan.bytes)}. Источники и состав — в подробностях ниже.</Text>
+          <div className={styles.row}>
+            <Button appearance="primary" disabled={busy !== null || !!status.download_name} onClick={() => void prepare()}>{text.prepare}</Button>
+            {downloading && busy !== "smoke" ? <Button onClick={cancel}>{text.cancel}</Button> : null}
+          </div>
+        </> : null}
+        {!showPrepare && downloading && busy !== "smoke" ? <Button onClick={cancel}>{text.cancel}</Button> : null}
+        {busy === "smoke" ? <Button onClick={() => { stopPrepare.current = true; void stop(); }}>{text.stop}</Button> : null}
+        {sequence ? <Text role="status">{sequence}</Text> : null}
+        {downloading ? <Text className={styles.progress}>{text.progressLine(status.download_name ?? downloadingName, progress === null ? null : formatSize(progress), downloadingTotal)}</Text> : null}
+        {plan.block === "no-room" ? <ErrorLine className={styles.error} text={text.prepareNoRoom} /> : null}
+        {plan.block === "runtime-unsupported" ? <ErrorLine className={styles.error} text={text.prepareUnsupported} /> : null}
+        {plan.block === "runtime-owned" ? <ErrorLine className={styles.error} text={text.prepareOwned} /> : null}
+        {plan.speechSkipped ? <Text className={styles.note}>{text.prepareSpeechSkipped(plan.speechSkipped === "no-room" ? text.prepareSpeechSkipRoom : plan.speechSkipped === "owned" ? text.prepareSpeechSkipOwned : text.prepareSpeechSkipUnsupported)}</Text> : null}
+        {error ? <ErrorLine className={styles.error} text={text.loadError(error)} /> : null}
+        {actionError ? <ErrorLine className={styles.error} text={actionError} /> : null}
+        {done ? <Text className={styles.ok}>{done}</Text> : null}
+        {error || actionError ? <Button size="small" onClick={refresh}>{text.refresh}</Button> : null}
+        <details>
+          <summary>Что будет установлено и откуда</summary>
+          <Text block className={styles.note}>Для текста: {status.runtime_spec.title} ({status.runtime_spec.source}) и {status.model_spec.title} ({status.model_spec.source}).</Text>
+          <Text block className={styles.note}>Для голоса: {status.speech_runtime_spec.title} ({status.speech_runtime_spec.source}) и {status.speech_model_spec.title} ({status.speech_model_spec.source}).</Text>
+          <Text block className={styles.note}>Размер загружаемого набора зависит от уже имеющихся файлов. Дополнительное место потребуется для распаковки.</Text>
+          {onToModels ? <Button size="small" onClick={onToModels}>Все модели и настройки</Button> : null}
+        </details>
+      </section>
+    );
+  }
 
   return (
     <section className={styles.card} aria-label={text.title}>

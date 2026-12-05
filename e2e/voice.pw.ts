@@ -339,3 +339,18 @@ test("successful delayed ASR clears processing and delivers its actual text", as
   await expect(page.getByRole("button", { name: "Отменить распознавание", exact: true })).toHaveCount(0);
   await released(page);
 });
+
+// Real virtual audio; recognition and model calls are deterministic fixtures, not native ASR or LLM.
+test("simple voice flow keeps dictation editable until the user sends it", async ({ page }) => {
+  await page.goto("/e2e/voice.html?simple");
+  await expect(page.getByText(/локальное распознавание работает здесь/)).toHaveCount(1, SCREEN_UP);
+  await micExplained(page);
+  await hold(page);
+  const field = page.getByLabel("Услышал", { exact: true });
+  await expect(field).toHaveValue("привет помощник");
+  expect(await page.evaluate(() => window.voiceSimulation.state.queries)).toEqual([]);
+  await field.fill("привет помощник исправлено");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.voiceSimulation.state.queries)).toEqual(["привет помощник исправлено"]);
+  await released(page);
+});

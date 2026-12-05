@@ -3533,6 +3533,26 @@ describe("локальное распознавание на экране", () =
     expect((screen.getByLabelText("Услышал") as HTMLInputElement).value).toBe("");
   });
 
+  it("простое окно: диктовку можно исправить до отправки", async () => {
+    vi.mocked(speechStatus).mockResolvedValue(FOUND);
+    vi.mocked(startRecording).mockResolvedValue({ stop: vi.fn().mockResolvedValue({ wav: new Uint8Array([1]), seconds: 1, sampleRate: 16000 }) });
+    vi.mocked(transcribeLocal).mockResolvedValue("проверь место на диске");
+    const onOpen = vi.fn();
+    render(<Voice simple active={false} onOpen={onOpen} />);
+    await waitFor(() => expect(screen.getByText(/локальное распознавание работает здесь/)).toBeTruthy());
+    const mic = screen.getByRole("button", { name: "Держать и говорить" });
+    fireEvent.pointerDown(mic);
+    await waitFor(() => expect(startRecording).toHaveBeenCalled());
+    fireEvent.pointerUp(mic);
+    await waitFor(() => expect((screen.getByLabelText("Услышал") as HTMLInputElement).value).toBe("проверь место на диске"));
+    expect(onOpen).toHaveBeenCalledWith("voice");
+    expect(localStorage.getItem("zshelper.draft.phrase")).toBe("проверь место на диске");
+    expect(planFor).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Услышал"), { target: { value: "проверь место на диске C" } });
+    fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
+    await waitFor(() => expect(planFor).toHaveBeenCalledWith("проверь место на диске C", 8));
+  });
+
   it("держу и говорю — запись уходит своему движку", async () => {
     vi.mocked(speechStatus).mockResolvedValue(FOUND);
     const wav = new Uint8Array([0x52, 0x49, 0x46, 0x46, 9, 9]);

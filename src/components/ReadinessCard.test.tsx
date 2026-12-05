@@ -116,6 +116,21 @@ function status(partial: Partial<ReadinessStatus> = {}): ReadinessStatus {
 }
 
 describe("карточка готовности", () => {
+  it("короткая подготовка объясняет необходимые и рекомендуемые компоненты", () => {
+    mocks.desktop = true;
+    render(<ReadinessCard compact status={status()} error={null} />);
+    expect(screen.getByText(/Для текстовых запросов нужны модель и движок/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Скачать недостающее и открыть разговор" })).toBeTruthy();
+    expect(mocks.download).not.toHaveBeenCalled();
+    expect(mocks.runtime).not.toHaveBeenCalled();
+  });
+
+  it("короткая подготовка не мешает, когда компоненты найдены", () => {
+    mocks.desktop = true;
+    const { container } = render(<ReadinessCard compact status={status({ engine_found: true, model_present: true, speech_found: true, speech_model: "ggml-base.bin" })} error={null} />);
+    expect(container.firstChild).toBeNull();
+  });
+
   it("пустая установка называет и движок, и модель с источником и лицензией", () => {
     render(<ReadinessCard status={status()} error={null} />);
 

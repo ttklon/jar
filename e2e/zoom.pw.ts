@@ -149,6 +149,7 @@ test("540 px: журнал не ломается — проверка прави
   // Журнал открывается по-русски «История». Локатор уточнён до ленты экранов:
   // «История» есть ещё и в настройках, и поиск по всей странице нашёл две
   // кнопки — strict mode violation. Ошибка была моя, не приложения.
+  await page.getByText("Все разделы", { exact: true }).click();
   const journal = page.getByRole("navigation").getByRole("button", { name: "История", exact: true });
   await expect(journal).toBeVisible();
   await journal.click();

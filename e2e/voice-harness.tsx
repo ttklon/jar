@@ -174,5 +174,5 @@ Object.assign(window, { voiceSimulation: {
   },
 } });
 ReactDOM.createRoot(document.getElementById("root")!).render(
-  <FluentProvider theme={webLightTheme}><p>SIMULATION: native Chromium audio; stub ASR, LLM, TTS and Tauri events.</p><Voice /></FluentProvider>,
+  <FluentProvider theme={webLightTheme}><p>SIMULATION: native Chromium audio; stub ASR, LLM, TTS and Tauri events.</p><Voice simple={new URLSearchParams(window.location.search).has("simple")} /></FluentProvider>,
 );

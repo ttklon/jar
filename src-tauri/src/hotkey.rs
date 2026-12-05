@@ -345,6 +345,7 @@ pub fn install(app: &mut tauri::App) {
     // присылает поток `Pressed`, и без карантина разговор начинается заново
     // десяток раз за одно удержание (шаг 460).
     let talk_hold = std::sync::Arc::new(crate::hold::Hold::default());
+    let talk_active = std::sync::atomic::AtomicBool::new(false);
     let main_hold = std::sync::Arc::new(crate::hold::Hold::default());
     let plugin = tauri_plugin_global_shortcut::Builder::new()
         .with_handler(move |app, pressed, event| {
@@ -388,12 +389,17 @@ pub fn install(app: &mut tauri::App) {
                 // Спрашиваем у карантина, а не у Windows: удержание — это один
                 // нажим, а не поток нажатий.
                 if talk_hold.pressed(down, now) {
+                    talk_active.store(true, std::sync::atomic::Ordering::SeqCst);
                     crate::tray::set_voice_hold(&handle, true);
                     emit_talk(&handle, "down");
                 }
                 if !down {
                     crate::tray::set_voice_hold(&handle, false);
                     emit_talk(&handle, "up");
+                    // Не показывать окно на отпускании, если нажим был заблокирован.
+                    if talk_active.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                        reveal_main(&handle);
+                    }
                 }
             }
         })

@@ -571,7 +571,7 @@ export function App() {
   }, []);
 
   const source = isTauri() ? t.dataSource.core : t.dataSource.dev;
-  const primaryNav: readonly Screen[] = ["voice", "journal", "catalog", "settings"];
+  const primaryNav: readonly Screen[] = ["voice", "settings"];
   const navButton = (item: (typeof NAV)[number]) => (
     <button
       key={item.id}
@@ -698,7 +698,7 @@ export function App() {
               она съедает высоту экрана и выталкивает подпись за край. */}
           {layout.narrow ? null : <div className={styles.spacer} />}
 
-          {layout.narrow ? <details className={styles.sourceBox}><summary>Состояние и безопасность</summary><PauseSwitch /><span>{source}</span>{localeNotice() ? <span>{localeNotice()}</span> : null}</details> : <div className={styles.sourceBox}>
+          {layout.narrow ? <details className={styles.sourceBox}><summary>Состояние и безопасность</summary><PauseSwitch /><span>{source}</span>{localeNotice() ? <span>{localeNotice()}</span> : null}</details> : <details className={styles.sourceBox}><summary>Информация и безопасность</summary>
             <span>
               {snapshot ? `${snapshot.stats.actions} ${t.statActions}` : "—"} ·{" "}
               {snapshot ? snapshot.stats.domains : "—"} {t.statDomains}
@@ -713,8 +713,8 @@ export function App() {
                 приложению. Одна строка — и причина названа. */}
             {localeNotice() ? <span>{localeNotice()}</span> : null}
             <span>v{APP_VERSION}</span>
-            <details><summary>Остановка и безопасность</summary><PauseSwitch /></details>
-          </div>}
+            <PauseSwitch />
+          </details>}
         </aside>
 
         <div className={styles.workspace}>
@@ -777,6 +777,7 @@ export function App() {
               aria-hidden={screen !== "voice"}
             >
               <Voice
+                simple
                 active={screen === "voice"}
                 handed={handed}
                 onOpen={(next) => setScreen(next as Screen)}

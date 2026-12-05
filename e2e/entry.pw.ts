@@ -32,6 +32,7 @@ test("основное поле доступно с клавиатуры и Ente
 
 test("навигация отдельно от ввода; с другого экрана фраза возвращается в разговор", async ({ page }) => {
   await loaded(page);
+  await page.getByText("Все разделы", { exact: true }).click();
   await page.getByRole("navigation").getByRole("button", { name: "История", exact: true }).click();
   await expect(page.getByRole("heading", { name: "История", level: 1 })).toBeVisible();
   const entry = page.getByRole("textbox", { name: /скажи или напиши/ });
@@ -72,6 +73,7 @@ test("предупреждение о временной памяти остаё
   await page.goto("/e2e/entry.html?memoryFailure=1");
   const warning = page.getByText("Тест: основная база недоступна, данные временной базы не сохраняются");
   await expect(warning).toBeVisible();
+  await page.getByText("Все разделы", { exact: true }).click();
   await page.getByRole("navigation").getByRole("button", { name: "История", exact: true }).click();
   await expect(warning).toBeVisible();
   await page.getByRole("navigation").getByRole("button", { name: "Настройки", exact: true }).click();
